@@ -8,6 +8,7 @@ let w,
   X,
   Y,
   ocean,
+  wrecks = [],
   zoom = 1,
   t = 0,
   last = 0,
@@ -65,16 +66,51 @@ function fit() {
       let haze = Math.max(0, 1 - Math.hypot((u / w) * 1.45, (v / h) * 1.45));
       let f =
         (wave * 0.075 + 0.54 + rand(y * 300 + Math.floor(x / 4)) * 0.15) * haze;
-      im.data.set([3 + f * 9, 8 + f * 38, 16 + f * 48, 255], i);
+      im.data.set([4 + f * 15, 7 + f * 23, 10 + f * 27, 255], i);
     }
   q.putImageData(im, 0, 0);
   for (let i = 1; i < w * h * 0.031; i++) {
     let x = rand(i) * w,
       y = rand(i * 17 + 37) * h,
       n = rand(i * 11) * 9;
-    q.fillStyle = i % 3 ? "#00061236" : "#4c97ae14";
+    q.fillStyle = i % 3 ? "#00061236" : "#62757812";
     q.fillRect(x | 0, y | 0, 1 + (n | 0), 1);
     q.fillRect((x + n) | 0, (y - 1) | 0, 1 + ((n * 0.6) | 0), 1);
+  }
+  // Slicks and windblown litter settle in different places in each sector.
+  const pick = stream(S.art.seed ^ 719);
+  for (let j = 0; j < 38; j++) {
+    const x = pick(w),
+      y = pick(h);
+    for (let i = 0; i < 19; i++) {
+      const z = pick(12) - 6;
+      q.fillStyle = ["#070b10a1", "#39302136", "#30393235", "#35271e38"][
+        pick(4)
+      ];
+      q.fillRect(x + pick(19) - 10, y + z, pick(19) + 2, 1);
+    }
+  }
+  // Half-submerged rafts of wreckage at the limits of the lit water.
+  wrecks = [];
+  for (let j = 0; j < 16; j++) {
+    let x = pick(w),
+      y = pick(h);
+    if (Math.hypot(x - X, (y - Y) * 1.6) < radius() + 32) continue;
+    wrecks.push([x - X, y - Y]);
+    for (let k = 0; k < 34; k++) {
+      let dx = pick(39) - 19,
+        dy = pick(9) - 4;
+      q.fillStyle = ["#080a0b", "#151618", "#28221c", "#201f1d", "#3e3024"][
+        pick(5)
+      ];
+      q.fillRect(x + dx, y + dy, 1 + pick(8), 1 + pick(3));
+    }
+    q.fillStyle = "#141619";
+    q.fillRect(x - 5, y - 7, 10, 6);
+    q.fillStyle = "#403328";
+    q.fillRect(x - 5, y - 7, 10, 1);
+    q.fillStyle = "#0a0e11";
+    q.fillRect(x - 4, y - 5, 6, 2);
   }
   p.imageSmoothingEnabled = false;
 }
@@ -95,12 +131,28 @@ function sea() {
         y,
         1 + Math.floor(rand(i * 8) * 6),
         1,
-        f > 0.92 ? "#5e9aa62a" : "#49819318",
+        f > 0.92 ? "#818a7c21" : "#67747314",
       );
       box(x - 2, y + 1, 3, 1, "#5b9dae15");
     }
     if (i % 37 === 0 && f < -0.88)
-      ring(x, y, Math.round(1 + (0.12 - Math.abs(f + 1)) * 39), "#4b9caf3d");
+      ring(x, y, Math.round(1 + (0.12 - Math.abs(f + 1)) * 39), "#a7aba428");
+  }
+  // Small uncollectable flecks are ordinary surface grime, never salvage.
+  for (let j = 0; j < 48; j++) {
+    let a = rand(S.art.seed + j),
+      b = rand(S.art.seed - j * 17);
+    let x = ((a * w + t * 1.8) % w) - X,
+      y = b * h - Y + Math.sin(t * 0.4 + j);
+    for (let l = 0; l < 4; l++) {
+      box(
+        x + rand(j * 44 + l) * 12,
+        y + rand(j * 19 + l) * 6,
+        (l % 3) + 1,
+        1,
+        ["#554637", "#323532", "#423630", "#757060"][l],
+      );
+    }
   }
   for (let c of S.land) {
     let [x, y] = grid(c.x, c.y);
@@ -111,7 +163,7 @@ function sea() {
         a = y + 10 + ((j * 1.73 + t * 2) % 42);
       let u = x + (n - 0.5) * (14 + j * 0.52) + Math.sin(j * 2 + t * 2) * 3;
       p.globalAlpha = (1 - (a - y - 10) / 42) * (0.2 + 0.5 * n);
-      box(u, a, (j % 6) + 1, 1, glow ? "#ec772b" : "#48b4cb");
+      box(u, a, (j % 6) + 1, 1, glow ? "#b95927" : "#6d7566");
     }
     p.globalAlpha = 1;
   }
@@ -136,21 +188,21 @@ function foundation(c) {
       let i = a + ((u - a) * j) / 16,
         z = b + ((v - b) * j) / 16;
       box(i, z + 10, 1, 2, "#0b1927");
-      box(i, z + 12, 1, 1, "#346273");
+      box(i, z + 12, 1, 1, "#404746");
       if (front) {
         box(
           i,
           z,
           1,
           10,
-          j % 4 === 0 ? "#08111b" : u < a ? "#283441" : "#1b2330",
+          j % 4 === 0 ? "#08111b" : u < a ? "#24292a" : "#1b1c20",
         );
         box(i, z + 6, 1, 1, "#0c151f");
         if (j % 7 === 0) box(i, z + 2, 1, 7, "#3f4145");
       }
     }
     if (front) {
-      let k = (c.x + c.y) % 2 === 0 ? "#fa8535" : "#52cad8";
+      let k = (c.x + c.y) % 2 === 0 ? "#d47034" : "#878260";
       box((a + u) / 2 - 2, (v + b) / 2 + 3, 5, 2, "#080f19");
       lamp((a + u) / 2, (v + b) / 2 + 3, k, 6);
     }
@@ -158,38 +210,53 @@ function foundation(c) {
 }
 function ground(c) {
   let [x, y] = grid(c.x, c.y),
-    n = c.x * 97 + 21 * c.y;
-  diamond(x, y, ["#45535a", "#394953", "#3f5057"][Math.floor(rand(n) * 3)]);
-  for (let j = 0; j < 64; j++) {
-    let v = Math.round(rand(n + j * 3) * 12 - 6),
-      u = Math.round((rand(n + j * 4) - 0.5) * (28 - 4 * Math.abs(v)));
+    n = c.x * 97 + 21 * c.y + S.art.seed;
+  const paint = styles[S.art.theme];
+  diamond(x, y, ["#34383a", "#313536", "#303133"][c.look.tone ?? 0]);
+  for (let j = 0; j < 16; j++) {
+    let v = Math.round(rand(n + j * 3) * 11 - 5),
+      u = Math.round((rand(n + j * 4) - 0.5) * (25 - 4 * Math.abs(v)));
     box(
       x + u,
       y + v,
       2,
       1,
-      ["#52636a", "#273844", "#344752", "#5a5956"][j % 4],
+      ["#484341", "#262829", "#292b2c", "#544337"][j % 4],
     );
   }
+  // Joined plates. No bright borders between adjoining slabs.
   for (let [a, b] of dirs)
     if (deck(c.x + a, c.y + b)) {
-      let u = x + (a - b) * 9,
-        v = y + (a + b) * 4.5;
-      for (let z = -1; z <= 1; z++)
-        line(x, y + z, u, v + z, z === 0 ? "#485562" : "#28333d");
-      if ((c.x - c.y) % 2 === 0) line(x, y, u, v, "#aa7747");
+      let u = x + (a - b) * 8,
+        v = y + (a + b) * 4;
+      line(x, y, u, v, "#22272b");
     }
-  edges(c, (a, b, u, v) => {
-    line(a, b, u, v, "#101922");
-    line(a, b - 1, u, v - 1, "#71828b");
-    for (let j = 1; j < 16; j += 4)
-      box(a + ((u - a) * j) / 16, b + ((v - b) * j) / 16 - 1, 2, 1, "#ee9f43");
-  });
-  if (c.t === -1 && n % 3 === 0) {
-    box(x - 7, y - 4, 8, 5, "#2b2327");
-    box(x - 7, y - 5, 8, 2, "#956043");
-    box(x - 6, y - 3, 2, 3, "#704132");
+  if (c.t === -1) {
+    const i = c.look.deck,
+      k = i % 4,
+      u = x + (k - 2) * 2,
+      v = y + ((i >> 2) - 1);
+    if (i < 4) {
+      box(u - 3, v - 2, 7, 4, "#1a1d20");
+      for (let j = 0; j <= k; j++) box(u - 3 + j * 2, v - 2, 1, 3, "#62605a");
+    } else if (i < 8) {
+      line(u - 3, v + 1, u + 3, v - 2, paint[2]);
+      box(u + 2, v - 3, 3, 2, "#151819");
+    } else if (i < 12) {
+      box(u - 5, v - 2, 8, 4, "#252626");
+      box(u - 4, v - 2, 6, 1, "#685442");
+      box(u - 4 + k, v - 1, 2, 2, "#464039");
+    } else {
+      for (let j = 0; j < k + 1; j++)
+        box(u - 4 + j * 2, v - j, 2, 2, "#755038");
+    }
   }
+  edges(c, (a, b, u, v) => {
+    line(a, b, u, v, "#111418");
+    line(a, b - 1, u, v - 1, "#5b5650");
+    for (let j = 2; j < 16; j += 6)
+      box(a + ((u - a) * j) / 16, b + ((v - b) * j) / 16 - 1, 2, 1, "#b67232");
+  });
 }
 function structure(c) {
   let [x, y] = grid(c.x, c.y);
@@ -199,34 +266,25 @@ function structure(c) {
     return;
   }
   if (c.pile) return dump(c, x, y);
-  if (c.t >= 8) return machine(c, x, y);
   if (c.t < 0) return;
-  p.drawImage(tile(c.t, c.s), x - 32, y - 67);
-  if (c.t === 0 || c.t === 7) {
-    if (Math.sin(3 * t) > -0.3) lamp(x - 2, y - (c.t ? 63 : 49), "#ff3116", 9);
-    if (!c.t) halo(x, y - 22, 13, "#34d0f47a");
-  }
-  if (c.t === 2) lamp(x + 26, y - 31, "#f9532a", 7);
+  const art = artwork(c);
+  p.drawImage(art.canvas, x - 32, y - 67);
+  halo(x, y - 4, 10, "#ff8d3538");
   if (c.t === 1 || c.t === 4) {
+    let chimney = x + art.x - 32;
     for (let j = 0; j < 42; j++) {
-      let a = (t * 0.22 + j * 0.057) % 1,
-        f = j % 2;
-      let xx = x + (f ? 2 : -6) - a * 20 + Math.sin(a * 7 + j) * a * 5,
-        yy = y - (c.t === 1 ? (f ? 31 : 39) : 37) - a * 32;
+      let f = (t * 0.19 + j * 0.057) % 1;
+      let xx = chimney - f * 28 + Math.sin(f * 7 + j) * f * 6,
+        yy = y + art.top - 74 - f * 34;
       box(
         xx,
         yy,
-        2 + Math.floor(6 * a),
-        2 + Math.floor(4 * a),
-        "rgba(98,127,141," + 0.17 * (1 - a) + ")",
+        3 + Math.floor(7 * f),
+        3 + Math.floor(5 * f),
+        "rgba(106,101,90," + 0.19 * (1 - f) + ")",
       );
     }
   }
-  if (c.t === 3) {
-    let a = t * 3 + c.s;
-    box(x - 2 + Math.cos(a) * 4, y - 13 + Math.sin(a) * 2, 2, 1, "#ffb06d");
-  }
-  if (c.t === 4) halo(x - 4, y - 4, 14, "#ff87267a");
 }
 function floatPos(d, paint = true) {
   let x = d.x,
@@ -303,42 +361,6 @@ function dump(c, x, y) {
   box(x, y - 17, 1, 3, "#ff8c39");
   box(x, y - 13, 1, 1, "#ffac4d");
 }
-function machine(c, x, y) {
-  let acid = c.t === 9,
-    glow = acid ? "#bdde61" : "#ff8642";
-  box(x - 11, y - 14, 22, 15, "#111823");
-  for (let i = -10; i <= 10; i++) {
-    let z = y - Math.floor(Math.abs(i) / 2);
-    box(
-      x + i,
-      z - 10,
-      1,
-      13,
-      i % 4 === 0 ? "#1a2732" : i < 0 ? "#665249" : "#403942",
-    );
-  }
-  diamond(x, y - 12, "#414854");
-  box(x - 9, y - 15, 18, 8, "#161c24");
-  if (acid) {
-    box(x - 8, y - 14, 16, 6, "#586e34");
-    for (let i = 0; i < 7; i++)
-      box(x - 7 + 2 * i, y - 12 + Math.sin(t * 3 + i), 2, 2, glow);
-    for (let i of [-9, 7]) {
-      box(x + i, y - 22, 3, 12, "#728086");
-      box(x + i, y - 20, 3, 2, "#34383f");
-    }
-    for (let j = 0; j < 5; j++)
-      box(x - 6 + j * 3, y - 14 - ((t * 5 + j * 3) % 10), 1, 1, glow);
-  } else {
-    for (let i = 0; i < 6; i++) {
-      box(x - 8 + i * 3, y - 14, 2, 6, "#777474");
-      box(x - 8 + i * 3, y - 14 + ((t * 5 + i) % 5), 2, 1, "#bbbab3");
-    }
-    for (let i = -8; i <= 8; i += 4)
-      line(x + i, y - 7, x + i + 2, y - 9, "#eba642");
-  }
-  lamp(x, y - 2, glow, 7);
-}
 function drawScrap(d) {
   let [x, y] = floatPos(d);
   if (!d.hooked)
@@ -354,20 +376,40 @@ function robot(b, i) {
   let [u, v] = grid(b.x, b.y),
     x = Math.round(u) + i * 5,
     y = Math.round(v) - 1;
-  let step = b.path.length ? Math.round(Math.sin(t * 19)) : 0;
-  box(x - 5, y, 10, 2, "#101623");
-  box(x - 3, y - 2, 2, 3 + step, "#88949c");
-  box(x + 1, y - 2, 2, 3 - step, "#88949c");
-  box(x - 4, y - 7, 8, 6, "#0b1620");
-  box(x - 3, y - 6, 6, 4, "#cf7434");
-  box(x - 5, y - 5, 2, 3, "#cbdada");
-  box(x + 3, y - 5, 2, 3, "#cbdada");
-  box(x - 5, y - 12, 10, 6, "#0c1a27");
-  box(x - 4, y - 12, 8, 5, "#deebdf");
-  box(x - 3, y - 13, 6, 1, "#94aeb4");
-  box(x - 3, y - 10, 6, 3, "#102332");
-  box(x - 2, y - 9, 4, 1, "#6cffff");
-  halo(x, y - 9, 6, "#53f7ff55");
+  const { hull, eye, ear, tone, leg } = b.look;
+  const metal = styles[tone],
+    dark = "#080c0f",
+    light = "#cbbd99";
+  const step = b.path.length ? Math.round(Math.sin(t * 19)) : 0;
+  box(x - 5, y, 10, 2, "#101216");
+  if (leg) {
+    box(x - 4, y - 2, 9, 3, dark);
+    box(x - 3 + step, y - 1, 6, 1, "#685a46");
+  } else
+    for (let i of [-1, 1])
+      box(x + 2 * i - 1, y - 2, 2, 3 + i * step, "#9d8a72");
+  box(x - 4, y - 7, 9, 6, dark);
+  box(x - 3, y - 6, 7, 4, metal[4]);
+  for (let i of [-1, 1]) box(x + 5 * i - 1, y - 6 + i * step, 2, 4, metal[3]);
+  const r = [5, 4, 6, 4, 5, 3][hull],
+    z = [6, 8, 5, 6, 7, 8][hull];
+  box(x - r, y - 6 - z, 2 * r + 1, z + 1, dark);
+  box(x - r + 1, y - 6 - z, 2 * r - 1, z, light);
+  box(x - r + 1, y - 7, 2 * r - 1, 1, metal[3]);
+  if (hull === 0 || hull === 3 || hull === 4) {
+    box(x + ear * (r - 1), y - z - 10, 1, 5, metal[3]);
+    box(x + ear * (r - 1), y - z - 10, 1, 1, metal[5]);
+  }
+  if (hull === 1 || hull === 3)
+    box(x - r - 1, y - z - 4, 2 * r + 3, 2, metal[4]);
+  if (hull === 2 || hull === 5) box(x - 2, y - z - 8, 5, 2, metal[3]);
+  box(x - r + 1, y - 10, 2 * r - 1, 3, dark);
+  if (eye === 0) box(x - 1, y - 10, 3, 2, "#88eee2");
+  else if (eye === 1) {
+    box(x - 2, y - 9, 1, 1, "#a1ffff");
+    box(x + 2, y - 9, 1, 1, "#a1ffff");
+  } else box(x - r + 2, y - 9, 2 * r - 3, 1, "#83e8df");
+  halo(x, y - 9, 5, "#53f7ff44");
   if (b.carry >= 0) box(x + 4, y - 9, 5, 6, iron[b.carry]);
   if (b.load) junk(x + 7, y - 4, b.load.shape);
   if (b.phase === "work" || b.phase === "sort") {
@@ -397,7 +439,7 @@ function draw() {
   for (let i = 0; i < (w * h) / 700; i++) {
     let x = ((rand(i) * w + w - ((t * 22) % w)) % w) - X,
       y = ((rand(i * 17 + 37) * h + t * 87) % h) - Y;
-    line(x, y, x - 1, y + 3, "#9bced41c");
+    line(x, y, x - 1, y + 3, "#afbbb421");
   }
 }
 const font = {
@@ -599,6 +641,7 @@ atlas.onload = () => {
     S = JSON.parse(localStorage.getItem(key));
   } catch {}
   if (!S) start();
+  else if (!S.art) beginDesigns(S.seed);
   fit();
   save();
   last = performance.now();
@@ -620,7 +663,7 @@ const descriptions = [
   "Breaks compacted junk",
   "Dissolves fused junk",
 ];
-const heights = [49, 39, 32, 17, 42, 49, 54, 64, 20, 22];
+
 let pointer = null;
 function identify(e) {
   if (e.target === statusBox) {
@@ -657,7 +700,7 @@ function identify(e) {
                 retreat: "Returning",
               }[b.job?.kind] || "Scanning currents";
       return [
-        "Unit 0" + (i + 1),
+        "Unit 0" + (i + 1) + " / " + b.look.name,
         S.ended ? "Stranded" : state,
         b.load
           ? "Unsorted cargo"
@@ -676,30 +719,30 @@ function identify(e) {
         "Contents unknown",
       ];
   }
+  if (wrecks.some(([u, v]) => Math.abs(x - u) < 20 && Math.abs(y - v) < 7))
+    return ["Sunken wreckage", "Below the waterline", "Out of reach"];
   let sorted = S.land.slice().sort((a, b) => b.x + b.y - a.x - a.y);
   for (let c of sorted) {
     let [u, v] = grid(c.x, c.y),
       dx = Math.round(x - u),
       dy = Math.round(y - v);
-    if (Math.abs(dx) > 15 || dy > 6) continue;
-    if (c.pile && dy >= -18)
+    if (Math.abs(dx) > 31 || dy > 7) continue;
+    if (c.pile && Math.abs(dx) <= 13 && dy >= -18)
       return [
         c.pile.need === 8 ? "Compacted heap" : "Fused heap",
         "Path blocked",
         "Needs / " + plans[c.pile.need][0],
       ];
-    if (c.site && dy >= -9)
-      return ["Work site", plans[c.t][0], "Under construction"];
-    if (c.t < 0 || c.site || dy < -heights[c.t] - 2) continue;
-    if (
-      c.t < 8 &&
-      !tile(c.t, c.s)
-        .getContext("2d")
-        .getImageData(dx + 32, dy + 67, 1, 1).data[3]
-    )
-      continue;
+    if (c.site && Math.abs(dx) <= 8 && dy >= -9)
+      return [
+        "Work site",
+        plans[c.t][0] + " / " + c.look.name,
+        "Under construction",
+      ];
+    if (c.t < 0 || c.site || dy < -66) continue;
+    if (!artwork(c).pix[((dy + 67) * 64 + dx + 32) * 4 + 3]) continue;
     return [
-      plans[c.t][0],
+      plans[c.t][0] + " / " + c.look.name,
       descriptions[c.t],
       route(depot, c) ? "Online" : "Access blocked",
     ];

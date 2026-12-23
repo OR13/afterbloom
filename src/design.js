@@ -1,0 +1,298 @@
+// Independent art stream: changing a design never changes the tide or the AI.
+function stream(seed) {
+  let n = seed >>> 0;
+  return (limit) => {
+    n = (n + 0x9e3779b9) >>> 0;
+    let a = Math.imul(n ^ (n >>> 16), 0x21f0aaad);
+    a = Math.imul(a ^ (a >>> 15), 0x735a2d97);
+    return ((a ^ (a >>> 15)) >>> 0) % limit;
+  };
+}
+const styles = [
+  ["#151920", "#303239", "#58544e", "#96816a", "#ce6934", "#ffbf73"],
+  ["#121a1d", "#253336", "#425656", "#76877a", "#b79a53", "#f3cf85"],
+  ["#1c1518", "#392729", "#67413a", "#9d6b4e", "#c14022", "#ff9b4e"],
+  ["#131823", "#2b303c", "#494d56", "#7e8384", "#be5b32", "#ffb971"],
+  ["#181b1a", "#303329", "#50533c", "#828361", "#ad7729", "#e6c165"],
+  ["#1b1716", "#3e3027", "#6e472c", "#996a40", "#cc7033", "#ffc36c"],
+];
+const callSigns = [
+  "Pip",
+  "Kite",
+  "Ox",
+  "Nix",
+  "Ash",
+  "Ivy",
+  "Rook",
+  "Dot",
+  "Lynx",
+  "Tug",
+  "Moth",
+  "Sol",
+  "Puck",
+  "Bolt",
+  "Hex",
+  "Mica",
+];
+let prints = new WeakMap();
+function beginDesigns(seed) {
+  let pick = stream(seed);
+  S.art = {
+    seed,
+    theme: pick(styles.length),
+    serial: 0,
+    seen: {},
+    forms: {},
+    hulls: [],
+    decks: [],
+  };
+  prints = new WeakMap();
+  for (let c of S.land) designTile(c);
+  for (let b of S.bots) designBot(b);
+}
+function unused(pick, count, used) {
+  if (used.length >= count) throw new Error("No unused designs remain");
+  let i = pick(count);
+  while (used.includes(i)) i = (i + 1) % count;
+  used.push(i);
+  return i;
+}
+function designBot(b) {
+  const a = S.art,
+    pick = stream(a.seed ^ Math.imul(181 + a.hulls.length, 84749));
+  const hull = unused(pick, 6, a.hulls);
+  let n = pick(callSigns.length);
+  while (S.bots.some((other) => other.look?.name === callSigns[n]))
+    n = (n + 1) % callSigns.length;
+  b.look = {
+    hull,
+    name: callSigns[n],
+    tone: (a.theme + hull + 1) % 6,
+    eye: pick(3),
+    leg: pick(2),
+    ear: pick(2) ? 1 : -1,
+  };
+}
+function designTile(c) {
+  const a = S.art,
+    serial = ++a.serial,
+    pick = stream(a.seed ^ Math.imul(serial, 0x85ebca6b));
+  if (c.t < 0) {
+    c.look = { deck: unused(pick, 16, a.decks), tone: pick(3) };
+    return;
+  }
+  // Check the rendered outline, not merely the recipe. Keep retired outlines too.
+  for (let attempt = 0; attempt < 256; attempt++) {
+    let seed = pick(0xffffffff);
+    const image = renderDesign(c.t, seed, a.theme);
+    const { shape, ink, form } = image;
+    if (
+      a.seen[shape] ||
+      a.seen[ink] ||
+      (attempt < 12 && a.forms[c.t]?.includes(form))
+    )
+      continue;
+    let forms = (a.forms[c.t] ??= []);
+    forms.push(form);
+    if (forms.length > 5) forms.shift();
+    const name = callSigns[pick(16)] + " " + serial;
+    a.seen[shape] = true;
+    a.seen[ink] = true;
+    c.look = { seed, name };
+    prints.set(c.look, image);
+    return true;
+  }
+  return false;
+}
+function artwork(c) {
+  if (!prints.has(c.look))
+    prints.set(c.look, renderDesign(c.t, c.look.seed, S.art.theme));
+  return prints.get(c.look);
+}
+function renderDesign(type, seed, theme) {
+  const pick = stream(seed);
+  const form = pick(8),
+    tone = styles[theme],
+    metal = styles[pick(3) ? theme : pick(6)];
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 80;
+  const q = canvas.getContext("2d", { willReadFrequently: true });
+  q.imageSmoothingEnabled = false;
+  const width = 42 + pick(22),
+    height = [17, 9, 13, 7, 11, 12, 17, 27, 8, 7][type] + pick(8);
+  const shell = tile(form, pick(8192) / 1024);
+  q.drawImage(
+    shell,
+    0,
+    38,
+    64,
+    36,
+    32 - Math.floor(width / 2),
+    67 - height,
+    width,
+    height + 4,
+  );
+  // Remap the locally decoded shell to four flat material shades.
+  const base = q.getImageData(0, 0, 64, 80),
+    d = base.data;
+  const rgb = metal
+    .slice(0, 4)
+    .map((k) => [1, 3, 5].map((i) => parseInt(k.slice(i, i + 2), 16)));
+  let top = 67;
+  for (let i = 0; i < d.length; i += 4)
+    if (d[i + 3]) {
+      top = Math.min(top, Math.floor(i / 256));
+      const value = d[i];
+      d.set(rgb[value < 51 ? 0 : value < 108 ? 1 : value < 183 ? 2 : 3], i);
+    }
+  q.putImageData(base, 0, 0);
+  const dark = "#0a1520",
+    lit = tone[4],
+    bright = tone[5],
+    side = pick(2) ? 1 : -1;
+  const rect = (x, y, w, h, k) => {
+    q.fillStyle = k;
+    q.fillRect(x, y, w, h);
+  };
+  function stroke(x, y, u, v, k) {
+    let len = Math.max(1, Math.abs(u - x), Math.abs(v - y));
+    for (let i = 0; i <= len; i++)
+      rect(
+        Math.round(x + ((u - x) * i) / len),
+        Math.round(y + ((v - y) * i) / len),
+        1,
+        1,
+        k,
+      );
+  }
+  const x = 32 + side * pick(4);
+  // Anchor equipment to the actual roof after interpolation and scaling.
+  let y = top;
+  while (y < 66 && !d[(y * 64 + x) * 4 + 3]) y++;
+  y += 2;
+  const crown = pick(3);
+  const pole = (u, h, w) => {
+    rect(u, y - h, w, h + 1, metal[1]);
+    rect(u, y - h, 1, h + 1, metal[3]);
+    rect(u, y - h, w, 2, lit);
+  };
+  // One strong roof feature per function. Avoid tiled windows and greeble noise.
+  switch (type) {
+    case 0:
+    case 7: {
+      const h = (type === 7 ? 14 : 8) + pick(11);
+      pole(x - 1, h, 3);
+      if (crown === 0) stroke(x, y - h + 3, x - side * 7, y, metal[2]);
+      if (crown === 1) {
+        pole(x + side * 5, h - 3, 2);
+        rect(x - 5, y - h + 4, 11, 1, metal[2]);
+      }
+      if (crown === 2) rect(x - 4, y - h + 5, 9, 2, metal[2]);
+      rect(x, y - h - 1, 1, 2, bright);
+      break;
+    }
+    case 1:
+    case 4: {
+      const count = 1 + pick(3);
+      for (let j = 0; j < count; j++)
+        pole(
+          x - 2 + 5 * j - 2 * (count - 1),
+          7 + pick(12),
+          count === 1 ? 6 : 4,
+        );
+      break;
+    }
+    case 2: {
+      const h = 10 + pick(7),
+        len = 15 + pick(8),
+        z = y - h;
+      pole(x - 1, h, 4);
+      stroke(x, z - 6, x + len - 2, z, metal[3]);
+      stroke(x, z - 6, x - 7, z, metal[2]);
+      rect(x - 8, z, len + 9, 3, lit);
+      rect(x - 8, z, 6, 5, metal[1]);
+      rect(x + len, z + 3, 1, h, metal[2]);
+      rect(x + len - 1, y + 1, 3, 3, bright);
+      break;
+    }
+    case 3: {
+      let r = 4 + pick(4);
+      if (crown === 1) {
+        pole(x - 2, 7, 5);
+        rect(x - 5, y - 6, 11, 2, metal[3]);
+        break;
+      }
+      if (crown === 2) {
+        pole(x - 4, 5, 3);
+        pole(x + 2, 5, 3);
+        break;
+      }
+      rect(x - r, y - 4, r * 2, 6, dark);
+      rect(x - r, y - 3, 2 * r, 2, lit);
+      for (let i of [-r, r - 1]) rect(x + i, y - 6, 2, 8, metal[2]);
+      break;
+    }
+    case 5: {
+      let span = 6 + pick(5);
+      pole(x, 8, 2);
+      if (crown === 1) {
+        pole(x - 1, 13, 3);
+        rect(x - 5, y - 11, 11, 2, lit);
+        break;
+      }
+      if (crown === 2) {
+        stroke(x - 6, y - 13, x, y - 6, metal[3]);
+        stroke(x + 6, y - 13, x, y - 6, metal[3]);
+        break;
+      }
+      for (let j = 0; j < 5; j++)
+        rect(x - span + j, y - 10 + j, 2 * span - 2 * j, 1, metal[3]);
+      stroke(x, y - 7, x + side * 5, y - 14, lit);
+      break;
+    }
+    case 6: {
+      if (crown === 1) {
+        pole(x + side * 3, 8, 3);
+        break;
+      }
+      if (crown === 2) {
+        rect(x - 6, y - 2, 13, 3, metal[1]);
+        rect(x - 5, y - 2, 10, 1, bright);
+        break;
+      }
+      let r = 3 + pick(3);
+      rect(x - r, y - 5, r * 2, 6, metal[1]);
+      rect(x - r, y - 5, r * 2, 2, metal[3]);
+      rect(x - r + 1, y - 2, r, 1, bright);
+      break;
+    }
+    case 8:
+    case 9: {
+      const acid = type === 9;
+      rect(x - 7, y - 4, 14, 6, dark);
+      rect(x - 6, y - 3, 12, 4, acid ? "#bac84c" : metal[2]);
+      if (acid) pole(x + 5, 8, 2);
+      else for (let j = -5; j < 6; j += 3) rect(x + j, y - 3, 1, 4, dark);
+    }
+  }
+  let slit = 2 + pick(4);
+  rect(29, 62, slit + 2, 3, dark);
+  rect(30, 63, slit, 1, type === 4 ? "#ffa143" : bright);
+  const pix = q.getImageData(0, 0, 64, 80).data;
+  let shape = 2166136261,
+    ink = 2166136261;
+  for (let i = 0; i < pix.length; i++) {
+    ink = Math.imul(ink ^ pix[i], 16777619);
+    if (i % 4 === 3) shape = Math.imul(shape ^ pix[i], 16777619);
+  }
+  return {
+    canvas,
+    form,
+    shape: "s" + (shape >>> 0),
+    ink: "i" + (ink >>> 0),
+    pix,
+    top,
+    x,
+  };
+}

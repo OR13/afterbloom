@@ -87,6 +87,7 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     S.land.push({ x, y, t: t ?? -1, s: roll() * 8 });
   }
 
+  beginDesigns(seed);
   spawn(-37, 1, 9, 12);
   spawn(-91, 1, 11, 14);
   spawn(43, -1, 18, 36);
@@ -240,7 +241,18 @@ function construct(b) {
     c = { x, y };
     S.land.push(c);
   }
-  Object.assign(c, { site: true, s: roll() * 8, t, born: S.age });
+  const design = { t };
+  if (!designTile(design)) {
+    if (c.t === undefined) S.land.pop();
+    return false;
+  }
+  Object.assign(c, {
+    site: true,
+    s: roll() * 8,
+    t,
+    born: S.age,
+    look: design.look,
+  });
   S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
   job(b, { kind: "build", x: c.x, y: c.y, t }, c);
   signal("FABRICATING  /  " + plans[t][0].toUpperCase());
@@ -250,7 +262,11 @@ function commission(b) {
   const { x, y, t } = b.job;
   deck(x, y).site = false;
   S.placed++;
-  if (t === 5 && S.bots.length < 4) S.bots.push(bot(x, y));
+  if (t === 5 && S.bots.length < 4) {
+    const unit = bot(x, y);
+    designBot(unit);
+    S.bots.push(unit);
+  }
   if (order.some((n) => !online(n))) S.next = order.find((n) => !online(n));
   else {
     // Favour docks after lost catches, mills while short-staffed, furnaces in a plastic glut.
