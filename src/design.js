@@ -187,6 +187,15 @@ function renderDesign(type, seed, theme) {
     rect(u, y - h, w, h + 1, metal[1]);
     rect(u, y - h, 1, h + 1, metal[3]);
     rect(u, y - h, w, 2, lit);
+    if (w >= 3) {
+      rect(u + w - 1, y - h + 2, 1, h - 1, metal[0]);
+      rect(u + 1, y - h + 4, w - 2, 1, metal[2]);
+      if ([1, 4, 11].includes(type)) {
+        rect(u - 1, y - h - 1, w + 2, 2, metal[0]);
+        rect(u, y - h - 1, w, 1, metal[3]);
+        rect(u, y - 5, w, 1, metal[3]);
+      }
+    }
   };
   // One strong roof feature per function. Avoid tiled windows and greeble noise.
   switch (type) {
@@ -221,10 +230,17 @@ function renderDesign(type, seed, theme) {
       pole(x - 1, h, 4);
       stroke(x, z - 6, x + len - 2, z, metal[3]);
       stroke(x, z - 6, x - 7, z, metal[2]);
-      rect(x - 8, z, len + 9, 3, lit);
+      // Steel truss boom, counterweight, trolley and suspended hook.
+      rect(x - 8, z, len + 9, 1, metal[3]);
+      rect(x - 8, z + 3, len + 9, 1, metal[2]);
+      for (let j = -6; j < len - 1; j += 4)
+        stroke(x + j, z, x + j + 3, z + 3, j % 8 === 2 ? metal[3] : lit);
       rect(x - 8, z, 6, 5, metal[1]);
-      rect(x + len, z + 3, 1, h, metal[2]);
-      rect(x + len - 1, y + 1, 3, 3, bright);
+      rect(x - 7, z + 1, 4, 1, metal[3]);
+      rect(x + len - 2, z + 3, 4, 2, metal[1]);
+      rect(x + len, z + 5, 1, h - 3, metal[3]);
+      rect(x + len - 1, y + 1, 3, 3, metal[2]);
+      rect(x + len - 1, y + 2, 1, 1, bright);
       break;
     }
     case 3: {
@@ -326,17 +342,136 @@ function renderDesign(type, seed, theme) {
     rect(x + 10, y - 18, 5, 2, "#bba075");
     rect(x - 4, y - 7, 9, 3, metal[1]);
   }
-  // Narrow panel joints, access door, and bolts grounded on opaque facade pixels.
-  // Keep enough procedural wear rather than adding arbitrary luminous decorations.
-  for (let u = 14; u <= 50; u += 7) {
-    let v = 61;
-    if (!d[(v * 64 + u) * 4 + 3] || !d[((v - 4) * 64 + u) * 4 + 3]) continue;
-    rect(u, v - 4, 1, 6, metal[0]);
-    rect(u + 1, v - 4, 1, 1, metal[3]);
+  // Secondary process hardware is physically attached to the primary roof.
+  // A few recognizable silhouettes matter more than repeated detail.
+  if (type === 0 || type === 7) {
+    // Servo-driven dish on a small raised bracket.
+    const u = x - 10 * side,
+      z = y - 5;
+    rect(u - 1, z, 3, 5, metal[1]);
+    stroke(u - 6, z - 5, u + 4, z - 2, metal[3]);
+    stroke(u - 5, z - 4, u, z, metal[2]);
+    stroke(u + 4, z - 2, u, z, metal[2]);
+    rect(u - 1, z - 5, 2, 2, metal[3]);
+    stroke(u, z - 4, u + 3, z - 8, metal[2]);
+  } else if ([1, 4, 11].includes(type)) {
+    // Flue manifold with access hatch and a stepped exhaust duct.
+    rect(x - 7, y - 3, 14, 4, metal[0]);
+    rect(x - 6, y - 3, 12, 1, metal[3]);
+    rect(x + 5, y - 7, 4, 5, metal[2]);
+    rect(x + 6, y - 8, 2, 1, metal[3]);
+  } else if (type === 6) {
+    // Bolted roof-mounted air handler and two distinct cabin stacks.
+    rect(x - 10, y - 5, 8, 6, metal[0]);
+    rect(x - 9, y - 6, 6, 2, metal[3]);
+    for (let j = 0; j < 3; j++) rect(x - 8 + j * 2, y - 3, 1, 3, metal[2]);
+    rect(x + 4, y - 7, 5, 7, metal[1]);
+    rect(x + 5, y - 8, 3, 1, metal[3]);
+  } else if (type === 8 || type === 9) {
+    // Feed lines frame the actual processing trough; acid remains visible.
+    stroke(x - 8, y - 3, x - 8, y - 9, metal[3]);
+    stroke(x - 8, y - 9, x - 3, y - 9, metal[2]);
+    stroke(x - 3, y - 9, x - 3, y - 5, metal[2]);
+    rect(x - 10, y - 4, 3, 5, metal[0]);
+    rect(x + 7, y - 1, 3, 5, metal[1]);
+    if (type === 9) rect(x - 4, y - 2, 7, 1, "#8d9d50");
   }
-  let slit = 2 + pick(4);
-  rect(29, 62, slit + 2, 3, dark);
-  rect(30, 63, slit, 1, type === 4 ? "#ffa143" : bright);
+  // Model the shell as a used industrial module: roof parapets, recessed
+  // service hatches, mounting flanges and role-specific external equipment.
+  // The decoded shell clips the facade work, so nothing floats outside it.
+  const solid = (u, v) =>
+    u >= 0 && u < 64 && v >= 0 && v < 80 && d[(v * 64 + u) * 4 + 3] > 0;
+  const panelPixel = (u, v, k) => {
+    if (solid(u, v)) rect(u, v, 1, 1, k);
+  };
+  // Read the sloping shell profile and add its shadow line & rim highlights.
+  for (let u = 11; u < 53; u++) {
+    let first = top;
+    while (first < 67 && !solid(u, first)) first++;
+    if (first < 66) {
+      panelPixel(u, first, metal[3]);
+      panelPixel(u, first + 1, metal[2]);
+      if (first + 3 < 63) panelPixel(u, first + 3, metal[1]);
+    }
+  }
+  // Readable access modules with a lip and darker interior. Different roles
+  // expose different service hardware; no decorative checkerboard of lights.
+  const aperture = (u, v, w, h, insert) => {
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++)
+        panelPixel(
+          u + i,
+          v + j,
+          j === 0
+            ? metal[3]
+            : i === 0 || j === h - 1 || i === w - 1
+              ? dark
+              : insert,
+        );
+  };
+  for (let u = 14; u <= 49; u += 8) {
+    if (!solid(u, 55) || !solid(u + 5, 63)) continue;
+    if ([0, 5, 7, 12, 13].includes(type)) {
+      aperture(u, 55, 7, 7, metal[1]);
+      panelPixel(u + 2, 57, "#617b7a");
+      panelPixel(u + 3, 57, "#617b7a");
+      panelPixel(u + 4, 60, metal[3]);
+    } else if ([1, 4, 8, 11].includes(type)) {
+      aperture(u, 54, 7, 9, dark);
+      for (let j = 56; j < 62; j += 2)
+        for (let i = 1; i < 6; i++) panelPixel(u + i, j, metal[2]);
+    } else if (type === 6) {
+      aperture(u, 55, 7, 7, metal[1]);
+      for (let i = 1; i < 6; i++)
+        panelPixel(u + i, 57, i === 3 ? dark : "#b4ac89");
+      panelPixel(u + 5, 60, metal[3]);
+    } else {
+      aperture(u, 55, 7, 7, metal[2]);
+      panelPixel(u + 1, 57, metal[3]);
+      panelPixel(u + 5, 60, dark);
+      panelPixel(u + 4, 60, dark);
+    }
+    panelPixel(u, 64, metal[3]);
+    panelPixel(u + 6, 64, metal[0]);
+  }
+  // Structural service plinth, diagonal side of access platform and bolts.
+  let left = 20,
+    right = 43;
+  for (let i = 8; i < 56; i++)
+    if (solid(i, 64)) {
+      left = Math.min(left, i);
+      right = Math.max(right, i);
+    }
+  rect(left, 64, right - left + 1, 3, metal[0]);
+  rect(left + 1, 64, Math.max(1, right - left - 1), 1, metal[3]);
+  for (let i = left + 3; i < right; i += 6) rect(i, 65, 1, 1, metal[2]);
+  // Side-mounted utilities: low-profile steel equipment enclosed at the base.
+  const sideX = side > 0 ? right - 6 : left;
+  if ([1, 4, 9, 11].includes(type)) {
+    // Cylindrical pressure receiver, pipe elbow, horizontal safety band.
+    rect(sideX, 56, 7, 8, dark);
+    rect(sideX + 1, 55, 5, 8, metal[2]);
+    rect(sideX + 2, 54, 3, 1, metal[3]);
+    rect(sideX + 1, 58, 5, 1, metal[3]);
+    rect(sideX + 3, 51, 2, 4, metal[1]);
+    rect(sideX + 3 + (side < 0 ? -3 : 0), 51, 4, 1, metal[3]);
+  } else if ([2, 3, 8, 10].includes(type)) {
+    // Power pack with cable cover and ladder on loading machinery.
+    rect(sideX, 57, 7, 7, metal[0]);
+    rect(sideX + 1, 57, 5, 1, metal[3]);
+    for (let j = 59; j <= 62; j++)
+      rect(sideX + 2, j, 3, 1, j % 2 ? metal[1] : metal[2]);
+  } else {
+    rect(sideX + 1, 56, 5, 8, dark);
+    rect(sideX + 2, 57, 3, 5, metal[2]);
+    rect(sideX + 2, 57, 3, 1, metal[3]);
+    rect(sideX + 3, 61, 1, 1, metal[0]);
+  }
+  // Central hatch and one task light, kept at a believable height.
+  const slit = 2 + pick(4);
+  rect(29, 60, slit + 2, 4, dark);
+  rect(30, 60, slit, 1, type === 4 ? "#ffa143" : bright);
+  rect(30, 62, 1, 2, metal[2]);
   const pix = q.getImageData(0, 0, 64, 80).data;
   let shape = 2166136261,
     ink = 2166136261;

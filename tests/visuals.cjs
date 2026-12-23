@@ -119,13 +119,31 @@ const assert = require("node:assert/strict");
       });
       // The initial roads are visible on inspection and the new archetypes draw.
       const fixture = await p.evaluate(() => {
-        const c = S.land.find((c) => c.road && c.t === -1 && !c.pile);
-        const [x, y] = grid(c.x, c.y);
-        const label = identify({
-          x: ((X + x) * innerWidth) / w,
-          y: ((Y + y + 2) * innerHeight) / h,
-          target: screenMap,
-        });
+        // Search the actual visible road surface, avoiding overlapping tall sprites.
+        let label = null;
+        for (const c of S.land.filter(
+          (c) => c.road && c.t === -1 && !c.pile && !c.site,
+        )) {
+          const [x, y] = grid(c.x, c.y);
+          for (const [dx, dy] of [
+            [0, 0],
+            [0, 2],
+            [4, 2],
+            [-4, 2],
+            [0, 5],
+          ]) {
+            const hit = identify({
+              x: ((X + x + dx) * innerWidth) / w,
+              y: ((Y + y + dy) * innerHeight) / h,
+              target: screenMap,
+            });
+            if (hit?.[0] === "Road / " + c.x + " / " + c.y) {
+              label = hit;
+              break;
+            }
+          }
+          if (label) break;
+        }
         let renders = 0;
         for (let type = 10; type < 14; type++) {
           const test = { t: type };
@@ -138,8 +156,10 @@ const assert = require("node:assert/strict");
         return { label, renders };
       });
       assert.equal(fixture.renders, 4);
-      if (fixture.label && fixture.label[0].startsWith("Deck"))
-        throw Error("road inspection called it a deck");
+      assert.ok(
+        fixture.label?.[0].startsWith("Road / "),
+        "visible road is inspectable",
+      );
       assert.deepEqual(errors, []);
       console.log(
         "PASS",

@@ -106,7 +106,7 @@ function fit() {
     0.72,
     manualScale ??
       Math.min(
-        innerWidth / (radius() * 2 + 76),
+        innerWidth / (radius() * 2 + 36),
         innerHeight / (radius() * 1.4 + 95),
         3.45,
       ) * zoom,
@@ -269,119 +269,152 @@ function foundation(c) {
           z,
           1,
           10,
-          j % 4 === 0 ? "#08111b" : u < a ? "#24292a" : "#1b1c20",
+          j % 5 === 0 ? "#10181c" : u < a ? "#333938" : "#262b2e",
         );
-        box(i, z + 6, 1, 1, "#0c151f");
-        if (j % 7 === 0) box(i, z + 2, 1, 7, "#3f4145");
-        if (j === 3 || j === 12) box(i, z + 7, 2, 2, "#71604d");
+        box(i, z + 1, 1, 1, "#565953");
+        box(i, z + 5, 1, 1, "#11191e");
+        box(i, z + 8, 1, 1, "#10161a");
+        if (j % 5 === 0) box(i, z + 2, 1, 6, "#4e514a");
+        if (j === 3 || j === 12) box(i, z + 7, 2, 1, "#8b7659");
       }
     }
     if (front) {
       const shade = condition(c.integrity) > 0.5 ? "#434a48" : "#4c4035";
-      // Cross braces run between the underwater support columns.
-      line(
-        a + (u - a) * 0.15,
-        b + (v - b) * 0.15 + 3,
-        a + (u - a) * 0.8,
-        b + (v - b) * 0.8 + 9,
-        shade,
-      );
-      line(
-        a + (u - a) * 0.15,
-        b + (v - b) * 0.15 + 9,
-        a + (u - a) * 0.8,
-        b + (v - b) * 0.8 + 3,
-        shade,
-      );
+      // Recessed bay and diagonal stiffeners below the upper structural flange.
+      line(a, b + 4, u, v + 4, "#10191e");
+      line(a, b + 5, u, v + 5, shade);
+      line(a, b + 9, u, v + 9, "#343d3b");
+      for (let j = 2; j < 15; j += 6) {
+        const f = j / 16,
+          g = (j + 3) / 16;
+        line(
+          a + (u - a) * f,
+          b + (v - b) * f + 5,
+          a + (u - a) * g,
+          b + (v - b) * g + 8,
+          shade,
+        );
+      }
       let k = (c.x + c.y) % 2 === 0 ? "#d47034" : "#878260";
       box((a + u) / 2 - 2, (v + b) / 2 + 3, 5, 2, "#080f19");
-      if (condition(c.integrity) > 0.22)
-        lamp((a + u) / 2, (v + b) / 2 + 3, k, 6);
+      if (
+        condition(c.integrity) > 0.22 &&
+        (c.x * 3 + c.y * 5 + (u < a ? 1 : 0)) % 3 === 0
+      )
+        lamp((a + u) / 2, (v + b) / 2 + 3, k, 4);
     }
   });
+}
+// Rasterize in tile-local isometric coordinates, not screen-space strokes.
+// A road arm reaches exactly to the neighboring tile's shared edge.
+const surfacePrints = new Map();
+function roadLinks(c) {
+  return dirs.reduce((mask, [a, b], i) => {
+    const other = deck(c.x + a, c.y + b);
+    return (
+      mask |
+      (other &&
+      !other.site &&
+      condition(other.integrity) > 0 &&
+      (other.road || other.t >= 0)
+        ? 1 << i
+        : 0)
+    );
+  }, 0);
+}
+function roadShape(a, b, mask, half) {
+  // Each arm and the intersection have the same width in world space.
+  if (Math.abs(a) <= half && Math.abs(b) <= half) return true;
+  return !!(
+    (mask & 1 && a >= 0 && Math.abs(b) <= half) ||
+    (mask & 2 && b >= 0 && Math.abs(a) <= half) ||
+    (mask & 4 && a <= 0 && Math.abs(b) <= half) ||
+    (mask & 8 && b <= 0 && Math.abs(a) <= half)
+  );
+}
+function surfacePrint(c) {
+  const road = !!c.road && !c.site;
+  // Factory loading pads continue the neighboring service deck beneath the machine.
+  const landing = !road && c.t >= 0 && !c.site && condition(c.integrity) > 0;
+  const mask = road
+    ? roadLinks(c)
+    : landing
+      ? dirs.reduce((bits, [a, b], i) => {
+          const next = deck(c.x + a, c.y + b);
+          return (
+            bits |
+            (next?.road && !next.site && condition(next.integrity) > 0
+              ? 1 << i
+              : 0)
+          );
+        }, 0)
+      : 0;
+  const paved = road || (landing && mask !== 0);
+  const seed =
+    (Math.imul(c.x + 79, 91771) ^ Math.imul(c.y + 193, 8179) ^ S.art.seed) >>>
+    0;
+  const variant = seed % 12;
+  const tone = c.look?.tone ?? 0;
+  const key = [tone, variant, road, paved, mask, c.t === -1].join("/");
+  if (surfacePrints.has(key)) return surfacePrints.get(key);
+  const sheet = document.createElement("canvas");
+  sheet.width = 33;
+  sheet.height = 17;
+  const q = sheet.getContext("2d");
+  const field = ["#57564e", "#4f5553", "#53554f"][tone];
+  for (let y = -8; y <= 8; y++)
+    for (let x = -16; x <= 16; x++) {
+      if (Math.abs(x) + 2 * Math.abs(y) > 16) continue;
+      const a = x / 32 + y / 16;
+      const b = -x / 32 + y / 16;
+      const u = Math.abs(a),
+        v = Math.abs(b);
+      let k = field;
+      // Recessed perpendicular joints, a bevel catching light, and bolt heads.
+      if (u >= 0.46 || v >= 0.46) k = "#242c30";
+      else if (a < -0.39 || b < -0.39) k = "#5c6058";
+      else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#394141";
+      else if (Math.abs(u - 0.35) < 0.032 && Math.abs(v - 0.35) < 0.05)
+        k = "#807b6d";
+      else if (rand(variant * 223 + x * 39 + y * 71) < 0.14)
+        k = (x + y + variant) % 3 ? "#51514b" : "#6d5d4e";
+      // The route is a flush, machined traction deck set between dark drainage slots.
+      if (paved && roadShape(a, b, mask, 0.36)) {
+        if (!roadShape(a, b, mask, 0.29)) k = "#182329";
+        else if (!roadShape(a, b, mask, 0.23)) {
+          k = a < 0 && b < 0 ? "#7b7e70" : "#596360";
+          // Short raised kerb plates rather than continuous painted stripes.
+          if ((Math.floor((a + 0.5) * 8) + Math.floor((b + 0.5) * 8)) % 5 === 0)
+            k = "#505956";
+        } else {
+          k = "#303e46";
+          if (rand(variant * 47 + x * 11 + y * 81) < 0.17) k = "#354148";
+          // Longitudinal traction grooves on straight segments; uninterrupted junctions.
+          if ((u > 0.26 && v < 0.06) || (v > 0.26 && u < 0.06)) k = "#29363d";
+          if (u > 0.42 || v > 0.42) k = "#303e46";
+        }
+      } else if (!paved && c.t === -1 && u < 0.34 && v < 0.34) {
+        // Alternate removable service hatches, chequer plates and slotted grating.
+        if (variant % 3 === 0 && a > -0.18 && a < 0.18) {
+          k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#72776f" : "#263033";
+        } else if (variant % 3 === 1 && u < 0.22 && v < 0.22) {
+          k = u > 0.14 || v > 0.14 ? "#252c2d" : "#62635a";
+        } else if (a > -0.2 && a < 0.16 && b > -0.26 && b < 0.27) {
+          k = Math.floor((a + 0.5) * 14) % 3 === 0 ? "#686a61" : "#454a45";
+        }
+      }
+      q.fillStyle = k;
+      q.fillRect(x + 16, y + 8, 1, 1);
+    }
+  surfacePrints.set(key, sheet);
+  if (surfacePrints.size > 384)
+    surfacePrints.delete(surfacePrints.keys().next().value);
+  return sheet;
 }
 function ground(c) {
   let [x, y] = grid(c.x, c.y),
     n = c.x * 97 + 21 * c.y + S.art.seed;
-  const paint = styles[S.art.theme];
-  diamond(x, y, ["#383c3b", "#333b3e", "#343638"][c.look?.tone ?? 0]);
-  // The deck is built from four smaller interlocking steel plates.
-  for (const [a, b] of dirs) {
-    const cx = x + (a - b) * 8,
-      cy = y + (a + b) * 4;
-    line(x, y, cx, cy, "#1b242b");
-    line(cx, cy + 1, x, y + 1, "#4b5351");
-    box(cx, cy, 1, 1, "#92917a");
-  }
-  for (let j = 0; j < 16; j++) {
-    let v = Math.round(rand(n + j * 3) * 11 - 5),
-      u = Math.round((rand(n + j * 4) - 0.5) * (25 - 4 * Math.abs(v)));
-    box(
-      x + u,
-      y + v,
-      2,
-      1,
-      ["#484341", "#262829", "#292b2c", "#544337"][j % 4],
-    );
-  }
-  // Joined plates. No bright borders between adjoining slabs.
-  for (let [a, b] of dirs)
-    if (deck(c.x + a, c.y + b)) {
-      let u = x + (a - b) * 8,
-        v = y + (a + b) * 4;
-      line(x, y, u, v, "#22272b");
-    }
-  if (c.road) {
-    diamond(x, y, "#28333a");
-    // Two concrete lanes around the central load-bearing path. Junctions join exactly.
-    for (const [a, b] of dirs) {
-      const nx = x + (a - b) * 16,
-        ny = y + (a + b) * 8;
-      const next = deck(c.x + a, c.y + b);
-      if (!next || (!next.road && next.t < 0)) continue;
-      for (let offset = -2; offset <= 2; offset++)
-        line(x, y + offset, (x + nx) / 2, (y + ny) / 2 + offset, "#43525a");
-      line(x, y + 3, (x + nx) / 2, (y + ny) / 2 + 3, "#182c35");
-      line(x, y - 3, (x + nx) / 2, (y + ny) / 2 - 3, "#192a30");
-      line(x, y, x + (nx - x) * 0.19, y + (ny - y) * 0.19, "#b6a96f");
-      line(
-        x + (nx - x) * 0.35,
-        y + (ny - y) * 0.35,
-        (x + nx) / 2,
-        (y + ny) / 2,
-        "#8f8c68",
-      );
-    }
-    box(x - 1, y - 1, 3, 2, "#65716d");
-  } else if (c.t === -1) {
-    const i = (c.look?.deck ?? Math.abs(c.x * 7 + c.y * 13)) % 32,
-      k = i % 4,
-      u = x + (k - 2) * 2,
-      v = y + (((i >> 2) % 4) - 1);
-    if (i < 4) {
-      box(u - 3, v - 2, 7, 4, "#1a1d20");
-      for (let j = 0; j <= k; j++) box(u - 3 + j * 2, v - 2, 1, 3, "#62605a");
-    } else if (i < 8) {
-      line(u - 3, v + 1, u + 3, v - 2, paint[2]);
-      box(u + 2, v - 3, 3, 2, "#151819");
-    } else if (i < 12) {
-      box(u - 5, v - 2, 8, 4, "#252626");
-      box(u - 4, v - 2, 6, 1, "#685442");
-      box(u - 4 + k, v - 1, 2, 2, "#464039");
-    } else if (i < 16) {
-      for (let j = 0; j < k + 1; j++)
-        box(u - 4 + j * 2, v - j, 2, 2, "#755038");
-    } else if (i < 24) {
-      // Patch plates, cable-ways, slotted drain grilles.
-      line(u - 5, v + 1, u + 5, v - 3, "#715b43");
-      line(u - 5, v + 2, u + 5, v - 2, "#20292d");
-      for (let j = 0; j < 4; j++) box(u - 2 + j * 2, v - j, 1, 2, "#7d8274");
-    } else {
-      box(u - 3, v - 3, 7, 5, "#202b31");
-      for (let j = 0; j < 3; j++) box(u - 2 + j * 2, v - 2, 1, 3, "#60584a");
-      box(u + 2, v - 2, 1, 1, "#b0936e");
-    }
-  }
+  p.drawImage(surfacePrint(c), x - 16, y - 8);
   const wear = 1 - condition(c.integrity);
   for (let j = 0; j < Math.floor(wear * 26); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
@@ -400,9 +433,13 @@ function ground(c) {
   }
   edges(c, (a, b, u, v) => {
     line(a, b, u, v, "#111418");
-    line(a, b - 1, u, v - 1, "#5b5650");
-    for (let j = 2; j < 16; j += 6)
-      box(a + ((u - a) * j) / 16, b + ((v - b) * j) / 16 - 1, 2, 1, "#b67232");
+    line(a, b - 1, u, v - 1, "#585c56");
+    for (let j = 4; j < 16; j += 8) {
+      const tx = a + ((u - a) * j) / 16;
+      const ty = b + ((v - b) * j) / 16;
+      box(tx - 1, ty - 2, 3, 2, "#20282a");
+      box(tx - 1, ty - 3, 2, 1, "#777363");
+    }
   });
 }
 function structure(c) {
@@ -495,21 +532,59 @@ function junk(x, y, shape) {
     "#655956",
   ];
   box(x - 7, y - 1, 14, 3, "#0a151c");
-  for (let i = 0; i < 9; i++) {
+  const variant = Math.abs(shape) % 4;
+  if (variant === 0) {
+    // Buckled corrugated cargo panel over a broken conduit.
+    line(x - 7, y - 3, x + 1, y - 8, "#6e7371");
+    line(x + 1, y - 8, x + 7, y - 5, "#999d90");
+    for (let j = 0; j < 5; j++) {
+      box(
+        x - 5 + j * 2,
+        y - 5 + Math.floor(j / 3),
+        2,
+        4,
+        color[(j + shape) % 8],
+      );
+      box(x - 5 + j * 2, y - 6 + Math.floor(j / 3), 1, 1, "#b7a78d");
+    }
+  } else if (variant === 1) {
+    // A damaged pressure drum with ribbed endcaps.
+    box(x - 5, y - 6, 10, 6, "#333f44");
+    box(x - 4, y - 7, 8, 5, "#786d60");
+    box(x - 4, y - 7, 8, 1, "#aa9d84");
+    for (let j of [-4, 3]) box(x + j, y - 7, 1, 6, "#282e30");
+    box(x + 3, y - 5, 2, 2, "#aa8b70");
+  } else if (variant === 2) {
+    // Twisted truss with open negative space.
+    line(x - 7, y - 4, x + 6, y - 7, "#a29a88");
+    line(x - 5, y - 1, x + 7, y - 4, "#605d55");
+    for (let j = -5; j < 6; j += 4) {
+      line(x + j, y - 4, x + j + 2, y - 2, "#79766a");
+      line(x + j, y - 2, x + j + 2, y - 5, "#404747");
+    }
+  } else {
+    // Fractured control enclosure with exposed inset components.
+    box(x - 5, y - 7, 10, 7, "#555f61");
+    box(x - 4, y - 6, 8, 5, "#202a30");
+    box(x - 3, y - 5, 3, 2, "#6b8b88");
+    box(x + 1, y - 5, 2, 3, "#806247");
+    box(x - 4, y - 7, 8, 1, "#aea294");
+    box(x + 4, y - 4, 2, 4, "#3b464c");
+  }
+  // Small shards integrate the principal shape into the heap.
+  for (let i = 0; i < 4; i++) {
     let seed = shape + i * 91,
-      dx = Math.round(rand(seed) * 10 - 5),
-      dy = -Math.round(rand(seed * 3) * (6 - Math.abs(dx) * 0.65));
-    let w = 2 + Math.floor(rand(seed + 2) * 4);
-    box(x + dx - 2, y + dy - 2, w + 2, 4, "#121d24");
+      dx = Math.round(rand(seed) * 12 - 6),
+      dy = -Math.round(rand(seed * 3) * 2);
     box(
       x + dx - 1,
-      y + dy - 2,
-      w,
-      3,
+      y + dy - 1,
+      2 + (i % 3),
+      2,
       color[Math.floor(rand(seed + 3) * color.length)],
     );
-    box(x + dx - 1, y + dy - 2, w - 1, 1, i % 3 ? "#94755e" : "#a1a19a");
   }
+
   if (shape % 3 === 0) {
     line(x - 5, y - 4, x - 7, y - 10, "#987d65");
     line(x - 7, y - 10, x - 2, y - 8, "#9d8063");
@@ -588,6 +663,8 @@ function robot(b, i) {
   if (leg) {
     box(x - 4, y - 2, 9, 3, dark);
     box(x - 3 + step, y - 1, 6, 1, "#685a46");
+    for (let j = -3; j <= 3; j += 2)
+      box(x + j, y - 1, 1, 1, health > 0.5 ? "#9b8c73" : "#55524a");
   } else
     for (let i of [-1, 1])
       box(
@@ -604,7 +681,13 @@ function robot(b, i) {
   box(x - 2, y - 4, 1, 2, dark);
   box(x + 1, y - 4, 1, 2, metal[1]);
   box(x + 3, y - 3, 1, 1, metal[2]);
-  for (let i of [-1, 1]) box(x + 5 * i - 1, y - 6 + i * step, 2, 4, metal[3]);
+  for (let i of [-1, 1]) {
+    const arm = x + 5 * i - 1,
+      yy = y - 6 + i * step;
+    box(arm, yy, 2, 4, metal[3]);
+    box(arm, yy + 1, 1, 1, dark);
+    box(arm + (i > 0 ? 1 : 0), yy + 3, 1, 2, metal[2]);
+  }
   const r = [5, 4, 6, 4, 5, 3][hull],
     z = [6, 8, 5, 6, 7, 8][hull];
   box(x - r, y - 6 - z, 2 * r + 1, z + 1, dark);

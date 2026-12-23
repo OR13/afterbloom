@@ -50,7 +50,16 @@ const assert = require("node:assert/strict");
       }, id);
     const hover = async (id, text) => {
       await p.mouse.move(...(await pos(id)));
-      await p.waitForTimeout(90);
+      await p.waitForFunction(
+        ({ source, flags }) => {
+          const info = document.querySelector("#info");
+          return (
+            !info.hidden &&
+            new RegExp(source, flags).test(info.getAttribute("aria-label"))
+          );
+        },
+        { source: text.source, flags: text.flags },
+      );
       assert.match(await tooltip.getAttribute("aria-label"), text);
       assert.ok(await tooltip.isVisible());
     };
