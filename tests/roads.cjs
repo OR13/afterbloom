@@ -48,7 +48,8 @@ const assert = require("node:assert/strict");
               Array.from(
                 surfacePrint(tile)
                   .getContext("2d")
-                  .getImageData(u + 16, v + 8, 1, 1).data,
+                  .getImageData((u + 16) * artScale, (v + 8) * artScale, 1, 1)
+                  .data,
               ).join(",");
             landings++;
             if (pix(c, x, y) === pix(other, -x, -y)) joinedLandings++;
@@ -65,7 +66,8 @@ const assert = require("node:assert/strict");
             Array.from(
               surfacePrint(tile)
                 .getContext("2d")
-                .getImageData(u + 16, v + 8, 1, 1).data,
+                .getImageData((u + 16) * artScale, (v + 8) * artScale, 1, 1)
+                .data,
             ).join(",");
           if (pixel(c, x, y) === pixel(other, -x, -y)) seamless++;
         }

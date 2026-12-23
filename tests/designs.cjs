@@ -85,6 +85,21 @@ const assert = require("node:assert/strict");
         await p.evaluate(() => Object.keys(S.art.seen).length),
         results.seen,
       );
+      // A prior art-version save keeps its names, seeded designs and retired signatures.
+      await p.evaluate(() => {
+        delete S.art.version;
+        S.art.seen["retired-version-one-signature"] = true;
+        save();
+      });
+      await p.reload();
+      await ready();
+      assert.equal(await snapshot(), before);
+      assert.ok(
+        await p.evaluate(
+          () =>
+            S.art.version === 2 && S.art.seen["retired-version-one-signature"],
+        ),
+      );
       await p.evaluate(() => {
         delete S.art;
         S.land.forEach((c) => delete c.look);

@@ -43,3 +43,20 @@ failure remains possible.
 The scene tests include 1440px, 390px and 320px viewports and touch pinch,
 button, wheel and keyboard zoom. Resource totals remain hidden; contextual
 recipes and processing stages are visible on inspection.
+
+
+## Reference-led architecture pass
+
+Compared actual local Chrome game renders at fixed seed/age/camera with the previous
+industrial island build. The new art uses a 3× logical sprite raster, explicit facade
+and roof geometry driven by the existing decoded shell proportions, floor-level windows,
+process equipment, connected road/loading-pad surfaces, rock under original land, and
+steel piles under new constructed tiles. The simulation file and rules are unchanged.
+Road topology checks verify 24 reciprocal joins and 12 factory landings in seed 19 at
+450 simulated seconds; all 16 connection masks are tested. Six 900-second seeded
+progression runs replay the same colony outcomes as the prior build. Actual desktop
+and 320/390-wide browser interactions are regression-tested. Local Chrome frame draw
+submission samples (22 draws; not GPU completion or a physical-device benchmark) at
+seed 11: 42 tiles, desktop 1800s p95 6.4 ms; 27 tiles, 390-wide 900s p95 2.1 ms.
+The geometric cliff and foundation layers are visual only; actual elevation-based
+routing, stairs, tides, and bridge construction are not yet simulation mechanics.

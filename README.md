@@ -23,17 +23,18 @@ A colony with no viable route to shore and no way to recover gets stranded. The 
 Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root. Saves stay in this browser and origin. The waste simulation uses a separate save from earlier versions.
 
 - src/sim.js runs the seeded simulation, routing and decisions.
-- src/game.js draws the colony, industrial equipment, junk and pixel instruments.
+- src/game.js draws the colony, connected roads, rock foundations, industrial equipment, salvage and pixel instruments.
+- src/architecture.js translates each seeded shell into high-density isometric architectural parts, including roof equipment and process-specific structures.
 - src/train.py fits a small radial-basis image model to original industrial studies. Run from the repository root with Pillow and NumPy to regenerate src/model.js. The model interpolates sprites with WebGL 2 or CPU. Colony behavior is rule-based.
 - With Chrome and Playwright installed, run `node tests/play.cjs` or supply the deployment URL. It tests pointer and touch inspection, unresolved cargo, a quiet tide, blocked routes, recovery, stranding, save and restart.
 
 ## Sector artwork
 
-Every sector has an independent visual seed. The local model generates simple industrial shells. A separate seeded pass chooses proportions, materials, roof equipment and lighting. Functions can recur. Each building gets a call sign and the generator checks its rendered outline and pixels against the entire sector history, including retired structures. Floor panels have distinct seeded markings, including those added later; road surfaces and shore construction have their own visual details. Robots draw from a set of chassis without replacement and get individual names, visors, colors and movement details.
+Every sector has an independent visual seed. The local model generates shell profiles; the architecture renderer uses them to vary proportions, materials and geometry. Buildings are made of isometric parts drawn at triple logical sprite density. Initial rock foundations and later steel-pile extensions share the same walkable simulation plane. Connected recessed roads and machine loading pads have matching shared edges. Warm task lights, utility spans, angled rain, surf and weathered roof equipment give the settlement visual depth without changing the gameplay. Functions can recur. Each building gets a call sign and the generator checks its rendered outline and pixels against the entire sector history, including retired structures. Floor panels have distinct seeded markings, including those added later; road surfaces and shore construction have their own visual details. Robots draw from a set of chassis without replacement and get individual names, visors, colors and movement details.
 
 Earlier waste saves keep their simulation state and receive designs on first load. A restart creates a fresh sector palette, crew, industrial silhouettes, oil slicks and sunken wreckage. Rendering never consumes simulation randomness.
 
-Run `node tests/designs.cjs` to check replacement history, robot and deck variation, older save migration and reload stability in Chrome with WebGL and CPU rendering.
+Run `node tests/roads.cjs` to verify all road connection masks and continuous factory landings. Run `node tests/designs.cjs` to check replacement history, robot and deck variation, older save migration and reload stability in Chrome with WebGL and CPU rendering.
 
 ## Corrosion and survival
 

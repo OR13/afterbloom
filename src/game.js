@@ -16,6 +16,7 @@ let w,
   Y,
   ocean,
   waterSeed = null,
+  renderDensity = 1,
   waterChunks = new Map(),
   wrecks = [],
   zoom = 1,
@@ -108,14 +109,20 @@ function fit() {
       Math.min(
         innerWidth / (radius() * 2 + 36),
         innerHeight / (radius() * 1.4 + 95),
-        3.45,
+        5.2,
       ) * zoom,
     Math.sqrt((innerWidth * innerHeight) / 1700000),
   );
   w = Math.round(innerWidth / scale);
   h = Math.round(innerHeight / scale);
-  if (screenMap.width !== w) screenMap.width = w;
-  if (screenMap.height !== h) screenMap.height = h;
+  renderDensity = Math.max(
+    1,
+    Math.min(artScale, Math.floor(Math.sqrt(2400000 / (w * h)))),
+  );
+  if (screenMap.width !== w * renderDensity)
+    screenMap.width = w * renderDensity;
+  if (screenMap.height !== h * renderDensity)
+    screenMap.height = h * renderDensity;
   X = Math.floor(w / 2 - cameraX);
   Y = Math.floor(h * 0.5 + 9 - cameraY);
   if (waterSeed !== S.art.seed) {
@@ -212,6 +219,35 @@ function sea() {
     if (i % 37 === 0 && f < -0.88)
       ring(x, y, Math.round(1 + (0.12 - Math.abs(f + 1)) * 39), "#a7aba428");
   }
+  // Wind stretches swell crests across the water. World-anchored, gently
+  // evolving curves remain coherent when the camera moves or zooms.
+  for (let gy = Math.floor(-Y / 32) * 32; gy < h - Y + 32; gy += 32) {
+    for (let gx = Math.floor(-X / 48) * 48; gx < w - X + 48; gx += 48) {
+      const n = gx * 71 + gy * 113 + S.art.seed;
+      if (rand(n) < 0.18) continue;
+      const cx = gx + rand(n + 1) * 32,
+        cy = gy + rand(n + 2) * 23;
+      const phase = t * 0.62 + rand(n + 3) * 6.28;
+      const len = 16 + rand(n + 4) * 24;
+      const crest = [];
+      for (let j = 0; j <= 8; j++) {
+        const f = j / 8;
+        crest.push([
+          cx + len * f,
+          cy + Math.sin(f * 3.7 + phase) * 1.8 + f * 1.4,
+        ]);
+      }
+      worldStroke(crest, "#263d4566", 0.65);
+      if (Math.sin(phase) > 0.4) {
+        worldStroke(crest.slice(2, 6), "#53717258", 0.5);
+        worldStroke(
+          crest.slice(4, 6).map(([x, y]) => [x, y + 0.7]),
+          "#7f989766",
+          0.32,
+        );
+      }
+    }
+  }
   // Small uncollectable flecks are ordinary surface grime, never salvage.
   for (let j = 0; j < 48; j++) {
     let a = rand(S.art.seed + j),
@@ -246,38 +282,271 @@ function diamond(x, y, k) {
   for (let i = -8; i <= 8; i++)
     box(x - 16 + 2 * Math.abs(i), y + i, 33 - 4 * Math.abs(i), 1, k);
 }
-function edges(c, fn) {
+function edges(c, fn, originalOnly = false) {
   let [x, y] = grid(c.x, c.y);
   for (let [a, b] of dirs) {
-    if (deck(c.x + a, c.y + b)) continue;
+    const neighbor = deck(c.x + a, c.y + b);
+    if (neighbor && (!originalOnly || neighbor.born === undefined)) continue;
     let u = x + (a - b) * 16,
       v = y + (a + b) * 8;
     fn(x, v, u, y, a + b > 0);
   }
 }
+// The original island is rock and weathered concrete; extensions stand on
+// engineered piles. This adds vertical depth without altering traversable cells.
+function worldPoly(points, fill, outline = null, width = 0.5) {
+  p.beginPath();
+  points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+  p.closePath();
+  p.fillStyle = fill;
+  p.fill();
+  if (outline) {
+    p.strokeStyle = outline;
+    p.lineWidth = width;
+    p.stroke();
+  }
+}
+function worldStroke(points, color, width = 0.6) {
+  p.beginPath();
+  points.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+  p.strokeStyle = color;
+  p.lineWidth = width;
+  p.lineJoin = "round";
+  p.stroke();
+}
+function shoreDepth(x, y) {
+  return (
+    18 +
+    4 * Math.sin(x * 0.08 + y * 0.04) +
+    4 * rand(x * 71 + y * 37 + S.art.seed)
+  );
+}
+function cliff(c, a, b, u, v) {
+  if (c.born !== undefined || c.site) return;
+  const n = c.x * 113 + c.y * 97 + a * 11 + u * 13 + S.art.seed;
+  const depthA = shoreDepth(a, b),
+    depthB = shoreDepth(u, v);
+  const dx = u - a,
+    dy = v - b;
+  const rock = [];
+  const count = 5;
+  for (let j = 0; j <= count; j++) {
+    const f = j / count,
+      x = a + dx * f,
+      y = b + dy * f;
+    const drift = j === 0 || j === count ? 0 : (rand(n + j * 61) - 0.5) * 4;
+    rock.push([
+      x + drift,
+      y + depthA * (1 - f) + depthB * f + Math.sin(j * 2 + n) * 2,
+    ]);
+  }
+  // Layered wave wash follows the actual irregular waterline.
+  const foam = rock.map(([x, y], i) => [
+    x + (i - count / 2) * 0.4,
+    y + 2 + Math.sin(t * 1.7 + i) * 1.2,
+  ]);
+  worldStroke(foam, "#29444e", 2.4);
+  for (let j = 0; j < foam.length - 1; j++) {
+    const [fx, fy] = foam[j],
+      [gx, gy] = foam[j + 1];
+    const pulse = 0.5 + 0.45 * Math.sin(t * 1.2 + j * 1.8 + n);
+    if (pulse > 0.25)
+      worldStroke(
+        [
+          [fx, fy],
+          [fx + (gx - fx) * pulse, fy + (gy - fy) * pulse],
+        ],
+        "#789c9b88",
+        0.6,
+      );
+    for (let k = 0; k < 3; k++) {
+      const f = rand(n + j * 7 + k * 87);
+      p.fillStyle = "#96b9b383";
+      p.fillRect(
+        fx + (gx - fx) * f,
+        fy + (gy - fy) * f + rand(n + j + k * 31) * 2,
+        0.4 + f * 0.5,
+        0.35,
+      );
+    }
+  }
+  const washed = foam.map(([x, y], i) => [
+    x + Math.sin(i + t) * 2,
+    y + 4 + Math.sin(t + i) * 1.5,
+  ]);
+  worldStroke(washed, "#47717944", 0.48);
+  worldPoly(
+    [[a, b + 5], [u, v + 5], ...rock.slice().reverse()],
+    "#242d32",
+    "#142129",
+    0.65,
+  );
+  for (let j = 0; j < count; j++) {
+    const f = j / count,
+      g = (j + 1) / count;
+    const p0 = [a + dx * f, b + dy * f + 5 + Math.sin(j * 2.5 + n) * 1.2],
+      p1 = [a + dx * g, b + dy * g + 5 + Math.sin((j + 1) * 2.5 + n) * 1.2];
+    const r0 = rock[j],
+      r1 = rock[j + 1];
+    const split = [
+      (p0[0] + r0[0]) * 0.5 + (rand(n + j * 77) - 0.5) * 2,
+      (p0[1] + r0[1]) * 0.5,
+    ];
+    const split1 = [
+      (p1[0] + r1[0]) * 0.5 + (rand(n + j * 81) - 0.5) * 2,
+      (p1[1] + r1[1]) * 0.5,
+    ];
+    const shades =
+      u < a
+        ? ["#3e4647", "#555952", "#323b40", "#484f4d"]
+        : ["#333b40", "#40474a", "#293237", "#41484a"];
+    worldPoly(
+      [p0, p1, split1, split],
+      shades[Math.floor(rand(n + j * 13) * 4)],
+    );
+    worldPoly(
+      [split, split1, r1, r0],
+      shades[Math.floor(rand(n + j * 17 + 3) * 4)],
+      "#222b30",
+      0.4,
+    );
+    worldStroke([p0, split, r0], "#20292e", 0.65);
+    if (j % 2 === 0)
+      worldStroke(
+        [split, [split[0] + (r1[0] - split[0]) * 0.4, split[1] + 3]],
+        "#69706970",
+        0.5,
+      );
+  }
+}
 function foundation(c) {
   let [x, y] = grid(c.x, c.y);
   edges(c, (a, b, u, v, front) => {
-    for (let j = 0; j < 17; j++) {
-      let i = a + ((u - a) * j) / 16,
-        z = b + ((v - b) * j) / 16;
-      box(i, z + 10, 1, 2, "#0b1927");
-      box(i, z + 12, 1, 1, "#404746");
-      if (front) {
-        box(
-          i,
-          z,
-          1,
-          10,
-          j % 5 === 0 ? "#10181c" : u < a ? "#333938" : "#262b2e",
-        );
-        box(i, z + 1, 1, 1, "#565953");
-        box(i, z + 5, 1, 1, "#11191e");
-        box(i, z + 8, 1, 1, "#10161a");
-        if (j % 5 === 0) box(i, z + 2, 1, 6, "#4e514a");
-        if (j === 3 || j === 12) box(i, z + 7, 2, 1, "#8b7659");
+    if (front) {
+      if (
+        c.born === undefined &&
+        !c.site &&
+        (c.x * 19 + c.y * 11 + (u < a ? 2 : 0)) % 7 === 0
+      ) {
+        const xx = (a + u) / 2,
+          yy = (b + v) / 2,
+          dep = shoreDepth(xx, yy);
+        const path = [
+          [xx - 2, yy + 2],
+          [xx - 2, yy + 8],
+          [xx + 0.8, yy + 8],
+          [xx + 0.8, yy + dep - 4],
+          [xx + 2.5, yy + dep - 4],
+        ];
+        worldStroke(path, "#152027", 3.3);
+        worldStroke(path, "#9a7051", 2.4);
+        worldStroke(path, "#c2966b", 0.55);
+        for (let j = 0; j < 10; j++) {
+          const f = (t * 1.6 + j * 0.29) % 1;
+          worldStroke(
+            [
+              [xx + 2.5 + f, yy + dep - 3.5 + f * 4],
+              [xx + 3 + f, yy + dep - 2.2 + f * 4],
+            ],
+            "#9ebfc080",
+            0.45,
+          );
+        }
       }
     }
+    if (front && c.born !== undefined && !c.site) {
+      // Pile legs and cross-brace carry newly constructed platforms to water.
+      for (const f of [0.16, 0.84]) {
+        const xx = a + (u - a) * f,
+          yy = b + (v - b) * f;
+        worldPoly(
+          [
+            [xx - 1, yy + 7],
+            [xx + 1, yy + 7],
+            [xx + 1, yy + 20],
+            [xx - 1, yy + 19],
+          ],
+          "#3f4849",
+          "#171e25",
+        );
+        worldStroke(
+          [
+            [xx - 0.85, yy + 8],
+            [xx - 0.85, yy + 19],
+          ],
+          "#73817b",
+          0.45,
+        );
+      }
+      worldStroke(
+        [
+          [a + (u - a) * 0.16, b + (v - b) * 0.16 + 10],
+          [a + (u - a) * 0.84, b + (v - b) * 0.84 + 19],
+        ],
+        "#4b5552",
+        0.7,
+      );
+    }
+    if (front) {
+      // Face of the supporting quay; smooth large panels and recessed vertical joints.
+      worldPoly(
+        [
+          [a, b],
+          [u, v],
+          [u, v + 8],
+          [a, b + 8],
+        ],
+        u < a ? "#414847" : "#31393c",
+        "#192329",
+        0.7,
+      );
+      worldStroke(
+        [
+          [a, b + 1.1],
+          [u, v + 1.1],
+        ],
+        "#74786e",
+        0.65,
+      );
+      worldStroke(
+        [
+          [a, b + 4.2],
+          [u, v + 4.2],
+        ],
+        "#222d31",
+        0.55,
+      );
+      worldStroke(
+        [
+          [a, b + 7.3],
+          [u, v + 7.3],
+        ],
+        "#58615c",
+        0.45,
+      );
+      for (let j = 1; j < 16; j += 5) {
+        let tx = a + ((u - a) * j) / 16,
+          ty = b + ((v - b) * j) / 16;
+        worldStroke(
+          [
+            [tx, ty + 1],
+            [tx, ty + 7],
+          ],
+          "#1d272b",
+          0.5,
+        );
+        p.fillStyle = "#8a8171";
+        p.fillRect(tx + 0.3, ty + 2, 0.6, 0.6);
+      }
+    } else
+      worldStroke(
+        [
+          [a, b],
+          [u, v],
+        ],
+        "#535b55",
+        0.5,
+      );
     if (front) {
       const shade = condition(c.integrity) > 0.5 ? "#434a48" : "#4c4035";
       // Recessed bay and diagonal stiffeners below the upper structural flange.
@@ -358,21 +627,23 @@ function surfacePrint(c) {
   const key = [tone, variant, road, paved, mask, c.t === -1].join("/");
   if (surfacePrints.has(key)) return surfacePrints.get(key);
   const sheet = document.createElement("canvas");
-  sheet.width = 33;
-  sheet.height = 17;
+  sheet.width = 33 * artScale;
+  sheet.height = 17 * artScale;
   const q = sheet.getContext("2d");
   const field = ["#57564e", "#4f5553", "#53554f"][tone];
-  for (let y = -8; y <= 8; y++)
-    for (let x = -16; x <= 16; x++) {
-      if (Math.abs(x) + 2 * Math.abs(y) > 16) continue;
+  for (let yy = 0; yy < sheet.height; yy++)
+    for (let xx = 0; xx < sheet.width; xx++) {
+      const x = xx / artScale - 16,
+        y = yy / artScale - 8;
+      if (Math.abs(x) + 2 * Math.abs(y) > 16.33) continue;
       const a = x / 32 + y / 16;
       const b = -x / 32 + y / 16;
       const u = Math.abs(a),
         v = Math.abs(b);
       let k = field;
       // Recessed perpendicular joints, a bevel catching light, and bolt heads.
-      if (u >= 0.46 || v >= 0.46) k = "#242c30";
-      else if (a < -0.39 || b < -0.39) k = "#5c6058";
+      if (u >= 0.485 || v >= 0.485) k = "#242c30";
+      else if (a < -0.45 || b < -0.45) k = "#5c6058";
       else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#394141";
       else if (Math.abs(u - 0.35) < 0.032 && Math.abs(v - 0.35) < 0.05)
         k = "#807b6d";
@@ -388,7 +659,7 @@ function surfacePrint(c) {
             k = "#505956";
         } else {
           k = "#303e46";
-          if (rand(variant * 47 + x * 11 + y * 81) < 0.17) k = "#354148";
+          if (rand(variant * 47 + x * 11 + y * 81) < 0.08) k = "#354148";
           // Longitudinal traction grooves on straight segments; uninterrupted junctions.
           if ((u > 0.26 && v < 0.06) || (v > 0.26 && u < 0.06)) k = "#29363d";
           if (u > 0.42 || v > 0.42) k = "#303e46";
@@ -404,7 +675,7 @@ function surfacePrint(c) {
         }
       }
       q.fillStyle = k;
-      q.fillRect(x + 16, y + 8, 1, 1);
+      q.fillRect(xx, yy, 1, 1);
     }
   surfacePrints.set(key, sheet);
   if (surfacePrints.size > 384)
@@ -414,7 +685,7 @@ function surfacePrint(c) {
 function ground(c) {
   let [x, y] = grid(c.x, c.y),
     n = c.x * 97 + 21 * c.y + S.art.seed;
-  p.drawImage(surfacePrint(c), x - 16, y - 8);
+  p.drawImage(surfacePrint(c), x - 16, y - 8, 33, 17);
   const wear = 1 - condition(c.integrity);
   for (let j = 0; j < Math.floor(wear * 26); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
@@ -431,7 +702,7 @@ function ground(c) {
     line(x - 9, y - 3, x + 9, y + 3, "#504034");
     line(x - 9, y + 3, x + 9, y - 3, "#504034");
   }
-  edges(c, (a, b, u, v) => {
+  edges(c, (a, b, u, v, front) => {
     line(a, b, u, v, "#111418");
     line(a, b - 1, u, v - 1, "#585c56");
     for (let j = 4; j < 16; j += 8) {
@@ -439,6 +710,37 @@ function ground(c) {
       const ty = b + ((v - b) * j) / 16;
       box(tx - 1, ty - 2, 3, 2, "#20282a");
       box(tx - 1, ty - 3, 2, 1, "#777363");
+    }
+    // Exposed edges get actual safety rails, with a break at shoreline machinery.
+    if (!c.site && c.t === -1 && !c.road) {
+      worldStroke(
+        [
+          [a, b - 3],
+          [u, v - 3],
+        ],
+        "#9d9b88",
+        0.4,
+      );
+      worldStroke(
+        [
+          [a, b - 1.4],
+          [u, v - 1.4],
+        ],
+        "#626d69",
+        0.4,
+      );
+      for (let j = 0; j <= 16; j += 4) {
+        const xx = a + ((u - a) * j) / 16,
+          yy = b + ((v - b) * j) / 16;
+        worldStroke(
+          [
+            [xx, yy],
+            [xx, yy - 3],
+          ],
+          "#697571",
+          0.55,
+        );
+      }
     }
   });
 }
@@ -456,8 +758,62 @@ function structure(c) {
     return;
   }
   if (c.site) {
-    box(x - 5, y - 5, 11, 6, "#101c28");
-    for (let j = -4; j <= 4; j += 4) box(x + j, y - 6, 2, 6, "#de883e");
+    // Worksite reads as an unfinished structure, not a floating warning symbol.
+    worldPoly(
+      [
+        [x - 10, y],
+        [x, y - 5],
+        [x + 10, y],
+        [x, y + 5],
+      ],
+      "#444c4b",
+      "#212b30",
+    );
+    for (let j of [-7, 7]) {
+      worldStroke(
+        [
+          [x + j, y - 1],
+          [x + j, y - 8],
+        ],
+        "#887254",
+        0.8,
+      );
+      worldStroke(
+        [
+          [x + j, y - 1],
+          [x + j * 0.4, y - 6],
+        ],
+        "#625749",
+        0.65,
+      );
+    }
+    worldStroke(
+      [
+        [x - 7, y - 8],
+        [x, y - 11],
+        [x + 7, y - 8],
+      ],
+      "#aa8c60",
+      0.7,
+    );
+    worldStroke(
+      [
+        [x - 9, y + 2],
+        [x - 3, y + 5],
+        [x + 5, y + 1],
+      ],
+      "#a58d60",
+      0.75,
+    );
+    for (let j = -8; j < 3; j += 3)
+      worldStroke(
+        [
+          [x + j, y + 2],
+          [x + j, y + 0.1],
+        ],
+        "#a58d60",
+        0.6,
+      );
     return;
   }
   if (c.pile) return dump(c, x, y);
@@ -473,7 +829,7 @@ function structure(c) {
     ") saturate(" +
     (0.35 + 0.65 * health) +
     ")";
-  p.drawImage(art.canvas, x - 32, y - 67);
+  p.drawImage(art.canvas, x - 32, y - 67, 64, 80);
   p.restore();
   // Corrosion is seeded and accumulates on the actual silhouette, never the air.
   for (let j = 0; j < Math.floor((1 - health) * 80); j++) {
@@ -483,19 +839,15 @@ function structure(c) {
       box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#79503b" : "#1e2224");
   }
   if (health > 0) halo(x, y - 4, 10, "rgba(255,141,53," + 0.22 * health + ")");
-  if (health > 0 && [1, 4, 11].includes(c.t)) {
-    let chimney = x + art.x - 32;
-    for (let j = 0; j < 42; j++) {
-      let f = (t * 0.19 + j * 0.057) % 1;
-      let xx = chimney - f * 28 + Math.sin(f * 7 + j) * f * 6,
-        yy = y + art.top - 74 - f * 34;
-      box(
-        xx,
-        yy,
-        3 + Math.floor(7 * f),
-        3 + Math.floor(5 * f),
-        "rgba(106,101,90," + 0.19 * (1 - f) + ")",
-      );
+  if (health > 0 && art.smokestacks?.length) {
+    for (const [sx, sy] of art.smokestacks) {
+      for (let j = 0; j < 22; j++) {
+        const f = (t * 0.28 + j * 0.066) % 1;
+        const xx = x - 32 + sx - f * 22 + Math.sin(f * 6 + j) * f * 3.3;
+        const yy = y - 67 + sy - f * 24;
+        const r = 1.25 + f * 4;
+        halo(xx, yy, r, "rgba(122,129,124," + 0.14 * (1 - f) * health + ")");
+      }
     }
   }
 }
@@ -521,84 +873,246 @@ function scrap(d) {
 }
 // The shape seed only picks scraps of art. No material is assigned at sea.
 function junk(x, y, shape) {
-  const color = [
-    "#60544f",
-    "#86766b",
-    "#513c38",
-    "#364147",
-    "#837d68",
-    "#7f5140",
-    "#445663",
-    "#655956",
-  ];
-  box(x - 7, y - 1, 14, 3, "#0a151c");
-  const variant = Math.abs(shape) % 4;
+  const n = Math.abs(shape),
+    variant = n % 4;
+  const edge = "#172128",
+    rust = "#86614d",
+    light = "#ad9c86",
+    steel = "#536469";
+  const poly = (pts, k) =>
+    worldPoly(
+      pts.map(([u, v]) => [x + u, y + v]),
+      k,
+      edge,
+      0.45,
+    );
+  const stroke = (pts, k, w = 0.55) =>
+    worldStroke(
+      pts.map(([u, v]) => [x + u, y + v]),
+      k,
+      w,
+    );
   if (variant === 0) {
-    // Buckled corrugated cargo panel over a broken conduit.
-    line(x - 7, y - 3, x + 1, y - 8, "#6e7371");
-    line(x + 1, y - 8, x + 7, y - 5, "#999d90");
-    for (let j = 0; j < 5; j++) {
-      box(
-        x - 5 + j * 2,
-        y - 5 + Math.floor(j / 3),
-        2,
-        4,
-        color[(j + shape) % 8],
-      );
-      box(x - 5 + j * 2, y - 6 + Math.floor(j / 3), 1, 1, "#b7a78d");
-    }
+    // Hull fragment from an old workboat, partly submerged.
+    poly(
+      [
+        [-7, -1],
+        [-5, 1],
+        [4, 2],
+        [7, 0],
+        [4, -3],
+        [-4, -4],
+      ],
+      "#4d413a",
+    );
+    poly(
+      [
+        [-6, -2],
+        [-3, -4],
+        [4, -3],
+        [6, -0.7],
+        [2, 0.2],
+        [-4, -0.2],
+      ],
+      "#7f786b",
+    );
+    stroke(
+      [
+        [-5, -2],
+        [2, -1.3],
+        [5, -2],
+      ],
+      "#b4ab92",
+      0.6,
+    );
+    poly(
+      [
+        [-2, -3],
+        [2, -2.6],
+        [2, -6.4],
+        [-2, -6.8],
+      ],
+      "#98988a",
+    );
+    poly(
+      [
+        [2, -6.4],
+        [3.3, -5.2],
+        [3.3, -2],
+        [2, -2.6],
+      ],
+      steel,
+    );
+    stroke(
+      [
+        [-1.6, -5.4],
+        [1.4, -5],
+      ],
+      "#354a53",
+      0.8,
+    );
+    stroke(
+      [
+        [0, -6.8],
+        [0.5, -9],
+      ],
+      rust,
+      0.6,
+    );
   } else if (variant === 1) {
-    // A damaged pressure drum with ribbed endcaps.
-    box(x - 5, y - 6, 10, 6, "#333f44");
-    box(x - 4, y - 7, 8, 5, "#786d60");
-    box(x - 4, y - 7, 8, 1, "#aa9d84");
-    for (let j of [-4, 3]) box(x + j, y - 7, 1, 6, "#282e30");
-    box(x + 3, y - 5, 2, 2, "#aa8b70");
+    // Damaged pressure drum with ribbed ends and protruding pipe.
+    poly(
+      [
+        [-6, -5],
+        [-3, -7],
+        [4, -6],
+        [6, -3],
+        [3, 0],
+        [-4, -1],
+      ],
+      "#62564a",
+    );
+    poly(
+      [
+        [-5, -5],
+        [-2, -6],
+        [4, -5],
+        [4, -2],
+        [1, 0],
+        [-4, -1],
+      ],
+      "#797b70",
+    );
+    for (let j of [-4, 0, 3])
+      stroke(
+        [
+          [j, -5.9],
+          [j + 1, -3.4],
+          [j, -1.3],
+        ],
+        "#303c3d",
+        0.9,
+      );
+    stroke(
+      [
+        [4, -4],
+        [6, -4.8],
+        [7, -3],
+      ],
+      rust,
+      1.3,
+    );
+    stroke(
+      [
+        [-3, -6],
+        [3, -5.2],
+      ],
+      light,
+      0.5,
+    );
   } else if (variant === 2) {
     // Twisted truss with open negative space.
-    line(x - 7, y - 4, x + 6, y - 7, "#a29a88");
-    line(x - 5, y - 1, x + 7, y - 4, "#605d55");
-    for (let j = -5; j < 6; j += 4) {
-      line(x + j, y - 4, x + j + 2, y - 2, "#79766a");
-      line(x + j, y - 2, x + j + 2, y - 5, "#404747");
+    stroke(
+      [
+        [-7, -1],
+        [-6, -6],
+        [6, -4],
+        [5, 0],
+        [-7, -1],
+      ],
+      steel,
+      1.6,
+    );
+    for (let j = -5; j < 5; j += 3) {
+      stroke(
+        [
+          [j, -5],
+          [j + 2, -0.7],
+        ],
+        rust,
+        0.85,
+      );
+      stroke(
+        [
+          [j, -0.7],
+          [j + 2, -4.2],
+        ],
+        "#99a09a",
+        0.64,
+      );
     }
+    poly(
+      [
+        [-5, -5],
+        [-1, -8],
+        [2, -5],
+        [0, -3],
+      ],
+      "#8b8574",
+    );
   } else {
-    // Fractured control enclosure with exposed inset components.
-    box(x - 5, y - 7, 10, 7, "#555f61");
-    box(x - 4, y - 6, 8, 5, "#202a30");
-    box(x - 3, y - 5, 3, 2, "#6b8b88");
-    box(x + 1, y - 5, 2, 3, "#806247");
-    box(x - 4, y - 7, 8, 1, "#aea294");
-    box(x + 4, y - 4, 2, 4, "#3b464c");
-  }
-  // Small shards integrate the principal shape into the heap.
-  for (let i = 0; i < 4; i++) {
-    let seed = shape + i * 91,
-      dx = Math.round(rand(seed) * 12 - 6),
-      dy = -Math.round(rand(seed * 3) * 2);
-    box(
-      x + dx - 1,
-      y + dy - 1,
-      2 + (i % 3),
-      2,
-      color[Math.floor(rand(seed + 3) * color.length)],
+    // Broken cargo enclosure and delaminating sheets.
+    poly(
+      [
+        [-5, -5],
+        [0.5, -7],
+        [6, -4],
+        [0.5, -2],
+      ],
+      "#8b7864",
+    );
+    poly(
+      [
+        [-5, -5],
+        [0.5, -2],
+        [0.5, 1],
+        [-5, -1],
+      ],
+      rust,
+    );
+    poly(
+      [
+        [0.5, -2],
+        [6, -4],
+        [6, -1],
+        [0.5, 1],
+      ],
+      "#4b5151",
+    );
+    for (let j = -4; j < 0; j += 1.2)
+      stroke(
+        [
+          [j, -4.6],
+          [j, -1],
+        ],
+        "#4b443e",
+        0.43,
+      );
+    stroke(
+      [
+        [-3, -5],
+        [0.5, -6.4],
+        [4, -4.3],
+      ],
+      light,
+      0.42,
+    );
+    poly(
+      [
+        [2, -1],
+        [5, -5],
+        [7, -3],
+        [4, 0],
+      ],
+      steel,
     );
   }
-
-  if (shape % 3 === 0) {
-    line(x - 5, y - 4, x - 7, y - 10, "#987d65");
-    line(x - 7, y - 10, x - 2, y - 8, "#9d8063");
-    box(x + 1, y - 6, 6, 2, "#3d3533");
-    box(x + 2, y - 6, 3, 1, "#b6a386");
-  } else if (shape % 3 === 1) {
-    box(x - 3, y - 8, 6, 6, "#121c24");
-    box(x - 2, y - 9, 4, 1, "#536975");
-    box(x - 1, y - 7, 2, 3, "#495356");
-    line(x + 2, y - 1, x + 6, y - 8, "#92684f");
-  } else {
-    line(x - 6, y - 8, x + 4, y - 3, "#cbc1a4");
-    line(x - 6, y - 7, x + 4, y - 2, "#7b7163");
-    box(x + 2, y - 7, 4, 3, "#52565a");
+  // A few fine torn pieces near each object.
+  for (let j = 0; j < 3; j++) {
+    const dx = (rand(n + j * 17) - 0.5) * 11,
+      dy = rand(n + j * 31) * 1.5;
+    p.fillStyle = j === 1 ? light : steel;
+    p.fillRect(x + dx, y + dy - 0.5, 1.2, 0.55);
   }
 }
 function dump(c, x, y) {
@@ -622,136 +1136,336 @@ function dump(c, x, y) {
   }
 }
 function drawScrap(d) {
-  let [x, y] = floatPos(d);
-  if (!d.hooked)
-    for (let j = 0; j < 4; j++)
-      box(x - 9 - j * 4, y + Math.sin(t * 2 + j) * 2, 3, 1, "#5196ab5c");
-  ring(x, y + 1, 9, "#3b5966");
+  const [x, y] = floatPos(d);
+  if (!d.hooked) {
+    const wave = Math.sin(t * 1.6 + d.uid) * 0.5;
+    worldStroke(
+      [
+        [x - 10, y + 1 + wave],
+        [x - 6, y + 2 + wave],
+        [x, y + 3 + wave],
+        [x + 7, y + 2 + wave],
+      ],
+      "#52818666",
+      1,
+    );
+    worldStroke(
+      [
+        [x - 12, y + 3],
+        [x - 7, y + 4.2],
+        [x - 3, y + 4.7],
+      ],
+      "#9ab9ba69",
+      0.55,
+    );
+    for (let j = 0; j < 3; j++)
+      worldStroke(
+        [
+          [x - 8 - j * 4, y + Math.sin(t + j) * 1.3],
+          [x - 11 - j * 4, y + Math.sin(t + j) * 1.3 + 0.5],
+        ],
+        "#4d777e55",
+        0.4,
+      );
+  }
   junk(x, y, d.shape);
-  box(x - 4, y + 3, 9, 1, "#518194");
-  box(x + 2, y + 5, 3, 1, "#477282");
-  if (d.claimed && !d.hooked) ring(x, y, 11, "#678c9b");
+  if (d.claimed && !d.hooked)
+    worldStroke(
+      [
+        [x - 1.5, y - 1],
+        [x + 1.5, y - 1],
+      ],
+      "#b7d2cc",
+      0.6,
+    );
 }
 function robot(b, i) {
-  let [u, v] = grid(b.x, b.y),
-    x = Math.round(u) + i * 5,
-    y = Math.round(v) - 1;
+  const [u, v] = grid(b.x, b.y);
+  let x = u + i * 3.2,
+    y = v - 1;
   const health = condition(b.health),
-    wear = 1 - health;
-  y += Math.floor(wear * 3);
-  const { hull, eye, ear, tone, leg } = b.look;
-  const metal =
-      health > 0.65
-        ? styles[tone]
-        : health > 0.25
-          ? ["#181b1c", "#373330", "#514539", "#77624e", "#8d6643", "#ad9670"]
-          : ["#15171a", "#24282a", "#343638", "#4a4540", "#54483d", "#736451"],
-    dark = "#080c0f",
-    light =
-      wear < 0.1
-        ? "#cbbd99"
-        : wear < 0.55
-          ? "#a38b6e"
-          : wear < 0.85
-            ? "#77675a"
-            : "#494345";
+    wear = 1 - health,
+    { hull, eye, ear, tone, leg } = b.look;
+  const metal = styles[tone];
+  const armor = health > 0.6 ? metal[3] : health > 0.25 ? "#7e6754" : "#4a4642";
+  const dark = "#11191f",
+    shadow = "#252f33",
+    trim = health > 0.4 ? metal[4] : "#6c493d";
+  y += wear * 2.4;
   const step =
-    alive(b) && b.path?.length
-      ? Math.round(Math.sin(t * 19 * efficiency(b)))
-      : 0;
-  box(x - 5, y, 10, 2, "#101216");
+    alive(b) && b.path?.length ? Math.sin(t * 17 * efficiency(b)) * 0.7 : 0;
+  const headW = [2.8, 2.5, 3.3, 2.6, 3, 2.4][hull];
+  const headH = [2.8, 3.1, 2.4, 2.9, 2.7, 3.3][hull];
+  function r(dx, dy, w, h, k) {
+    p.fillStyle = k;
+    p.fillRect(x + dx, y + dy, w, h);
+  }
+  function part(points, k) {
+    worldPoly(
+      points.map(([a, b]) => [x + a, y + b]),
+      k,
+      dark,
+      0.45,
+    );
+  }
+  // Feet contact the deck at predictable points even as condition falls.
+  p.fillStyle = "#10171cb0";
+  p.beginPath();
+  p.ellipse(x, y + 0.3, 3.3, 1.25, 0, 0, Math.PI * 2);
+  p.fill();
   if (leg) {
-    box(x - 4, y - 2, 9, 3, dark);
-    box(x - 3 + step, y - 1, 6, 1, "#685a46");
-    for (let j = -3; j <= 3; j += 2)
-      box(x + j, y - 1, 1, 1, health > 0.5 ? "#9b8c73" : "#55524a");
+    part(
+      [
+        [-2.6, -2.8],
+        [2.6, -2.8],
+        [2.9, 0],
+        [-2.9, 0],
+      ],
+      shadow,
+    );
+    for (let j = -2; j <= 2; j += 1) r(j, -0.8, 0.55, 0.55, armor);
   } else
-    for (let i of [-1, 1])
-      box(
-        x + 2 * i - 1,
-        y - 2,
-        2,
-        Math.max(1, 3 + i * step - (wear > 0.75 && i === -1 ? 2 : 0)),
-        health > 0.5 ? "#9d8a72" : "#50483f",
+    for (let side of [-1, 1]) {
+      const z = side * step;
+      part(
+        [
+          [side * 1.45 - 0.7, -3],
+          [side * 1.45 + 0.65, -3],
+          [side * 1.7 + 0.7, -0.6 + z],
+          [side * 1.7 - 0.75, -0.6 + z],
+        ],
+        armor,
       );
-  box(x - 4, y - 7, 9, 6, dark);
-  box(x - 3, y - 6, 7, 4, metal[4]);
-  // Thin ribbed utility panel and bolts are part of the chassis, not a HUD.
-  box(x - 2, y - 6, 4, 1, metal[3]);
-  box(x - 2, y - 4, 1, 2, dark);
-  box(x + 1, y - 4, 1, 2, metal[1]);
-  box(x + 3, y - 3, 1, 1, metal[2]);
-  for (let i of [-1, 1]) {
-    const arm = x + 5 * i - 1,
-      yy = y - 6 + i * step;
-    box(arm, yy, 2, 4, metal[3]);
-    box(arm, yy + 1, 1, 1, dark);
-    box(arm + (i > 0 ? 1 : 0), yy + 3, 1, 2, metal[2]);
+      r(side * 1.5 - 0.75, -0.55 + z, 1.6, 0.65, dark);
+    }
+  part(
+    [
+      [-2.1, -6.8],
+      [1.35, -7.1],
+      [2.3, -5.9],
+      [1.6, -3],
+      [-1.55, -2.8],
+      [-2.4, -5],
+    ],
+    armor,
+  );
+  part(
+    [
+      [1.35, -7.1],
+      [2.3, -5.9],
+      [1.6, -3],
+      [0.8, -3.1],
+      [1.4, -5.8],
+    ],
+    shadow,
+  );
+  r(-1.6, -5.8, 2.1, 1.25, shadow);
+  r(-1.35, -5.65, 0.65, 0.6, trim);
+  for (let j = 0; j < 3; j++) r(-0.2 + j * 0.5, -5.62, 0.22, 0.8, "#a4a297");
+  for (let side of [-1, 1]) {
+    const z = side * step,
+      a = side * 2.45;
+    part(
+      [
+        [a - 0.7, -6.5],
+        [a + 0.65, -6.5],
+        [a + 0.55, -4.45 + z],
+        [a - 0.55, -4.45 + z],
+      ],
+      armor,
+    );
+    worldStroke(
+      [
+        [x + a, y - 4.8 + z],
+        [x + a + side * 0.55, y - 3.35 + z],
+      ],
+      shadow,
+      0.95,
+    );
+    worldStroke(
+      [
+        [x + a + side * 0.55, y - 3.35 + z],
+        [x + a + side * 0.65, y - 2.65 + z],
+      ],
+      trim,
+      0.58,
+    );
   }
-  const r = [5, 4, 6, 4, 5, 3][hull],
-    z = [6, 8, 5, 6, 7, 8][hull];
-  box(x - r, y - 6 - z, 2 * r + 1, z + 1, dark);
-  box(x - r + 1, y - 6 - z, 2 * r - 1, z, light);
-  box(x - r + 2, y - 6 - z, Math.max(2, r - 1), 1, metal[3]);
-  box(x + r - 2, y - 6 - z + 1, 1, Math.max(1, z - 3), metal[3]);
-  box(x - r + 1, y - 6 - z + 1, 1, 1, metal[1]);
-  box(x - r + 1, y - 7, 2 * r - 1, 1, metal[3]);
-  if (hull === 0 || hull === 3 || hull === 4) {
-    box(x + ear * (r - 1), y - z - 10, 1, 5, metal[3]);
-    box(x + ear * (r - 1), y - z - 10, 1, 1, metal[5]);
-  }
-  if (hull === 1 || hull === 3)
-    box(x - r - 1, y - z - 4, 2 * r + 3, 2, metal[4]);
-  if (hull === 2 || hull === 5) box(x - 2, y - z - 8, 5, 2, metal[3]);
-  box(x - r + 1, y - 10, 2 * r - 1, 3, dark);
+  let headY = -7 - headH;
+  part(
+    [
+      [-headW * 0.6, headY + 0.4],
+      [-headW * 0.35, headY],
+      [headW * 0.5, headY + 0.2],
+      [headW * 0.65, headY + headH - 0.5],
+      [headW * 0.35, headY + headH],
+      [-headW * 0.6, headY + headH],
+    ],
+    armor,
+  );
+  r(-headW * 0.52, headY + 0.8, headW * 0.99, 1.2, dark);
   const visor = !alive(b)
-    ? "#101619"
+    ? "#141b20"
     : health > 0.55
-      ? "#88eee2"
+      ? "#80ded6"
       : health > 0.25
-        ? "#d4a55b"
+        ? "#cfaa68"
         : Math.floor(t * 4 + b.unitId) % 3
-          ? "#993d25"
-          : "#202322";
-  if (eye === 0) box(x - 1, y - 10, 3, 2, visor);
+          ? "#c36243"
+          : "#20272a";
+  if (eye === 0) r(-0.6, headY + 1, 0.95, 0.55, visor);
   else if (eye === 1) {
-    box(x - 2, y - 9, 1, 1, visor);
-    box(x + 2, y - 9, 1, 1, visor);
-  } else box(x - r + 2, y - 9, 2 * r - 3, 1, visor);
-  if (health > 0.55) halo(x, y - 9, 5, "#53f7ff44");
-  if (wear > 0.25) box(x - r + 1, y - 6 - z + 1, 2, 1, "#674134");
-  if (wear > 0.5) line(x + r - 2, y - 6 - z, x + r - 3, y - 12, "#33292a");
-  if (wear > 0.75) box(x - 3, y - 5, 3, 2, "#29282a");
-  if (b.carry >= 0) box(x + 4, y - 9, 5, 6, cargoPaint[b.carry] ?? "#b3a68f");
-  if (b.load) junk(x + 7, y - 4, b.load.shape);
+    r(-0.85, headY + 1, 0.48, 0.48, visor);
+    r(0.35, headY + 1, 0.48, 0.48, visor);
+  } else r(-headW * 0.41, headY + 1, headW * 0.78, 0.4, visor);
+  if (hull === 0 || hull === 3 || hull === 4) {
+    worldStroke(
+      [
+        [x + ear * 0.8, y + headY],
+        [x + ear * 1.1, y + headY - 1.5],
+      ],
+      "#687371",
+      0.45,
+    );
+    r(ear * 1.1 - 0.2, headY - 1.65, 0.4, 0.4, trim);
+  }
+  if (wear > 0.25) r(-1.1, headY + 0.2, 0.8, 0.45, "#674134");
+  if (wear > 0.55)
+    worldStroke(
+      [
+        [x + 0.7, y + headY + 0.1],
+        [x + 0.33, y + headY + 1.5],
+      ],
+      "#433432",
+      0.45,
+    );
+  if (health > 0.55) halo(x, y + headY + 1, 2.2, "#54e4df35");
+  if (b.carry >= 0)
+    part(
+      [
+        [3, -5],
+        [5.6, -5],
+        [5.6, -1.8],
+        [3, -1.8],
+      ],
+      cargoPaint[b.carry] ?? armor,
+    );
+  if (b.load) junk(x + 5, y - 3, b.load.shape);
   if (b.phase === "work" || b.phase === "sort") {
-    box(x - 6, y - 17, 12, 2, "#090f1b");
-    box(x - 6, y - 17, Math.floor(12 * b.time), 1, "#ffbc55");
     if (b.job.kind !== "haul" || b.phase === "sort")
-      for (let j = 0; j < 5; j++)
-        box(
-          x + 4 + Math.cos(j + t * 19) * 6,
-          y - 3 + Math.sin(j + t * 18) * 5,
-          1,
-          1,
-          "#fff6aa",
+      for (let j = 0; j < 5; j++) {
+        p.fillStyle = "#ffe0a3";
+        p.fillRect(
+          x + 2.8 + Math.cos(j + t * 19) * 3,
+          y - 2 + Math.sin(j + t * 18) * 2.5,
+          0.45,
+          0.45,
         );
+      }
+  }
+}
+function groundLighting(c) {
+  if (c.site || c.pile || condition(c.integrity) <= 0) return;
+  const [x, y] = grid(c.x, c.y);
+  if (c.t >= 0 && condition(c.health) > 0.15) {
+    // A hooded light at the entrance projects an oval pool on the wet pavement.
+    p.save();
+    p.translate(x - 2, y + 1);
+    p.scale(1, 0.46);
+    halo(0, 0, 13, "rgba(235,169,91," + 0.21 * condition(c.health) + ")");
+    p.restore();
+  } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
+    p.save();
+    p.translate(x + 3, y + 2);
+    p.scale(1, 0.5);
+    halo(0, 0, 11, "#c8ad6832");
+    p.restore();
+    worldStroke(
+      [
+        [x + 3, y + 2],
+        [x + 3, y - 7],
+        [x + 6, y - 7],
+      ],
+      "#404b4c",
+      0.75,
+    );
+    worldStroke(
+      [
+        [x + 4.5, y - 7],
+        [x + 6.7, y - 7],
+      ],
+      "#a5a28a",
+      0.9,
+    );
+    p.fillStyle = "#eed7a5";
+    p.fillRect(x + 5.1, y - 6.6, 1.4, 0.4);
+  }
+}
+function utilitySpans(land) {
+  // Cables sag between equipment rather than hanging unsupported in space.
+  for (const c of land) {
+    if (c.t < 0 || c.site || c.pile) continue;
+    for (const [a, b] of dirs.slice(0, 2)) {
+      const other = deck(c.x + a, c.y + b);
+      if (!other || other.t < 0 || other.site || other.pile) continue;
+      const [x, y] = grid(c.x, c.y),
+        [u, v] = grid(other.x, other.y);
+      const ca = artwork(c),
+        cb = artwork(other);
+      const za = Math.max(7, 67 - ca.top - 4),
+        zb = Math.max(7, 67 - cb.top - 4);
+      const pts = [];
+      for (let j = 0; j <= 8; j++) {
+        const f = j / 8;
+        pts.push([
+          x + (u - x) * f,
+          y - za + (v - zb - y + za) * f + 4 * Math.sin(f * Math.PI),
+        ]);
+      }
+      worldStroke(pts, "#192429", 1.05);
+      worldStroke(pts, "#877966", 0.43);
+    }
   }
 }
 function draw() {
-  p.setTransform(1, 0, 0, 1, X, Y);
+  p.setTransform(
+    renderDensity,
+    0,
+    0,
+    renderDensity,
+    X * renderDensity,
+    Y * renderDensity,
+  );
   sea();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
   S.debris.filter((d) => d.side < 0 && !d.hooked).forEach(scrap);
+  for (const c of land)
+    if (c.born === undefined)
+      edges(
+        c,
+        (a, b, u, v, front) => {
+          if (front) cliff(c, a, b, u, v);
+        },
+        true,
+      );
   land.forEach(foundation);
   land.forEach(ground);
+  land.forEach(groundLighting);
+  utilitySpans(land);
   land.forEach(structure);
   S.debris.filter((d) => d.side > 0 || d.hooked).forEach(scrap);
   S.bots.forEach(robot);
   for (let i = 0; i < (w * h) / 700; i++) {
     let x = ((rand(i) * w + w - ((t * 22) % w)) % w) - X,
       y = ((rand(i * 17 + 37) * h + t * 87) % h) - Y;
-    line(x, y, x - 1, y + 3, "#afbbb421");
+    worldStroke(
+      [
+        [x, y],
+        [x - 2.1, y + 5.2],
+      ],
+      "#afbbb42b",
+      0.35,
+    );
   }
 }
 const font = {
@@ -932,6 +1646,7 @@ atlas.onload = () => {
   else {
     migrateWear();
     if (!S.art) beginDesigns(S.seed);
+    else migrateArchitecture();
   }
   fit();
   drawZoomButtons();
@@ -983,7 +1698,7 @@ function identify(e) {
     y = (e.y * h) / innerHeight - Y;
   for (let [i, b] of S.bots.entries()) {
     let [u, v] = grid(b.x, b.y);
-    if (Math.abs(x - u - i * 5) < 8 && Math.abs(y - v + 7) < 9) {
+    if (Math.abs(x - u - i * 3.2) < 6.5 && Math.abs(y - v + 7) < 9) {
       let state =
         b.phase === "sort"
           ? "Processing junk"
