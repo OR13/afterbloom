@@ -1,44 +1,101 @@
-// npm install --no-save playwright && node tests/play.cjs
-const {chromium}=require('playwright');
-const assert=require('node:assert/strict');
-const {pathToFileURL}=require('node:url');
-(async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
- try{
- const p=await browser.newPage({viewport:{width:1360,height:850}});
- const errors=[];p.on('pageerror',e=>errors.push(e.message));
- await p.goto(process.argv[2]||pathToFileURL(process.cwd()+'/index.html').href);
- const ready=()=>p.waitForSelector('#reroll',{timeout:15000});
- await ready();
- const game=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('afterbloom-1')));
- const placeAt=async(q,r)=>{
-  const [x,y]=await p.evaluate(([q,r])=>pos(world.cells.find(c=>c.q===q&&c.r===r)),[q,r]);
-  await p.mouse.click(x,y);
- };
- await placeAt(1,0);
- let w=await game();
- assert.deepEqual(w.combos,[5]);assert.deepEqual(w.finds,[0]);assert.equal(w.hand.length,4);
- await p.getByRole('button',{name:/Solar/}).click();await placeAt(-2,-1);
- w=await game();assert.deepEqual(w.combos,[5,6]);
- await p.reload();await ready();assert.deepEqual((await game()).cells,w.cells);
- await p.evaluate(()=>{for(let i=0;i<30;i++)tick()});
- assert.ok((await game()).cells.filter(c=>c.t).length>7);
- await p.setViewportSize({width:390,height:844});await p.waitForTimeout(200);
- assert.ok(await p.evaluate(()=>document.querySelector('footer').getBoundingClientRect().left>=0));
- for(let i=0;i<50;i++){
-   w=await game();if(w.done)break;
-   let c=w.cells.find(c=>!c.t)||w.cells[18];
-   let index=w.hand.findIndex(a=>a.rare>=0);
-   await p.locator('#choices button').nth(Math.max(0,index)).click();
-   await placeAt(c.q,c.r);
-   await p.evaluate(()=>{if(!world.done)tick()});
- }
- w=await game();assert.ok(w.done);assert.equal(w.finds.length,4);
- await p.click('#back');await p.click('#book');await p.click('#new');await p.click('#back');
- assert.equal((await game()).done,true);
- await p.click('#book');await p.click('#new');await p.click('#reset');
- assert.equal((await game()).turn,0);
- assert.deepEqual(errors,[]);
- console.log('PASS · both combos, rare rewards, local reload, spread, mobile, superintelligence, cancel and reset');
- } finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1})
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { pathToFileURL } = require("node:url");
+(async () => {
+  const b = await chromium.launch({ channel: "chrome" });
+  try {
+    let p = await b.newPage({ viewport: { width: 1360, height: 850 } }),
+      errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.addInitScript(() => {
+      if (!localStorage.getItem("afterbloom-1"))
+        localStorage.setItem("afterbloom-1", "legacy");
+    });
+    await p.goto(
+      process.argv[2] || pathToFileURL(process.cwd() + "/index.html").href,
+    );
+    const ready = () =>
+      p.waitForFunction(() => typeof S !== "undefined" && S?.land && w);
+    const state = () => p.evaluate(() => S);
+    const advance = async (seconds) =>
+      p.evaluate((seconds) => {
+        for (let i = 0; i < seconds * 20; i++) update(0.05);
+      }, seconds);
+    const click = async (type, index) => {
+      let [x, y] = await p.evaluate(
+        ([type, index]) => {
+          let [x, y] =
+            type === "debris"
+              ? floatPos(S.debris[index])
+              : type === "slot"
+                ? grid(shore()[index].x, shore()[index].y)
+                : [0, 0];
+          return [((X + x) * innerWidth) / w, ((Y + y) * innerHeight) / h];
+        },
+        [type, index],
+      );
+      await p.mouse.click(x, y);
+    };
+    await ready();
+    await advance(60);
+    assert.deepEqual((await state()).stock, [0, 0, 0]);
+    await click("debris", 0);
+    await p.waitForTimeout(450);
+    assert.equal((await state()).bots[0].job.kind, "haul");
+    await p.reload();
+    await ready();
+    await advance(10);
+    assert.deepEqual((await state()).stock, [1, 0, 0]);
+    await click("debris", 0);
+    await advance(12);
+    assert.deepEqual((await state()).stock, [1, 1, 0]);
+    await click("land");
+    await p.click('[data-type="3"]');
+    await click("slot", 0);
+    assert.equal((await state()).land.at(-1).site, true);
+    await advance(12);
+    assert.deepEqual((await state()).stock, [0, 0, 0]);
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.waitForTimeout(200);
+    // Run actual crew jobs on accelerated time. No stock grants.
+    for (let type of [4, 5, 6, 7]) {
+      for (let cycle = 0; cycle < 40; cycle++) {
+        if (await p.evaluate((t) => afford(t), type)) break;
+        await p.evaluate(() => S.debris.forEach(salvage));
+        await advance(42);
+      }
+      await click("land");
+      await p.click('[data-type="' + type + '"]', { timeout: 2500 });
+      await click("slot", 2);
+      await advance(20);
+      assert.ok(await p.evaluate((t) => online(t), type));
+      if (type === 5) {
+        assert.equal((await state()).bots.length, 2);
+        let w = await state();
+        assert.equal(w.auto, true);
+        await advance(40);
+        assert.ok((await state()).picked > w.picked);
+        await p.evaluate(() => (S.auto = false));
+      }
+    }
+    await p.evaluate(() => S.debris.forEach(salvage));
+    await advance(60);
+    let before = (await state()).stock;
+    await p.evaluate(() => refine(4));
+    await advance(14);
+    if (before[1] >= 2) assert.equal((await state()).stock[0], before[0] + 1);
+    assert.equal(
+      await p.evaluate(() => localStorage.getItem("afterbloom-1")),
+      "legacy",
+    );
+    assert.deepEqual(errors, []);
+    console.log(
+      "PASS: zero idle income, retrieval, mid-job reload, paid placement, mobile, second unit, spire, preserved old save",
+    );
+  } finally {
+    await b.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
