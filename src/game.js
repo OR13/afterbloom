@@ -198,6 +198,8 @@ function structure(c) {
     for (let j = -4; j <= 4; j += 4) box(x + j, y - 6, 2, 6, "#de883e");
     return;
   }
+  if (c.pile) return dump(c, x, y);
+  if (c.t >= 8) return machine(c, x, y);
   if (c.t < 0) return;
   p.drawImage(tile(c.t, c.s), x - 32, y - 67);
   if (c.t === 0 || c.t === 7) {
@@ -226,7 +228,7 @@ function structure(c) {
   }
   if (c.t === 4) halo(x - 4, y - 4, 14, "#ff87267a");
 }
-function floatPos(d) {
+function floatPos(d, paint = true) {
   let x = d.x,
     y = (d.hooked ? d.y : wave(d)) + Math.sin(t * 1.6 + d.uid) * 1.1;
   let b = S.bots.find((b) => b.job?.uid === d.uid && b.phase === "work");
@@ -234,7 +236,7 @@ function floatPos(d) {
     let [u, v] = grid(b.x, b.y);
     x += (u - x) * b.time;
     y += (v - y) * b.time;
-    line(u, v - 4, x, y, "#81b7b5");
+    if (paint) line(u, v - 4, x, y, "#81b7b5");
   }
   return [Math.round(x), Math.round(y)];
 }
@@ -246,36 +248,106 @@ function scrap(d) {
   drawScrap(d);
   p.restore();
 }
+// The shape seed only picks scraps of art. No material is assigned at sea.
+function junk(x, y, shape) {
+  const color = [
+    "#60544f",
+    "#86766b",
+    "#513c38",
+    "#364147",
+    "#837d68",
+    "#7f5140",
+    "#445663",
+    "#655956",
+  ];
+  box(x - 7, y - 1, 14, 3, "#0a151c");
+  for (let i = 0; i < 9; i++) {
+    let seed = shape + i * 91,
+      dx = Math.round(rand(seed) * 10 - 5),
+      dy = -Math.round(rand(seed * 3) * (6 - Math.abs(dx) * 0.65));
+    let w = 2 + Math.floor(rand(seed + 2) * 4);
+    box(x + dx - 2, y + dy - 2, w + 2, 4, "#121d24");
+    box(
+      x + dx - 1,
+      y + dy - 2,
+      w,
+      3,
+      color[Math.floor(rand(seed + 3) * color.length)],
+    );
+    box(x + dx - 1, y + dy - 2, w - 1, 1, i % 3 ? "#94755e" : "#a1a19a");
+  }
+  if (shape % 3 === 0) {
+    line(x - 5, y - 4, x - 7, y - 10, "#987d65");
+    line(x - 7, y - 10, x - 2, y - 8, "#9d8063");
+    box(x + 1, y - 6, 6, 2, "#3d3533");
+    box(x + 2, y - 6, 3, 1, "#b6a386");
+  } else if (shape % 3 === 1) {
+    box(x - 3, y - 8, 6, 6, "#121c24");
+    box(x - 2, y - 9, 4, 1, "#536975");
+    box(x - 1, y - 7, 2, 3, "#495356");
+    line(x + 2, y - 1, x + 6, y - 8, "#92684f");
+  } else {
+    line(x - 6, y - 8, x + 4, y - 3, "#cbc1a4");
+    line(x - 6, y - 7, x + 4, y - 2, "#7b7163");
+    box(x + 2, y - 7, 4, 3, "#52565a");
+  }
+}
+function dump(c, x, y) {
+  let seed = c.pile.shape;
+  junk(x - 5, y, seed);
+  junk(x + 4, y + 1, seed + 1);
+  junk(x, y - 5, seed + 4);
+  for (let i = -6; i <= 6; i += 4)
+    line(x + i, y + 4, x + i + 2, y + 2, "#eda24c");
+  box(x - 2, y - 17, 5, 5, "#171718");
+  box(x, y - 17, 1, 3, "#ff8c39");
+  box(x, y - 13, 1, 1, "#ffac4d");
+}
+function machine(c, x, y) {
+  let acid = c.t === 9,
+    glow = acid ? "#bdde61" : "#ff8642";
+  box(x - 11, y - 14, 22, 15, "#111823");
+  for (let i = -10; i <= 10; i++) {
+    let z = y - Math.floor(Math.abs(i) / 2);
+    box(
+      x + i,
+      z - 10,
+      1,
+      13,
+      i % 4 === 0 ? "#1a2732" : i < 0 ? "#665249" : "#403942",
+    );
+  }
+  diamond(x, y - 12, "#414854");
+  box(x - 9, y - 15, 18, 8, "#161c24");
+  if (acid) {
+    box(x - 8, y - 14, 16, 6, "#586e34");
+    for (let i = 0; i < 7; i++)
+      box(x - 7 + 2 * i, y - 12 + Math.sin(t * 3 + i), 2, 2, glow);
+    for (let i of [-9, 7]) {
+      box(x + i, y - 22, 3, 12, "#728086");
+      box(x + i, y - 20, 3, 2, "#34383f");
+    }
+    for (let j = 0; j < 5; j++)
+      box(x - 6 + j * 3, y - 14 - ((t * 5 + j * 3) % 10), 1, 1, glow);
+  } else {
+    for (let i = 0; i < 6; i++) {
+      box(x - 8 + i * 3, y - 14, 2, 6, "#777474");
+      box(x - 8 + i * 3, y - 14 + ((t * 5 + i) % 5), 2, 1, "#bbbab3");
+    }
+    for (let i = -8; i <= 8; i += 4)
+      line(x + i, y - 7, x + i + 2, y - 9, "#eba642");
+  }
+  lamp(x, y - 2, glow, 7);
+}
 function drawScrap(d) {
-  let [x, y] = floatPos(d),
-    k = iron[d.m];
-  if (!d.hooked) {
+  let [x, y] = floatPos(d);
+  if (!d.hooked)
     for (let j = 0; j < 4; j++)
       box(x - 9 - j * 4, y + Math.sin(t * 2 + j) * 2, 3, 1, "#5196ab5c");
-  }
-  ring(x, y + 1, 8, "#467282");
-  box(x - 6, y, 12, 2, "#0b1e28");
-  halo(x, y - 1, 10, k + "34");
-  if (d.m === 0) {
-    box(x - 5, y - 4, 11, 5, "#34262b");
-    box(x - 4, y - 5, 9, 3, "#965538");
-    box(x - 5, y - 5, 10, 1, "#d89c67");
-    for (let i = -3; i <= 3; i += 6) box(x + i, y - 5, 1, 6, "#192131");
-    box(x - 1, y - 3, 3, 2, k);
-  } else if (d.m === 1) {
-    box(x - 5, y - 3, 10, 4, "#235579");
-    box(x - 4, y - 5, 8, 4, "#3593b7");
-    box(x - 3, y - 5, 6, 1, "#c0edfb");
-    box(x + 4, y - 4, 2, 2, "#c15b34");
-    box(x - 1, y - 4, 2, 5, k);
-  } else {
-    box(x - 3, y - 8, 7, 9, "#355026");
-    for (let j = -8; j <= 0; j += 4) box(x - 4, y + j, 9, 1, "#9faa58");
-    box(x - 2, y - 7, 2, 6, "#9bc349");
-    box(x, y - 6, 2, 4, k);
-  }
-  box(x - 2, y + 4, 5, 1, k + "99");
-  box(x + 1, y + 6, 3, 1, k + "44");
+  ring(x, y + 1, 9, "#467282");
+  junk(x, y, d.shape);
+  box(x - 4, y + 3, 9, 1, "#518194");
+  box(x + 2, y + 5, 3, 1, "#477282");
   if (d.claimed && !d.hooked) ring(x, y, 11, "#7ebacf");
 }
 function robot(b, i) {
@@ -297,10 +369,11 @@ function robot(b, i) {
   box(x - 2, y - 9, 4, 1, "#6cffff");
   halo(x, y - 9, 6, "#53f7ff55");
   if (b.carry >= 0) box(x + 4, y - 9, 5, 6, iron[b.carry]);
-  if (b.phase === "work") {
+  if (b.load) junk(x + 7, y - 4, b.load.shape);
+  if (b.phase === "work" || b.phase === "sort") {
     box(x - 6, y - 17, 12, 2, "#090f1b");
     box(x - 6, y - 17, Math.floor(12 * b.time), 1, "#ffbc55");
-    if (b.job.kind !== "haul")
+    if (b.job.kind !== "haul" || b.phase === "sort")
       for (let j = 0; j < 5; j++)
         box(
           x + 4 + Math.cos(j + t * 19) * 6,
@@ -442,6 +515,7 @@ restart.onclick = () => {
     }, 3500);
   } else {
     armed = false;
+    pointer = null;
     start();
     save();
     fit();
@@ -497,14 +571,20 @@ function loop(ms) {
   frame = ms;
   const dt = Math.min(0.15, (ms - last) / 1000);
   last = ms;
-  const size = S.land.length;
+  const size = S.land.length,
+    wasEnded = S.ended;
   // Small steps keep high-speed catches independent of display refresh rate.
   for (let left = dt; left > 0; left -= 0.025) update(Math.min(0.025, left));
   t = S.age;
   if (size !== S.land.length) fit();
-  if (Math.floor(t) !== Math.floor(t - dt)) save();
+  if (
+    (!wasEnded && S.ended) ||
+    (!S.ended && Math.floor(t) !== Math.floor(t - dt))
+  )
+    save();
   draw();
   readout();
+  inspect();
   requestAnimationFrame(loop);
 }
 onresize = () => {
@@ -525,3 +605,167 @@ atlas.onload = () => {
   requestAnimationFrame(loop);
 };
 atlas.src = weights;
+
+const info = $("info"),
+  ending = $("end");
+const descriptions = [
+  "Sorts incoming debris",
+  "Vents industrial exhaust",
+  "Shoreline cargo crane",
+  "Extends retrieval range",
+  "Turns plastic into metal",
+  "Improves intercepts",
+  "Improves crew speed",
+  "Speeds construction",
+  "Breaks compacted junk",
+  "Dissolves fused junk",
+];
+const heights = [49, 39, 32, 17, 42, 49, 54, 64, 20, 22];
+let pointer = null;
+function identify(e) {
+  if (e.target === statusBox) {
+    let r = statusBox.getBoundingClientRect(),
+      index = Math.floor((((e.x - r.left) / r.width) * 124 - 4) / 36);
+    if (index >= 0 && index < 3 && e.y > r.top + r.height * 0.32)
+      return [
+        mats[index] + " / " + S.stock[index],
+        "Processed stock",
+        "Next build / " + plans[S.next][1][index] + " needed",
+      ];
+    return [
+      "Colony / AI 0" + level(),
+      S.bots.length + " units / " + S.placed + " built",
+      "Next / " + plans[S.next][0],
+    ];
+  }
+  let x = (e.x * w) / innerWidth - X,
+    y = (e.y * h) / innerHeight - Y;
+  for (let [i, b] of S.bots.entries()) {
+    let [u, v] = grid(b.x, b.y);
+    if (Math.abs(x - u - i * 5) < 8 && Math.abs(y - v + 7) < 9) {
+      let state =
+        b.phase === "sort"
+          ? "Processing junk"
+          : b.phase === "return"
+            ? "Transporting"
+            : {
+                dump: "Dumping rejected load",
+                clear: "Clearing a heap",
+                haul: b.phase === "work" ? "Winching" : "Intercepting",
+                build: "Constructing",
+                refine: "Recycling",
+                retreat: "Returning",
+              }[b.job?.kind] || "Scanning currents";
+      return [
+        "Unit 0" + (i + 1),
+        S.ended ? "Stranded" : state,
+        b.load
+          ? "Unsorted cargo"
+          : b.job?.kind === "build"
+            ? plans[b.job.t][0]
+            : "Next / " + plans[S.next][0],
+      ];
+    }
+  }
+  for (let d of S.debris) {
+    const [u, v] = floatPos(d, false);
+    if (Math.hypot(x - u, y - v + 4) < 11)
+      return [
+        "Drifting junk",
+        d.hooked ? "Hooked" : d.claimed ? "Intercept planned" : "Unclaimed",
+        "Contents unknown",
+      ];
+  }
+  let sorted = S.land.slice().sort((a, b) => b.x + b.y - a.x - a.y);
+  for (let c of sorted) {
+    let [u, v] = grid(c.x, c.y),
+      dx = Math.round(x - u),
+      dy = Math.round(y - v);
+    if (Math.abs(dx) > 15 || dy > 6) continue;
+    if (c.pile && dy >= -18)
+      return [
+        c.pile.need === 8 ? "Compacted heap" : "Fused heap",
+        "Path blocked",
+        "Needs / " + plans[c.pile.need][0],
+      ];
+    if (c.site && dy >= -9)
+      return ["Work site", plans[c.t][0], "Under construction"];
+    if (c.t < 0 || c.site || dy < -heights[c.t] - 2) continue;
+    if (
+      c.t < 8 &&
+      !tile(c.t, c.s)
+        .getContext("2d")
+        .getImageData(dx + 32, dy + 67, 1, 1).data[3]
+    )
+      continue;
+    return [
+      plans[c.t][0],
+      descriptions[c.t],
+      route(depot, c) ? "Online" : "Access blocked",
+    ];
+  }
+  const c = sorted.find((c) => {
+    let [u, v] = grid(c.x, c.y);
+    return Math.abs(x - u) + Math.abs(y - v) * 2 <= 16;
+  });
+  if (c)
+    return [
+      "Deck / " + c.x + " / " + c.y,
+      route(depot, c) ? "Path open" : "Path blocked",
+      S.land.filter((c) => c.pile).length + " heaps on deck",
+    ];
+}
+function inspect() {
+  ending.hidden = !S.ended;
+  if (S.ended) {
+    let q = ending.getContext("2d");
+    plate(q, 0, 0, 148, 38);
+    letters(q, "COLONY STRANDED", 10, 7, "#ff995d");
+    letters(q, "NO ROUTE TO THE WATER", 10, 16, "#d8e6ee");
+    letters(
+      q,
+      S.placed + " BUILT / " + S.picked + " PROCESSED",
+      10,
+      25,
+      "#91b9bc",
+    );
+    ending.setAttribute(
+      "aria-label",
+      "Colony stranded. No route to the water.",
+    );
+  }
+  const lines = pointer && identify(pointer);
+  info.hidden = !lines;
+  if (!lines) return;
+  const q = info.getContext("2d");
+  plate(q, 0, 0, 136, 35);
+  lines.forEach((s, i) =>
+    letters(
+      q,
+      s.toUpperCase(),
+      9,
+      6 + i * 9,
+      ["#ffc481", "#d8e6ee", "#84bec1"][i],
+    ),
+  );
+  info.setAttribute("aria-label", lines.join(" · "));
+  info.style.left =
+    Math.max(4, Math.min(pointer.x + 14, innerWidth - info.offsetWidth - 4)) +
+    "px";
+  info.style.top =
+    (pointer.y < info.offsetHeight + 25
+      ? pointer.y + 23
+      : pointer.y - info.offsetHeight - 18) + "px";
+}
+for (const el of [screenMap, statusBox]) {
+  el.onpointermove = (e) => {
+    if (e.pointerType === "mouse") pointer = e;
+  };
+  el.onpointerleave = (e) => {
+    if (e.pointerType === "mouse") pointer = null;
+  };
+  el.onpointerdown = (e) => {
+    pointer = e;
+  };
+}
+window.addEventListener("blur", () => (pointer = null));

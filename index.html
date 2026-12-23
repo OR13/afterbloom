@@ -29,7 +29,7 @@
     #status {
       left: 18px;
       width: min(45vw, 248px);
-      pointer-events: none;
+      cursor: help;
     }
     button {
       background: transparent;
@@ -59,17 +59,33 @@
         left: 10px;
       }
     }
+    #info,
+    #end {
+      position: fixed;
+      pointer-events: none;
+    }
+    #end {
+      left: 50%;
+      top: 10%;
+      transform: translateX(-50%);
+      width: min(296px, 94vw);
+    }
+    #info {
+      width: min(272px, 94vw);
+    }
   </style>
   <canvas
     id="ocean"
     aria-label="A robot colony scavenging drifting wreckage and building an industrial island."
   ></canvas>
   <canvas id="status" width="124" height="23" role="img"></canvas>
+  <canvas id="end" width="148" height="38" hidden role="status"></canvas>
+  <canvas id="info" width="136" height="35" hidden role="tooltip"></canvas>
   <button id="reset" aria-label="Restart">
     <canvas width="66" height="21"></canvas>
   </button>
-  <script src="src/model.js?v=tide"></script>
-  <script src="src/decoder.js?v=tide"></script>
-  <script src="src/sim.js?v=tide"></script>
-  <script src="src/game.js?v=tide"></script>
+  <script src="src/model.js?v=waste1"></script>
+  <script src="src/decoder.js?v=waste1"></script>
+  <script src="src/sim.js?v=waste1"></script>
+  <script src="src/game.js?v=waste1"></script>
 </html>

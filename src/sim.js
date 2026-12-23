@@ -1,5 +1,5 @@
 "use strict";
-const key = "afterbloom-tide-1";
+const key = "afterbloom-waste-1";
 const mats = ["Metal", "Plastic", "Acid"];
 const plans = [
   ["Relay", [0, 0, 0]],
@@ -10,7 +10,11 @@ const plans = [
   ["Signal mill", [2, 2, 1]],
   ["Dormitory", [3, 2, 1]],
   ["Control spire", [4, 3, 2]],
+  ["Shredder", [2, 1, 0]],
+  ["Acid bath", [2, 2, 1]],
 ];
+const order = [3, 8, 4, 9, 5, 6, 7];
+const depot = { x: 0, y: 0 };
 const id = (x, y) => x + "," + y;
 const dirs = [
   [1, 0],
@@ -42,9 +46,9 @@ function roll() {
   S.seed = (S.seed * 1664525 + 1013904223) >>> 0;
   return S.seed / 4294967296;
 }
-function start() {
+function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   S = {
-    seed: crypto.getRandomValues(new Uint32Array(1))[0],
+    seed,
     land: [],
     bots: [bot(1, 1)],
     stock: [0, 0, 0],
@@ -55,7 +59,9 @@ function start() {
     picked: 0,
     placed: 0,
     next: 3,
-    cycle: 0,
+    blocked: 0,
+    cleared: 0,
+    ended: false,
     message: "",
     until: 0,
     serial: 0,
@@ -81,9 +87,9 @@ function start() {
     S.land.push({ x, y, t: t ?? -1, s: roll() * 8 });
   }
 
-  spawn(0, -37, 1, 9, 12);
-  spawn(1, -91, 1, 11, 14);
-  spawn(2, 43, -1, 18, 36);
+  spawn(-37, 1, 9, 12);
+  spawn(-91, 1, 11, 14);
+  spawn(43, -1, 18, 36);
 }
 function save() {
   try {
@@ -96,11 +102,11 @@ function signal(text) {
   S.message = text;
   S.until = S.age + 3;
 }
-function spawn(m, x, side, v, gap) {
+function spawn(x, side, v, gap) {
   const uid = ++S.serial;
   S.debris.push({
     uid,
-    m: m ?? [0, 1, 0, 2, 1, 0, 1, 2][uid % 8],
+    shape: Math.floor(roll() * 10000),
     x: x ?? -radius() - 98,
     side: side ?? (roll() < 0.7 ? 1 : -1),
     v: v ?? 10 + roll() * 17,
@@ -129,7 +135,7 @@ function radius() {
   );
 }
 function level() {
-  return 1 + [3, 4, 5, 6, 7].filter(online).length;
+  return 1 + order.filter(online).length;
 }
 function afford(t) {
   return plans[t][1].every((n, i) => S.stock[i] >= n);
@@ -150,9 +156,9 @@ function route(b, dest) {
     if (seen.has(id(c.x, c.y))) continue;
     seen.add(id(c.x, c.y));
     for (let [x, y] of adjacent(c))
-      if (deck(x, y)) queue.push(path.concat({ x, y }));
+      if (deck(x, y) && !deck(x, y).pile) queue.push(path.concat({ x, y }));
   }
-  return [];
+  return null;
 }
 
 function reach() {
@@ -174,13 +180,22 @@ function idle(b) {
   b.carry = -1;
 }
 function chooseSite(t) {
-  const options = shore();
+  const options = shore().filter((c) =>
+    adjacent(c).some(([x, y]) => deck(x, y) && route(depot, { x, y })),
+  );
   const score = (c) => {
     const [x, y] = grid(c.x, c.y);
     const ns = adjacent(c)
       .map(([x, y]) => deck(x, y))
       .filter(Boolean);
-    const access = t === 3 ? Math.abs(y) * 0.07 : t >= 5 ? -y * 0.08 : 0;
+    const access =
+      t === 8 || t === 9
+        ? y * 0.08
+        : t === 3
+          ? Math.abs(y) * 0.07
+          : t >= 5
+            ? -y * 0.08
+            : 0;
     const align = ns.some((n) => n.t === t) ? -3 : 0;
     const clearance = S.land.some(
       (n) =>
@@ -219,7 +234,9 @@ function construct(b) {
     if (!candidates.length) return false;
     c = candidates.sort((a, b) => a.born - b.born)[0];
   } else {
-    const { x, y } = chooseSite(t);
+    const site = chooseSite(t);
+    if (!site) return false;
+    const { x, y } = site;
     c = { x, y };
     S.land.push(c);
   }
@@ -234,7 +251,7 @@ function commission(b) {
   deck(x, y).site = false;
   S.placed++;
   if (t === 5 && S.bots.length < 4) S.bots.push(bot(x, y));
-  if (level() < 6) S.next = t + 1;
+  if (order.some((n) => !online(n))) S.next = order.find((n) => !online(n));
   else {
     // Favour docks after lost catches, mills while short-staffed, furnaces in a plastic glut.
     const choices = [3, 4, 5, 6, 7, 6, 7];
@@ -254,7 +271,9 @@ function refine(b) {
     return false;
   const cost = plans[S.next][1];
   for (let i = 0; i <= 1; i++) {
-    const c = S.land.find((n) => n.t === (i === 1 ? 4 : 6) && !n.site);
+    const c = S.land.find(
+      (n) => n.t === (i === 1 ? 4 : 6) && !n.site && route(b, n),
+    );
     if (c && S.stock[i] >= cost[i] + 2 && S.stock[1 - i] < cost[1 - i]) {
       S.stock[i] -= 2;
       job(b, { kind: "refine", x: c.x, y: c.y, m: 1 - i }, c);
@@ -268,7 +287,7 @@ function intercept(b) {
     score = -Infinity;
   const range = reach(),
     precise = online(5);
-  let costs = plans[S.next][1];
+
   for (let d of S.debris) {
     if (
       d.claimed ||
@@ -280,11 +299,13 @@ function intercept(b) {
     for (let c of S.land) {
       if (!adjacent(c).some(([x, y]) => !deck(x, y))) continue;
       let [x, y] = grid(c.x, c.y);
-      let eta = (Math.abs(c.x - b.x) + Math.abs(c.y - b.y)) / speed();
+      let path = route(b, c);
+      if (!path) continue;
+      let eta = path.length / speed();
       let projected = d.x + d.v * (precise ? eta : eta * 0.47);
       let distance = Math.hypot(projected - x, wave(d, projected) - y);
       if (distance > range + 8 || projected > x + range) continue;
-      let rank = (S.stock[d.m] < costs[d.m] ? 12 : 0) - distance - eta * 3;
+      let rank = -distance - eta * 3;
       if (rank > score) {
         score = rank;
         best = { d, c };
@@ -297,13 +318,89 @@ function intercept(b) {
     job(b, { kind: "haul", uid: d.uid }, c);
   }
 }
+
+function accessibleShore() {
+  return S.land.some(
+    (c) =>
+      !c.pile && adjacent(c).some(([x, y]) => !deck(x, y)) && route(depot, c),
+  );
+}
+function processor(b, need) {
+  return S.land.find((n) => n.t === need && !n.site && route(b, n));
+}
+function recovery(b) {
+  for (let c of S.land) {
+    if (!c.pile || c.pile.reserved || !processor(b, c.pile.need)) continue;
+    let access = adjacent(c)
+      .map(([x, y]) => deck(x, y))
+      .filter((n) => n && route(b, n))
+      .sort((a, z) => route(b, a).length - route(b, z).length)[0];
+    if (!access) continue;
+    c.pile.reserved = true;
+    job(b, { kind: "clear", x: c.x, y: c.y }, access);
+    return true;
+  }
+  return false;
+}
+function discard(b, need) {
+  // Leave the last step clear for the robot to retreat along the same path.
+  let spots = S.land.filter((c) => c.t === -1 && !c.pile && route(b, c));
+  if (!spots.length) {
+    S.ended = true;
+    return;
+  }
+  const c = spots[Math.floor(roll() * spots.length)];
+  const path = route(b, c);
+  path.pop();
+  b.job = { kind: "dump", x: c.x, y: c.y, need };
+  b.path = path;
+  b.phase = "out";
+  b.time = 0;
+  signal("REJECTED / NEED " + plans[need][0].toUpperCase());
+}
+function sortLoad(b) {
+  // Appearance and trajectory carry no information about the eventual yield.
+  if (b.load.need === undefined) {
+    const r = roll();
+    b.load.need = r < 0.22 ? 8 : r < 0.34 ? 9 : 0;
+  }
+  if (b.load.need && b.job.kind === "haul") {
+    let machine = processor(b, b.load.need);
+    if (!machine) {
+      discard(b, b.load.need);
+      return;
+    }
+    b.job = { kind: "process" };
+    b.phase = "return";
+    b.path = route(b, machine);
+    b.time = 0;
+    return;
+  }
+  let n = roll(),
+    m = n < 0.44 ? 0 : n < 0.8 ? 1 : 2;
+  S.stock[m]++;
+  S.picked++;
+  signal("+1  " + mats[m].toUpperCase());
+  b.load = null;
+  idle(b);
+}
 function stepBot(b, dt) {
   if (!b.job) {
     if (b.time > 0) {
       b.time -= dt;
       return;
     }
-    if (!construct(b) && !refine(b)) intercept(b);
+    if (!recovery(b) && !construct(b) && !refine(b)) {
+      if (
+        S.land.some((c) => c.pile) &&
+        !accessibleShore() &&
+        !S.bots.some((u) => u.job)
+      ) {
+        S.ended = true;
+        return;
+      }
+      intercept(b);
+    }
     if (!b.job) {
       b.time = 0.35;
       return;
@@ -325,9 +422,24 @@ function stepBot(b, dt) {
     }
     return;
   }
+  if (b.phase === "sort") {
+    b.time += dt / 1.9;
+    if (b.time >= 1) sortLoad(b);
+    return;
+  }
+  if (b.phase === "return" && b.job.kind === "retreat") {
+    idle(b);
+    return;
+  }
+  if (b.phase === "return" && b.load) {
+    b.phase = "sort";
+    b.time = 0;
+    signal("SORTING");
+    return;
+  }
   if (b.phase === "return") {
     S.stock[b.carry]++;
-    if (b.job.kind === "haul") S.picked++;
+
     signal("+1  " + mats[b.carry].toUpperCase());
     idle(b);
     return;
@@ -364,18 +476,40 @@ function stepBot(b, dt) {
         ? 3 / (1 + 0.18 * count(7))
         : 2);
   if (b.time < 1) return;
+  if (b.job.kind === "dump") {
+    deck(b.job.x, b.job.y).pile = b.load;
+    S.blocked++;
+    b.load = null;
+    signal("DECK BLOCKED");
+    b.job = { kind: "retreat" };
+    b.phase = "return";
+    b.path = route(b, depot);
+    b.time = 0;
+    return;
+  }
+  if (b.job.kind === "clear") {
+    let c = deck(b.job.x, b.job.y);
+    b.load = c.pile;
+    delete c.pile;
+    S.cleared++;
+    b.phase = "return";
+    b.path = route(b, processor(b, b.load.need));
+    b.time = 0;
+    return;
+  }
   if (b.job.kind === "build") {
     commission(b);
     return;
   }
   if (d) {
-    b.carry = d.m;
+    b.load = { shape: d.shape };
     S.debris.splice(S.debris.indexOf(d), 1);
   } else b.carry = b.job.m;
   b.phase = "return";
-  b.path = route(b, { x: 1, y: 1 });
+  b.path = route(b, depot);
 }
 function update(dt) {
+  if (S.ended) return;
   S.age += dt;
   S.timer -= dt;
   if (S.timer <= 0) {

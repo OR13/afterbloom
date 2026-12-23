@@ -4,7 +4,10 @@ const assert = require("node:assert/strict");
 (async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
-    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const p = await browser.newPage({
+      hasTouch: true,
+      viewport: { width: 1440, height: 900 },
+    });
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     await p.addInitScript(() =>
@@ -21,57 +24,127 @@ const assert = require("node:assert/strict");
       if (process.env.SHOTS)
         await p.screenshot({ path: "/tmp/" + name + ".png" });
     };
-    const run = async (seconds) =>
-      p.evaluate((n) => {
-        for (let i = 0; i < n * 40; i++) update(0.025);
-        fit();
-        save();
-      }, seconds);
     assert.equal(await p.locator("button").count(), 1);
-    assert.deepEqual(await p.evaluate(() => S.stock), [0, 0, 0]);
-    let first = await p.evaluate(() => S.debris[0].x);
-    await shot("tide");
-    assert.ok((await p.evaluate(() => S.debris[0].x)) > first);
-    await run(15);
-    await shot("dock");
-    assert.ok(await p.evaluate(() => online(3)));
+    const tooltip = p.locator("#info");
+    const pos = async (id) =>
+      p.evaluate((id) => {
+        let c = S.land.find((c) => c.pile),
+          b = S.bots[0];
+        let [x, y] =
+          id === "debris"
+            ? floatPos(S.debris[0], false)
+            : id === "unit"
+              ? grid(b.x, b.y)
+              : id === "heap"
+                ? grid(c.x, c.y)
+                : [0, 0];
+        return [
+          ((X + x) * innerWidth) / w,
+          ((Y + y - (id === "debris" ? 3 : 6)) * innerHeight) / h,
+        ];
+      }, id);
+    const hover = async (id, text) => {
+      await p.mouse.move(...(await pos(id)));
+      await p.waitForTimeout(90);
+      assert.match(await tooltip.getAttribute("aria-label"), text);
+      assert.ok(await tooltip.isVisible());
+    };
+    await hover("debris", /Contents unknown/);
+    await shot("trash");
+    await hover("unit", /Unit 01/);
+    await hover("relay", /Relay/);
+    await p.locator("#status").hover({ position: { x: 24, y: 30 } });
+    await p.waitForTimeout(100);
+    assert.match(await tooltip.getAttribute("aria-label"), /Metal/);
+    await p.mouse.move(3, 3);
+    await p.evaluate(() => {
+      start(7);
+      S.debris = [];
+      S.timer = 100;
+      for (let i = 0; i < 400; i++) update(0.025);
+      if (S.ended || S.stock.some(Boolean))
+        throw Error("Empty tide must not end play or grant stock");
+      // Seal the depot with recoverable heaps but leave one adjacent machine on the inside.
+      const trapped = adjacent(depot);
+      for (const [x, y] of trapped) deck(x, y).pile = { need: 8, shape: 1 };
+      deck(0, 0).t = 8;
+      S.bots = [bot(0, 0)];
+      for (let i = 0; i < 220; i++) update(0.025);
+      if (S.ended || !S.cleared)
+        throw Error("A reachable shredder must avert stranding");
+    });
+    const result = await p.evaluate(() => {
+      start(1);
+      let max = 0,
+        unknown = false;
+      for (let i = 0; i < 32000; i++) {
+        update(0.025);
+        if (S.age < 5 && S.bots[0].phase === "sort" && !S.picked)
+          unknown = S.stock.every((v) => !v);
+        max = Math.max(max, S.blocked - S.cleared);
+      }
+      fit();
+      save();
+      return [
+        unknown,
+        max,
+        S.cleared,
+        S.ended,
+        S.placed,
+        online(8),
+        online(9),
+        S.bots.length,
+      ];
+    });
+    console.log("Recovery", result);
+    assert.ok(
+      result[0] &&
+        result[1] > 0 &&
+        result[2] > 0 &&
+        !result[3] &&
+        result[4] > 6 &&
+        result[5] &&
+        result[6] &&
+        result[7] > 1,
+    );
+    await shot("rebuilt");
+    await p.evaluate(() => {
+      start(3);
+      for (let i = 0; i < 16000 && !S.ended; i++) update(0.025);
+      fit();
+      save();
+    });
+    assert.ok(
+      await p.evaluate(
+        () => S.ended && !accessibleShore() && S.land.some((c) => c.pile),
+      ),
+    );
+    await hover("heap", /Path blocked/);
+    await shot("stranded");
     await p.reload();
     await ready();
-    assert.ok(await p.evaluate(() => online(3)));
-    await run(150);
-    await shot("city");
-    await run(650);
-    const result = await p.evaluate(() => ({
-      built: S.placed,
-      units: S.bots.length,
-      escaped: S.escaped,
-      failed: S.lost,
-      stock: S.stock,
-      spire: online(7),
-      received: S.picked,
-    }));
-    console.log(result);
-    assert.ok(
-      result.escaped &&
-        result.failed &&
-        result.built > 5 &&
-        result.units >= 2 &&
-        result.spire,
-    );
-    assert.ok(result.stock.every((v) => v >= 0));
+    assert.ok(await p.evaluate(() => S.ended));
+    await p.waitForSelector("#end");
     await p.setViewportSize({ width: 390, height: 844 });
     await shot("sector");
+    await p.touchscreen.tap(...(await pos("heap")));
+    await p.waitForTimeout(130);
+    assert.match(await tooltip.getAttribute("aria-label"), /Needs/);
+    assert.ok(await tooltip.isVisible());
+    await p.touchscreen.tap(24, 64);
+    await p.waitForTimeout(130);
+    assert.equal(await tooltip.isVisible(), false);
     await p.click("#reset");
-    assert.ok(await p.evaluate(() => S.placed > 0));
+    assert.ok(await p.evaluate(() => S.ended));
     await p.click("#reset");
-    assert.equal(await p.evaluate(() => S.placed), 0);
+    assert.ok(await p.evaluate(() => !S.ended && S.placed === 0));
     assert.equal(
       await p.evaluate(() => localStorage.getItem("afterbloom-iron-1")),
       "old",
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS · autonomous progression, drift, lost cargo, reload, mobile restart, legacy save",
+      "PASS · hidden contents, hover, recovery, stranding, reload, mobile restart, legacy save",
     );
   } finally {
     await browser.close();

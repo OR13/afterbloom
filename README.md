@@ -2,21 +2,25 @@
 
 [Watch the colony](https://or13.github.io/afterbloom/)
 
-A robot on a derelict ocean platform wakes up with empty stores. Currents carry metal, plastic and acid past the island. The robot must reach the right stretch of shore before a load slips away. Only cargo brought back to the depot enters inventory.
+A robot wakes up on a derelict ocean platform. Empty stores. Drifting trash. No orders.
 
-The colony runs itself. The lower left display shows intelligence, crew, recent events and inventory in metal, plastic, acid order. Press **Restart** twice within 3.5 seconds for a new sector. Ignoring the confirmation keeps the current world.
+Hover or tap a robot, building, deck, heap, floating object or inventory icon to inspect it. Inspection never steers the colony. Press **Restart** twice within 3.5 seconds to replace the world.
 
-## Life on the platform
+## The waste cycle
 
-Robots pick building sites and pay for construction from recovered stock. Docks extend cable reach and speed retrieval. Furnaces convert surplus plastic into metal. Signal mills add robots and improve interception predictions. Dormitories speed travel and allow the reverse conversion. Spires accelerate fabrication.
+A robot chooses an interception point from the current, its speed and the open routes to shore. A late robot loses its catch. The shape of the junk says nothing about its contents. Only processing can yield metal, plastic or acid.
 
-After the first spire, the colony keeps growing. Missed catches, excess plastic and crew size bias the next blueprint. At 56 tiles, the colony starts replacing older duplicate structures. The simulation saves locally in the current browser. Previous garden and manual industrial saves are separate. No offline production.
+Loads the relay cannot process become heaps on empty deck tiles. Robots must walk around them. Compacted waste needs a shredder. Fused waste needs an acid bath. Once the right machine is reachable, robots collect the backlog from neighboring tiles and carry it to the machine for another pass.
+
+A colony with no viable route to shore and no way to recover gets stranded. The last scene stays available for inspection until restart. A quiet stretch of water alone never ends a run.
+
+Docks improve retrieval. Furnaces convert spare plastic into metal. Signal mills add robots and improve targeting. Dormitories boost travel and allow the reverse conversion. Spires speed construction. At 56 tiles the colony replaces duplicate structures.
 
 ## Development
 
-Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root.
+Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root. Saves stay in this browser and origin. The waste simulation uses a separate save from earlier versions.
 
-- src/sim.js contains the seeded simulation, routing, inventory and autonomous construction policy.
-- src/game.js renders the platform, currents, workers and bitmap instruments.
+- src/sim.js runs the seeded simulation, routing and decisions.
+- src/game.js draws the colony, industrial equipment, junk and pixel instruments.
 - src/train.py fits a small radial-basis image model to original industrial studies. Run from the repository root with Pillow and NumPy to regenerate src/model.js. The model interpolates sprites with WebGL 2 or CPU. Colony behavior is rule-based.
-- With Chrome and Playwright installed, run `node tests/play.cjs` or pass the deployed URL. The test accelerates time in an isolated browser and never assigns jobs or grants resources.
+- With Chrome and Playwright installed, run `node tests/play.cjs` or supply the deployment URL. It tests pointer and touch inspection, unresolved cargo, a quiet tide, blocked routes, recovery, stranding, save and restart.
