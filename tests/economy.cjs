@@ -131,6 +131,13 @@ const { pathToFileURL } = require("node:url");
         circuit = deck(0, -2);
       alloy.t = 11;
       circuit.t = 12;
+      // Exact recipe accounting assumes the machines have real supplies.
+      deck(1, 0).t = 14;
+      deck(0, 1).t = 17;
+      for (const c of S.land) {
+        c.powerLine = 1;
+        c.pipeLine = 1;
+      }
       invalidateRoutes();
       S.stock = [10, 10, 10, 10, 0, 0];
       S.next = 13;

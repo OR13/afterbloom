@@ -88,9 +88,9 @@ function waterTile(tx, ty) {
         wave * 0.047 +
         rand(v * 300 + Math.floor(u / 4)) * 0.1 +
         haze * 0.13;
-      im.data[i] = 5 + light * 15;
-      im.data[i + 1] = 9 + light * 30;
-      im.data[i + 2] = 15 + light * 38;
+      im.data[i] = 3 + light * 10;
+      im.data[i + 1] = 6 + light * 20;
+      im.data[i + 2] = 10 + light * 27;
       im.data[i + 3] = 255;
     }
   q.putImageData(im, 0, 0);
@@ -101,14 +101,23 @@ function waterTile(tx, ty) {
 }
 function fit() {
   const limit = radius() + 80;
+  const coords = S.land.map((c) => grid(c.x, c.y));
+  const left = Math.min(...coords.map(([x]) => x)) - 16,
+    right = Math.max(...coords.map(([x]) => x)) + 16;
+  const top = Math.min(...coords.map(([, y]) => y)) - 48,
+    bottom = Math.max(...coords.map(([, y]) => y)) + 29;
+  if (manualScale === null) {
+    cameraX = (left + right) * 0.5;
+    cameraY = (top + bottom) * 0.5 + 9;
+  }
   cameraX = Math.max(-limit, Math.min(limit, cameraX));
   cameraY = Math.max(-limit * 0.8, Math.min(limit * 0.8, cameraY));
   let scale = Math.max(
     0.72,
     manualScale ??
       Math.min(
-        innerWidth / (radius() * 2 + 36),
-        innerHeight / (radius() * 1.4 + 95),
+        innerWidth / (right - left + (innerWidth < 600 ? 56 : 100)),
+        innerHeight / (bottom - top + (innerWidth < 600 ? 100 : 160)),
         5.2,
       ) * zoom,
     Math.sqrt((innerWidth * innerHeight) / 1700000),
@@ -117,7 +126,7 @@ function fit() {
   h = Math.round(innerHeight / scale);
   renderDensity = Math.max(
     1,
-    Math.min(artScale, Math.floor(Math.sqrt(2400000 / (w * h)))),
+    Math.min(2, Math.floor(Math.sqrt(2400000 / (w * h)))),
   );
   if (screenMap.width !== w * renderDensity)
     screenMap.width = w * renderDensity;
@@ -398,8 +407,8 @@ function cliff(c, a, b, u, v) {
     ];
     const shades =
       u < a
-        ? ["#3e4647", "#555952", "#323b40", "#484f4d"]
-        : ["#333b40", "#40474a", "#293237", "#41484a"];
+        ? ["#283033", "#393f3e", "#222b32", "#303737"]
+        : ["#202b31", "#2d373b", "#19242b", "#2c353a"];
     worldPoly(
       [p0, p1, split1, split],
       shades[Math.floor(rand(n + j * 13) * 4)],
@@ -414,7 +423,7 @@ function cliff(c, a, b, u, v) {
     if (j % 2 === 0)
       worldStroke(
         [split, [split[0] + (r1[0] - split[0]) * 0.4, split[1] + 3]],
-        "#69706970",
+        "#7f71636c",
         0.5,
       );
   }
@@ -496,7 +505,7 @@ function foundation(c) {
           [u, v + 8],
           [a, b + 8],
         ],
-        u < a ? "#414847" : "#31393c",
+        u < a ? "#2e3635" : "#212b31",
         "#192329",
         0.7,
       );
@@ -505,7 +514,7 @@ function foundation(c) {
           [a, b + 1.1],
           [u, v + 1.1],
         ],
-        "#74786e",
+        "#5f6055",
         0.65,
       );
       worldStroke(
@@ -630,7 +639,7 @@ function surfacePrint(c) {
   sheet.width = 33 * artScale;
   sheet.height = 17 * artScale;
   const q = sheet.getContext("2d");
-  const field = ["#57564e", "#4f5553", "#53554f"][tone];
+  const field = ["#3c3c34", "#363e3d", "#3a3f37"][tone];
   for (let yy = 0; yy < sheet.height; yy++)
     for (let xx = 0; xx < sheet.width; xx++) {
       const x = xx / artScale - 16,
@@ -643,36 +652,44 @@ function surfacePrint(c) {
       let k = field;
       // Recessed perpendicular joints, a bevel catching light, and bolt heads.
       if (u >= 0.485 || v >= 0.485) k = "#242c30";
-      else if (a < -0.45 || b < -0.45) k = "#5c6058";
-      else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#394141";
+      else if (a < -0.45 || b < -0.45) k = "#4b4e44";
+      else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#2b3537";
       else if (Math.abs(u - 0.35) < 0.032 && Math.abs(v - 0.35) < 0.05)
-        k = "#807b6d";
+        k = "#6e6450";
       else if (rand(variant * 223 + x * 39 + y * 71) < 0.14)
-        k = (x + y + variant) % 3 ? "#51514b" : "#6d5d4e";
+        k = (x + y + variant) % 3 ? "#3b403e" : "#5d4435";
       // The route is a flush, machined traction deck set between dark drainage slots.
       if (paved && roadShape(a, b, mask, 0.36)) {
         if (!roadShape(a, b, mask, 0.29)) k = "#182329";
         else if (!roadShape(a, b, mask, 0.23)) {
-          k = a < 0 && b < 0 ? "#7b7e70" : "#596360";
+          k = a < 0 && b < 0 ? "#565950" : "#434d4d";
           // Short raised kerb plates rather than continuous painted stripes.
           if ((Math.floor((a + 0.5) * 8) + Math.floor((b + 0.5) * 8)) % 5 === 0)
-            k = "#505956";
+            k = "#3f4848";
         } else {
-          k = "#303e46";
-          if (rand(variant * 47 + x * 11 + y * 81) < 0.08) k = "#354148";
+          k = "#222f38";
+          if (rand(variant * 47 + x * 11 + y * 81) < 0.08) k = "#29353c";
           // Longitudinal traction grooves on straight segments; uninterrupted junctions.
           if ((u > 0.26 && v < 0.06) || (v > 0.26 && u < 0.06)) k = "#29363d";
-          if (u > 0.42 || v > 0.42) k = "#303e46";
+          if (u > 0.42 || v > 0.42) k = "#222f38";
         }
       } else if (!paved && c.t === -1 && u < 0.34 && v < 0.34) {
         // Alternate removable service hatches, chequer plates and slotted grating.
         if (variant % 3 === 0 && a > -0.18 && a < 0.18) {
-          k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#72776f" : "#263033";
+          k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#525b56" : "#20282d";
         } else if (variant % 3 === 1 && u < 0.22 && v < 0.22) {
-          k = u > 0.14 || v > 0.14 ? "#252c2d" : "#62635a";
+          k = u > 0.14 || v > 0.14 ? "#202727" : "#484c43";
         } else if (a > -0.2 && a < 0.16 && b > -0.26 && b < 0.27) {
-          k = Math.floor((a + 0.5) * 14) % 3 === 0 ? "#686a61" : "#454a45";
+          k = Math.floor((a + 0.5) * 14) % 3 === 0 ? "#4a5149" : "#373d38";
         }
+      }
+      if (!paved && u < 0.44 && v < 0.44) {
+        const grit = rand(variant * 51 + xx * 17 + yy * 23);
+        const crust =
+          Math.sin((a + variant * 0.06) * 19 + Math.sin(b * 18)) *
+          Math.cos(b * 11);
+        if (crust > 0.5 && grit > 0.62) k = grit > 0.95 ? "#68513b" : "#4b3b30";
+        else if (crust < -0.7 && grit > 0.88) k = "#5b594c";
       }
       q.fillStyle = k;
       q.fillRect(xx, yy, 1, 1);
@@ -820,17 +837,47 @@ function structure(c) {
   if (c.t < 0) return;
   const art = artwork(c);
   const health = Math.min(condition(c.health), condition(c.integrity));
+  const network = typeof networkStatus === "function" ? networkStatus(c) : null;
+  const running =
+    (!network ||
+      ((!network.needsPower || network.powered) &&
+        (!network.needsPipe || network.piped))) &&
+    health > 0;
   for (let j = 0; j < 5; j++)
     box(x + 1 + j, y + 1 + j / 3, 8 - j, 1, "#0e171d");
   p.save();
   p.filter =
     "brightness(" +
-    (0.44 + 0.56 * health) +
+    ((running ? 0.63 : 0.43) + (running ? 0.37 : 0.24) * health) +
     ") saturate(" +
     (0.35 + 0.65 * health) +
     ")";
   p.drawImage(art.canvas, x - 32, y - 67, 64, 80);
   p.restore();
+  // Emissive accents are reserved for real operating facilities. The lamp is
+  // registered to the same facade coordinate as the drawn fixture.
+  if (running && art.serviceLamp) {
+    const [lx, ly] = art.serviceLamp;
+    const sx = x - 32 + lx,
+      sy = y - 67 + ly;
+    const powerActive =
+      (network?.needsPower && network.powered) ||
+      (network?.generation ?? 0) > 0;
+    const wet = network?.needsPipe && network.piped;
+    const color = wet ? "#9eae69" : powerActive ? "#80b9bf" : "#e1a867";
+    halo(sx, sy, 3, color + "38");
+    box(sx - 0.4, sy - 0.35, 0.85, 0.65, color);
+    // The practical lamp projects a short pool onto the entry threshold.
+    worldStroke(
+      [
+        [sx, sy + 3],
+        [sx + 2.1, sy + 4.1],
+      ],
+      wet ? "#9f9c6580" : "#c18e5475",
+      0.55,
+    );
+  }
+
   // Corrosion is seeded and accumulates on the actual silhouette, never the air.
   for (let j = 0; j < Math.floor((1 - health) * 80); j++) {
     const u = Math.floor(rand(c.x * 13 + c.y * 37 + j * 17) * 64);
@@ -838,8 +885,29 @@ function structure(c) {
     if (art.pix[(v * 64 + u) * 4 + 3])
       box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#79503b" : "#1e2224");
   }
-  if (health > 0) halo(x, y - 4, 10, "rgba(255,141,53," + 0.22 * health + ")");
-  if (health > 0 && art.smokestacks?.length) {
+  if (art.turbineHub) {
+    const [hx, hy] = art.turbineHub,
+      cx = x - 32 + hx,
+      cy = y - 67 + hy;
+    const rpm =
+      (typeof generatorOutput === "function" ? generatorOutput(c) : 1) > 0
+        ? 0.8 + t * 0.7
+        : 0.8;
+    for (let j = 0; j < 3; j++) {
+      const a = rpm + (j * Math.PI * 2) / 3,
+        r = 9.3;
+      const tip = [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.91];
+      worldStroke([[cx, cy], tip], "#1a252a", 1.05);
+      worldStroke([[cx, cy], tip], "#9a9b8a", 0.63);
+      worldStroke(
+        [[cx + Math.cos(a) * 3, cy + Math.sin(a) * 3 * 0.91], tip],
+        "#b2aa93",
+        0.38,
+      );
+    }
+    box(cx - 0.5, cy - 0.5, 1.1, 1.1, "#a1a08f");
+  }
+  if (running && art.smokestacks?.length && c.t < 14) {
     for (const [sx, sy] of art.smokestacks) {
       for (let j = 0; j < 22; j++) {
         const f = (t * 0.28 + j * 0.066) % 1;
@@ -853,9 +921,12 @@ function structure(c) {
 }
 function floatPos(d, paint = true) {
   let x = d.x,
-    y = (d.hooked ? d.y : wave(d)) + Math.sin(t * 1.6 + d.uid) * 1.1;
+    y =
+      d.shoreX !== undefined || d.hooked
+        ? d.y
+        : wave(d) + Math.sin(t * 1.6 + d.uid) * 1.1;
   let b = S.bots.find((b) => b.job?.uid === d.uid && b.phase === "work");
-  if (b) {
+  if (b && d.hooked) {
     let [u, v] = grid(b.x, b.y);
     x += (u - x) * b.time;
     y += (v - y) * b.time;
@@ -865,9 +936,10 @@ function floatPos(d, paint = true) {
 }
 function scrap(d) {
   p.save();
-  p.globalAlpha = d.hooked
-    ? 1
-    : Math.max(0, Math.min(1, (radius() + 98 - Math.abs(d.x)) / 26));
+  p.globalAlpha =
+    d.hooked || d.shoreX !== undefined
+      ? 1
+      : Math.max(0, Math.min(1, (radius() + 98 - Math.abs(d.x)) / 26));
   drawScrap(d);
   p.restore();
 }
@@ -1137,7 +1209,32 @@ function dump(c, x, y) {
 }
 function drawScrap(d) {
   const [x, y] = floatPos(d);
-  if (!d.hooked) {
+  if (d.shoreX !== undefined && !d.hooked) {
+    // Wet contact shadow and shallow lapping streaks, no floating target ring.
+    worldPoly(
+      [
+        [x - 5, y - 1],
+        [x + 1, y - 3],
+        [x + 5, y + 1],
+        [x - 1, y + 3],
+      ],
+      "#101a20b0",
+    );
+    const n = dirs[d.shoreSide] ?? [1, 0];
+    const dx = (n[0] - n[1]) * 2,
+      dy = n[0] + n[1];
+    for (let j = 0; j < 3; j++) {
+      const flow = 0.4 * Math.sin(t * 0.8 + j + d.uid);
+      worldStroke(
+        [
+          [x - 3 + dx * (j + 1) * 0.4, y + dy * (j + 1) + flow],
+          [x + 2 + dx * (j + 1) * 0.4, y + dy * (j + 1) + flow + 0.25],
+        ],
+        "#617c7959",
+        0.42,
+      );
+    }
+  } else if (!d.hooked) {
     const wave = Math.sin(t * 1.6 + d.uid) * 0.5;
     worldStroke(
       [
@@ -1351,34 +1448,86 @@ function robot(b, i) {
       cargoPaint[b.carry] ?? armor,
     );
   if (b.load) junk(x + 5, y - 3, b.load.shape);
-  if (b.phase === "work" || b.phase === "sort") {
-    if (b.job.kind !== "haul" || b.phase === "sort")
-      for (let j = 0; j < 5; j++) {
-        p.fillStyle = "#ffe0a3";
-        p.fillRect(
-          x + 2.8 + Math.cos(j + t * 19) * 3,
-          y - 2 + Math.sin(j + t * 18) * 2.5,
-          0.45,
-          0.45,
+  if ((b.phase === "work" || b.phase === "sort") && b.job && alive(b)) {
+    const jid = b.job.x !== undefined ? grid(b.job.x, b.job.y) : [u + 4, v];
+    const direction = jid[0] < u ? -1 : 1;
+    const contactX = x + direction * 3.9,
+      contactY = y - 1.25;
+    worldStroke(
+      [
+        [x + direction * 2.4, y - 3.25],
+        [contactX - direction * 0.7, contactY - 0.8],
+        [contactX, contactY],
+      ],
+      "#a39275",
+      0.85,
+    );
+    const cadence = Math.floor(t * 7 + b.unitId * 0.37);
+    const flash = cadence % 5 !== 4;
+    if (flash) {
+      box(contactX - 0.4, contactY - 0.35, 0.8, 0.65, "#ffdb8d");
+      // Short-lived hot fragments are emitted forward from the tip in a fan;
+      // they cool to amber and fall onto the work surface.
+      for (let j = 0; j < 10; j++) {
+        const n = (b.unitId ?? 1) * 131 + j * 53;
+        const age = (t * 5 + rand(n)) % 1;
+        if (age > 0.71) continue;
+        const vx = direction * (1.4 + rand(n + 3) * 4.7),
+          vy = -0.7 - rand(n + 6) * 4.6;
+        const sx = contactX + vx * age,
+          sy = contactY + vy * age + 2.6 * age * age;
+        const shade =
+          age < 0.23 ? "#fff1b6" : age < 0.48 ? "#eeb75e" : "#a76339";
+        worldStroke(
+          [
+            [sx, sy],
+            [sx - vx * 0.08, sy - vy * 0.06],
+          ],
+          shade,
+          0.46,
         );
       }
+    }
   }
+}
+function castShadow(c) {
+  if (c.site || c.t < 0 || c.pile) return;
+  const [x, y] = grid(c.x, c.y);
+  const silhouette = artwork(c),
+    height = Math.max(4, Math.min(30, 67 - silhouette.top));
+  const dx = height * 0.45,
+    dy = height * 0.16;
+  worldPoly(
+    [
+      [x - 9, y - 1],
+      [x + 3, y - 3],
+      [x + dx + 8, y + dy],
+      [x + dx - 1, y + dy + 5],
+    ],
+    "#08121875",
+  );
 }
 function groundLighting(c) {
   if (c.site || c.pile || condition(c.integrity) <= 0) return;
   const [x, y] = grid(c.x, c.y);
-  if (c.t >= 0 && condition(c.health) > 0.15) {
+  const n =
+    typeof networkStatus === "function" && c.t >= 0 ? networkStatus(c) : null;
+  if (
+    c.t >= 0 &&
+    condition(c.health) > 0.15 &&
+    (!n || ((!n.needsPower || n.powered) && (!n.needsPipe || n.piped)))
+  ) {
     // A hooded light at the entrance projects an oval pool on the wet pavement.
     p.save();
     p.translate(x - 2, y + 1);
     p.scale(1, 0.46);
-    halo(0, 0, 13, "rgba(235,169,91," + 0.21 * condition(c.health) + ")");
+    halo(0, 0, 13, "rgba(235,169,91," + 0.39 * condition(c.health) + ")");
     p.restore();
   } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
     p.save();
     p.translate(x + 3, y + 2);
     p.scale(1, 0.5);
-    halo(0, 0, 11, "#c8ad6832");
+    halo(0, 0, 11, "#af834c22");
     p.restore();
     worldStroke(
       [
@@ -1401,29 +1550,135 @@ function groundLighting(c) {
     p.fillRect(x + 5.1, y - 6.6, 1.4, 0.4);
   }
 }
+// The render uses only installed infrastructure and real source endpoints.
+function segmentHealth(c, field) {
+  const source =
+    field === "powerLine" ? [14, 15, 16].includes(c.t) : c.t === 17;
+  if (source && !c.site && !c.pile)
+    return Math.min(condition(c.health), condition(c.integrity));
+  return typeof c[field] === "number"
+    ? Math.min(c[field], condition(c.integrity))
+    : undefined;
+}
 function utilitySpans(land) {
-  // Cables sag between equipment rather than hanging unsupported in space.
   for (const c of land) {
-    if (c.t < 0 || c.site || c.pile) continue;
-    for (const [a, b] of dirs.slice(0, 2)) {
-      const other = deck(c.x + a, c.y + b);
-      if (!other || other.t < 0 || other.site || other.pile) continue;
-      const [x, y] = grid(c.x, c.y),
-        [u, v] = grid(other.x, other.y);
-      const ca = artwork(c),
-        cb = artwork(other);
-      const za = Math.max(7, 67 - ca.top - 4),
-        zb = Math.max(7, 67 - cb.top - 4);
-      const pts = [];
-      for (let j = 0; j <= 8; j++) {
-        const f = j / 8;
-        pts.push([
-          x + (u - x) * f,
-          y - za + (v - zb - y + za) * f + 4 * Math.sin(f * Math.PI),
-        ]);
+    if (c.site || c.pile) continue;
+    const [x, y] = grid(c.x, c.y);
+    const power = segmentHealth(c, "powerLine"),
+      pipe = segmentHealth(c, "pipeLine");
+    for (const [field, health, ox, oy] of [
+      ["powerLine", power, -5, -1],
+      ["pipeLine", pipe, 5, 2],
+    ]) {
+      if (health === undefined) continue;
+      for (const [a, b] of dirs.slice(0, 2)) {
+        const other = deck(c.x + a, c.y + b);
+        if (!other || other.site || other.pile) continue;
+        const target = segmentHealth(other, field);
+        if (target === undefined) continue;
+        const [u, v] = grid(other.x, other.y);
+        const h = Math.min(health, target);
+        if (field === "powerLine") {
+          const pts = [];
+          for (let j = 0; j <= 8; j++) {
+            let f = j / 8;
+            pts.push([
+              x + ox + (u - x) * f,
+              y +
+                oy -
+                10 +
+                (v - y) * f +
+                (2.6 + (1 - h) * 3) * Math.sin(f * Math.PI),
+            ]);
+          }
+          if (h === 0) {
+            worldStroke(pts.slice(0, 4), "#322f2b", 0.85);
+            worldStroke(pts.slice(6), "#322f2b", 0.85);
+          } else {
+            worldStroke(pts, "#10181f", 1.15);
+            worldStroke(pts, h > 0.45 ? "#857463" : "#5d4b3e", 0.5);
+          }
+        } else {
+          const pts = [
+            [x + ox, y + oy - 1],
+            [u + ox, v + oy - 1],
+          ];
+          if (h === 0) {
+            const mx = (x + u) / 2 + ox,
+              my = (y + v) / 2 + oy - 1;
+            worldStroke([pts[0], [mx - 1.8, my]], "#654436", 1.8);
+            worldStroke([[mx + 1.5, my + 0.3], pts[1]], "#654436", 1.8);
+          } else {
+            worldStroke(pts, "#131d23", 2.6);
+            worldStroke(pts, h > 0.45 ? "#835b42" : "#5d4136", 1.85);
+            worldStroke(pts, h > 0.45 ? "#b58a5f" : "#8a6447", 0.5);
+            const mx = (x + u) / 2 + ox,
+              my = (y + v) / 2 + oy - 1;
+            worldStroke(
+              [
+                [mx - 1, my - 1.15],
+                [mx + 1, my + 1.15],
+              ],
+              "#59473c",
+              0.65,
+            );
+          }
+        }
       }
-      worldStroke(pts, "#192429", 1.05);
-      worldStroke(pts, "#877966", 0.43);
+      if (field === "powerLine") {
+        worldStroke(
+          [
+            [x + ox, y + oy],
+            [x + ox, y + oy - 10],
+          ],
+          "#11191e",
+          1.35,
+        );
+        worldStroke(
+          [
+            [x + ox, y + oy],
+            [x + ox, y + oy - 10],
+          ],
+          health === 0 ? "#4c4037" : "#7c6c54",
+          0.65,
+        );
+        worldStroke(
+          [
+            [x + ox - 1.75, y + oy - 10],
+            [x + ox + 1.75, y + oy - 10],
+          ],
+          "#716953",
+          0.75,
+        );
+        box(x + ox - 1.5, y + oy - 10.75, 0.55, 0.6, "#9c9d88");
+        box(x + ox + 1, y + oy - 10.75, 0.55, 0.6, "#9c9d88");
+      } else {
+        worldStroke(
+          [
+            [x + ox - 1.5, y + oy],
+            [x + ox + 1.5, y + oy],
+          ],
+          "#252d30",
+          1.3,
+        );
+        box(
+          x + ox - 0.8,
+          y + oy - 2.15,
+          1.6,
+          1.65,
+          health === 0 ? "#5c3e30" : "#8e6b4a",
+        );
+        if (health === 0 && Math.floor(t * 3 + c.x + c.y) % 5 < 3) {
+          for (let j = 0; j < 3; j++)
+            box(
+              x + ox + 1.1 + j * 0.45,
+              y + oy + ((t * 2 + j * 0.4) % 1.6),
+              0.45,
+              0.45,
+              "#77969780",
+            );
+        }
+      }
     }
   }
 }
@@ -1438,7 +1693,9 @@ function draw() {
   );
   sea();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
-  S.debris.filter((d) => d.side < 0 && !d.hooked).forEach(scrap);
+  S.debris
+    .filter((d) => d.shoreX === undefined && d.side < 0 && !d.hooked)
+    .forEach(scrap);
   for (const c of land)
     if (c.born === undefined)
       edges(
@@ -1450,11 +1707,34 @@ function draw() {
       );
   land.forEach(foundation);
   land.forEach(ground);
+  land.forEach(castShadow);
   land.forEach(groundLighting);
   utilitySpans(land);
-  land.forEach(structure);
-  S.debris.filter((d) => d.side > 0 || d.hooked).forEach(scrap);
-  S.bots.forEach(robot);
+  // Painter order uses physical ground contact depth, not a global layer
+  // for scrap or robots. A farther quay object is hidden by a nearer tower
+  // instead of appearing to hover on its roof.
+  const visible = land.map((c) => ({
+    depth: grid(c.x, c.y)[1],
+    kind: 0,
+    paint: () => structure(c),
+  }));
+  for (const d of S.debris) {
+    if (d.shoreX === undefined && d.side < 0 && !d.hooked) continue;
+    visible.push({
+      depth: floatPos(d, false)[1],
+      kind: 1,
+      paint: () => scrap(d),
+    });
+  }
+  for (const [i, b] of S.bots.entries()) {
+    visible.push({
+      depth: grid(b.x, b.y)[1],
+      kind: 2,
+      paint: () => robot(b, i),
+    });
+  }
+  visible.sort((a, b) => a.depth - b.depth || a.kind - b.kind);
+  visible.forEach((item) => item.paint());
   for (let i = 0; i < (w * h) / 700; i++) {
     let x = ((rand(i) * w + w - ((t * 22) % w)) % w) - X,
       y = ((rand(i * 17 + 37) * h + t * 87) % h) - Y;
@@ -1463,7 +1743,7 @@ function draw() {
         [x, y],
         [x - 2.1, y + 5.2],
       ],
-      "#afbbb42b",
+      "#a5b5b32a",
       0.35,
     );
   }
@@ -1673,6 +1953,10 @@ const descriptions = [
   "Smelts metal into alloy",
   "Fabricates electronic circuits",
   "Tracks tidal currents",
+  "Generates power from wind",
+  "Generates power from daylight",
+  "Generates power from wave motion",
+  "Supplies industrial water",
 ];
 
 function materialInputs(cost) {
@@ -1684,6 +1968,33 @@ function materialInputs(cost) {
 function buildRecipe(type) {
   const input = materialInputs(plans[type]?.[1]);
   return input ? ["Build / " + input] : [];
+}
+function utilityInfo(c) {
+  const network = typeof networkStatus === "function" ? networkStatus(c) : null;
+  if (!network) return [];
+  const text = [];
+  if (network.needsPower)
+    text.push(
+      "Power / " +
+        (network.powered
+          ? "Online"
+          : network.powerConnected
+            ? "Insufficient"
+            : "Disconnected"),
+    );
+  if (network.needsPipe)
+    text.push("Water / " + (network.piped ? "Supplied" : "Disconnected"));
+  if ([14, 15, 16].includes(c.t))
+    text.push(
+      "Power output / " + Math.round((network.generation ?? 0) * 10) / 10,
+    );
+  if (c.t === 17)
+    text.push("Water intake / " + (operational(c) ? "Online" : "Offline"));
+  if (typeof c.powerLine === "number")
+    text.push("Cable / " + percent(c.powerLine));
+  if (typeof c.pipeLine === "number")
+    text.push("Pipe / " + percent(c.pipeLine));
+  return text;
 }
 let pointer = null;
 function identify(e) {
@@ -1707,7 +2018,10 @@ function identify(e) {
             : {
                 dump: "Dumping rejected load",
                 clear: "Clearing a heap",
-                haul: b.phase === "work" ? "Winching" : "Intercepting",
+                haul:
+                  b.phase === "work"
+                    ? "Recovering salvage"
+                    : "Heading to shore",
                 build: "Constructing",
                 fabricate: "Building new unit",
                 repair: "Repairing equipment",
@@ -1715,7 +2029,10 @@ function identify(e) {
                 extend: "Building a deck plate",
                 pave: "Paving a road",
                 retreat: "Returning",
-              }[b.job?.kind] || "Scanning currents";
+                powerline: "Installing power cables",
+                pipeline: "Laying supply pipe",
+                utilityRepair: "Repairing utilities",
+              }[b.job?.kind] || "Surveying shoreline";
       return [
         "Unit " +
           String(b.unitId ?? i + 1).padStart(2, "0") +
@@ -1730,8 +2047,8 @@ function identify(e) {
     const [u, v] = floatPos(d, false);
     if (Math.hypot(x - u, y - v + 4) < 11)
       return [
-        "Drifting junk",
-        d.hooked ? "Hooked" : d.claimed ? "Intercept planned" : "Unclaimed",
+        d.shoreX !== undefined ? "Shore salvage" : "Drifting junk",
+        d.hooked ? "Recovering" : d.claimed ? "Recovery planned" : "Unclaimed",
         "Contents unknown",
       ];
   }
@@ -1775,6 +2092,7 @@ function identify(e) {
       (operational(c) && route(depot, c) ? "Online" : "Offline") +
         " / " +
         percent(c.health),
+      ...utilityInfo(c),
       ...buildRecipe(c.t),
       ...(typeof recipes !== "undefined" &&
       recipes.find((r) => r.machine === c.t)
@@ -1799,6 +2117,7 @@ function identify(e) {
           : "Path open"
         : "Path blocked",
       "Integrity / " + percent(c.integrity),
+      ...utilityInfo(c),
     ];
 }
 function inspect() {

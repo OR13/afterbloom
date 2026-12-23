@@ -52,7 +52,7 @@ const assert = require("node:assert/strict");
             firstRoad = Math.round(S.age);
           if (
             firstAdvanced === null &&
-            S.land.some((c) => c.t >= 10 && !c.site)
+            S.land.some((c) => c.t >= 10 && c.t <= 13 && !c.site)
           )
             firstAdvanced = Math.round(S.age);
           if (firstCircuit === null && online(12))

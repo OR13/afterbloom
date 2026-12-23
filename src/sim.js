@@ -16,27 +16,181 @@ const plans = [
   ["Alloy works", [3, 2, 1, 2]],
   ["Circuit press", [3, 3, 1, 2, 1]],
   ["Tide station", [5, 4, 2, 3, 2, 2]],
+  ["Wind turbine", [2, 2, 0]],
+  ["Solar array", [2, 2, 1, 1]],
+  ["Wave generator", [3, 2, 1, 1]],
+  ["Supply hub", [2, 1, 0]],
 ].map(([name, cost]) => [name, mats.map((_, i) => cost[i] ?? 0)]);
-const order = [3, 8, 9, 5, 4, 10, 6, 11, 12, 7, 13];
+const order = [3, 8, 9, 5, 14, 17, 4, 10, 6, 15, 11, 12, 7, 16, 13];
 const recipes = [
   { machine: 4, cost: [0, 2], m: 0 },
   { machine: 6, cost: [2, 0], m: 1 },
   { machine: 11, cost: [2, 0, 1], m: 4 },
   { machine: 12, cost: [0, 2, 0, 1, 1], m: 5 },
 ];
-const maxTiles = 80;
-const reservesTile = new Set(["build", "extend", "pave", "dump", "repair"]);
-const economyVersion = 2;
+const maxTiles = 120;
+const reservesTile = new Set([
+  "build",
+  "extend",
+  "pave",
+  "dump",
+  "repair",
+  "powerline",
+  "pipeline",
+  "utilityRepair",
+]);
+const economyVersion = 3;
+const generators = new Set([14, 15, 16]);
+const energyNeeds = { 4: 1.4, 6: 1, 7: 1.5, 10: 1.2, 11: 2, 12: 2, 13: 2.5 };
+const waterNeeds = new Set([4, 9, 10, 11, 13]);
+// The first acid bath remains bootstrap-capable; later baths share a
+// water/coolant network (see pipeDemand).
 const depot = { x: 0, y: 0 };
 // Simulated seconds, not wall-clock time. Work accelerates corrosion.
-const lifetime = { robot: 1100, building: 1800, deck: 2400 };
+const lifetime = {
+  robot: 1100,
+  building: 1800,
+  deck: 2400,
+  powerLine: 1500,
+  pipeLine: 1800,
+};
 const condition = (v) => Math.max(0, Math.min(1, v ?? 1));
 const alive = (b) => condition(b.health) > 0;
 const liveBots = () => S.bots.filter(alive);
 const walkable = (c) =>
   c && !c.pile && !(c.site && c.t === -1) && condition(c.integrity) > 0;
-const operational = (c) =>
-  c && !c.site && condition(c.health) > 0 && walkable(c);
+const built = (c) => c && !c.site && condition(c.health) > 0 && walkable(c);
+const operational = (c) => {
+  if (!built(c)) return false;
+  const state = networkStatus(c);
+  return state.powered && state.piped;
+};
+function powerDemand(t) {
+  return energyNeeds[t] ?? 0;
+}
+function pipeDemand(t) {
+  return t !== 9 && waterNeeds.has(t);
+} // bootstrap acid bath does not require a hub
+function generatorOutput(c) {
+  if (!built(c) || !generators.has(c.t)) return 0;
+  const a = S.age,
+    phase = (c.x * 17 + c.y * 11) * 0.07;
+  // Wind, solar and wave production are deterministic and scale with corrosion.
+  const output =
+    c.t === 14
+      ? 9 + 1.5 * Math.sin(a / 28 + phase)
+      : c.t === 15
+        ? 10 * Math.max(0, Math.sin(a / 110 + phase))
+        : 7 + 1.5 * Math.sin(a / 18 + phase);
+  return Math.max(0, output) * condition(c.health);
+}
+let utilityCache = null,
+  utilityAt = -1;
+function invalidateUtilities() {
+  utilityCache = null;
+  utilityAt = -1;
+}
+function utilityNode(c, field) {
+  if (!c || c.site || condition(c.integrity) <= 0) return false;
+  if (field === "powerLine" && generators.has(c.t) && built(c)) return true;
+  if (field === "pipeLine" && c.t === 17 && built(c)) return true;
+  return (c[field] ?? 0) > 0;
+}
+function utilityComponents(field) {
+  const cells = new Map(S.land.map((c) => [id(c.x, c.y), c])),
+    seen = new Set(),
+    components = [];
+  for (const c of S.land) {
+    if (seen.has(id(c.x, c.y)) || !utilityNode(c, field)) continue;
+    const pending = [c],
+      group = [];
+    while (pending.length) {
+      const n = pending.pop(),
+        k = id(n.x, n.y);
+      if (seen.has(k) || !utilityNode(n, field)) continue;
+      seen.add(k);
+      group.push(n);
+      for (const [x, y] of adjacent(n)) {
+        const q = cells.get(id(x, y));
+        if (q && !seen.has(id(x, y))) pending.push(q);
+      }
+    }
+    components.push(group);
+  }
+  return components;
+}
+function utilityState() {
+  if (utilityCache && utilityAt === S.age) return utilityCache;
+  utilityAt = S.age;
+  const states = new Map(
+    S.land.map((c) => [
+      id(c.x, c.y),
+      {
+        powered: powerDemand(c.t) === 0,
+        piped: !pipeDemand(c.t),
+        needsPower: powerDemand(c.t) > 0,
+        needsPipe: pipeDemand(c.t),
+        generation: generatorOutput(c),
+        demand: powerDemand(c.t),
+        availablePower: 0,
+        powerConnected: false,
+        powerGroup: null,
+        pipeConnected: false,
+        pipeSource: false,
+      },
+    ]),
+  );
+  for (const [groupId, group] of utilityComponents("powerLine").entries()) {
+    const capacity = group.reduce((v, c) => v + generatorOutput(c), 0);
+    const hasSource = group.some((c) => generators.has(c.t) && built(c));
+    let remaining = capacity;
+    // Fixed priority serves basic factories before more complex factories.
+    const ranked = group
+      .slice()
+      .sort(
+        (a, z) =>
+          order.indexOf(a.t) + 1 - (order.indexOf(z.t) + 1) ||
+          a.x - z.x ||
+          a.y - z.y,
+      );
+    for (const c of ranked) {
+      const v = states.get(id(c.x, c.y));
+      v.powerConnected = hasSource;
+      v.powerGroup = groupId;
+      v.availablePower = capacity;
+      if (v.needsPower && built(c) && remaining + 1e-8 >= v.demand) {
+        v.powered = true;
+        remaining -= v.demand;
+      }
+    }
+  }
+  for (const group of utilityComponents("pipeLine")) {
+    const hasSource = group.some((c) => c.t === 17 && built(c));
+    for (const c of group) {
+      const v = states.get(id(c.x, c.y));
+      v.pipeConnected = hasSource;
+      v.pipeSource = c.t === 17 && built(c);
+      if (hasSource && v.needsPipe && built(c)) v.piped = true;
+    }
+  }
+  return (utilityCache = states);
+}
+function networkStatus(c) {
+  return (
+    utilityState().get(id(c.x, c.y)) ?? {
+      powered: powerDemand(c.t) === 0,
+      piped: !pipeDemand(c.t),
+      needsPower: powerDemand(c.t) > 0,
+      needsPipe: pipeDemand(c.t),
+      generation: 0,
+      demand: powerDemand(c.t),
+      availablePower: 0,
+      powerConnected: false,
+      pipeConnected: false,
+      pipeSource: false,
+    }
+  );
+}
 const efficiency = (b) => 0.3 + 0.7 * condition(b.health);
 const percent = (v) => Math.ceil(100 * condition(v)) + "%";
 function finish(reason) {
@@ -48,11 +202,15 @@ function migrateWear() {
   S.stock = mats.map((_, i) => S.stock?.[i] ?? 0);
   S.extensions ??= 0;
   S.roadsBuilt ??= 0;
+  S.powerLinesBuilt ??= 0;
+  S.pipesBuilt ??= 0;
+  S.utilityRepairs ??= 0;
+  invalidateUtilities();
   S.economy = economyVersion;
   if (legacy && !S.ended) {
     // Preserve terrain, inventory, jobs and condition. Re-plan towards the new
     // intermediate industries; old completed buildings stay useful.
-    S.next = order.find((t) => !online(t)) ?? 13;
+    S.next = order.find((t) => !hasFacility(t)) ?? 13;
     for (const c of S.land)
       if (c.t === -1 && !c.pile && (c.x === 0 || c.y === 0)) c.road = true;
   }
@@ -66,6 +224,28 @@ function migrateWear() {
     b.unitId ??= i + 1;
   });
   S.unitSerial = Math.max(S.unitSerial ?? 0, ...S.bots.map((b) => b.unitId));
+  S.serial = Math.max(S.serial ?? 0, ...(S.debris ?? []).map((d) => d.uid));
+  if (legacy) {
+    for (const d of S.debris ?? []) {
+      if (!Number.isInteger(d.shoreX)) beachDebris(d);
+      d.claimed = false;
+      delete d.hooked;
+    }
+    // An unfinished floating haul has not collected material yet. Cancel the
+    // outdated intercept target and leave the beached load claimable.
+    for (const b of S.bots)
+      if (b.job?.kind === "haul" && !b.load) {
+        b.x = Math.round(b.x);
+        b.y = Math.round(b.y);
+        idle(b);
+      }
+    for (const b of S.bots) {
+      if (b.job?.kind === "refine" && !b.job.inputs && b.phase !== "return") {
+        const recipe = recipes.find((r) => r.m === b.job.m);
+        if (recipe) b.job.inputs = recipe.cost.slice();
+      }
+    }
+  }
 }
 const id = (x, y) => x + "," + y;
 const dirs = [
@@ -125,7 +305,7 @@ function terrain(seed) {
     [0, 1],
     [1, 1],
   ];
-  const size = 17 + Math.floor(r() * 5);
+  const size = 34 + Math.floor(r() * 8);
   const wind = dirs[Math.floor(r() * 4)];
   while (cells.length < size) {
     const options = new Map();
@@ -134,8 +314,8 @@ function terrain(seed) {
         const x = a + dx,
           y = b + dy;
         if (
-          Math.abs(x) > 4 ||
-          Math.abs(y) > 4 ||
+          Math.abs(x) > 6 ||
+          Math.abs(y) > 6 ||
           cells.some(([i, j]) => i === x && j === y)
         )
           continue;
@@ -165,6 +345,9 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     economy: economyVersion,
     extensions: 0,
     roadsBuilt: 0,
+    powerLinesBuilt: 0,
+    pipesBuilt: 0,
+    utilityRepairs: 0,
     debris: [],
     lost: 0,
     escaped: 0,
@@ -195,9 +378,7 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
 
   migrateWear();
   beginDesigns(seed);
-  spawn(-37, 1, 9, 12);
-  spawn(-91, 1, 11, 14);
-  spawn(43, -1, 18, 36);
+  for (let i = 0; i < 6; i++) spawn();
 }
 function save() {
   try {
@@ -210,28 +391,62 @@ function signal(text) {
   S.message = text;
   S.until = S.age + 3;
 }
-function spawn(x, side, v, gap) {
-  const uid = ++S.serial;
-  S.debris.push({
-    uid,
-    shape: Math.floor(roll() * 10000),
-    x: x ?? -radius() - 98,
-    side: side ?? (roll() < 0.7 ? 1 : -1),
-    v: v ?? 10 + roll() * 17,
-    gap: gap ?? 9 + roll() * 32,
-    claimed: false,
-  });
+function shoreFaces() {
+  const out = [];
+  for (const c of S.land)
+    if (!c.site && condition(c.integrity) > 0)
+      for (let i = 0; i < dirs.length; i++) {
+        const [dx, dy] = dirs[i];
+        if (!deck(c.x + dx, c.y + dy)) out.push({ c, side: i });
+      }
+  return out;
 }
-function wave(d, x = d.x) {
-  let limit = 0;
-  for (let c of S.land) {
-    const [u, v] = grid(c.x, c.y);
-    limit = Math.max(limit, d.side * v + 8 - Math.abs(x - u) * 0.42);
-  }
-  return (
-    d.side * (Math.max(15, limit) + d.gap + Math.sin(0.06 * x + d.uid) * 3) +
-    (d.side === 1 ? 11 : -12)
+function beachDebris(d) {
+  const faces = shoreFaces();
+  // Each face holds one piece where space permits; when migrating a crowded
+  // prior save, reuse faces rather than deleting existing salvage.
+  const free = faces.filter(
+    ({ c, side }) =>
+      !(S.debris ?? []).some(
+        (q) =>
+          q !== d &&
+          q.shoreX === c.x &&
+          q.shoreY === c.y &&
+          q.shoreSide === side,
+      ),
   );
+  const options = free.length ? free : faces;
+  if (!options.length) return false;
+  const choice = options
+    .map((f) => ({ f, rank: roll() * 2 + (f.c.pile ? 0 : 1.5) }))
+    .sort((a, z) => z.rank - a.rank)[0].f;
+  const { c, side } = choice;
+  const [dx, dy] = dirs[side],
+    [x, y] = grid(c.x, c.y),
+    [u, v] = grid(dx, dy);
+  d.shoreX = c.x;
+  d.shoreY = c.y;
+  d.shoreSide = side;
+  d.x = x + u * 0.65;
+  d.y = y + v * 0.65;
+  d.side = Math.sign(v) || 1;
+  d.v = 0;
+  d.gap = 0;
+  return true;
+}
+function spawn() {
+  if (S.debris.length >= Math.min(24, shoreFaces().length)) return false;
+  const d = {
+    uid: ++S.serial,
+    shape: Math.floor(roll() * 10000),
+    claimed: false,
+  };
+  if (!beachDebris(d)) return false;
+  S.debris.push(d);
+  return true;
+}
+function wave(d) {
+  return d.y ?? 0;
 }
 function radius() {
   return Math.max(
@@ -259,11 +474,15 @@ function power(t) {
 function online(t) {
   return count(t) > 0;
 }
+function hasFacility(t) {
+  return S.land.some((c) => c.t === t && !c.site && condition(c.health) > 0);
+}
 let routes = new Map(),
   routesAt = -1;
 function invalidateRoutes() {
   routes.clear();
   routesAt = -1;
+  invalidateUtilities();
 }
 function travelFactor(c) {
   return (0.45 + 0.55 * condition(c?.integrity)) * (c?.road ? 1.5 : 1);
@@ -339,6 +558,25 @@ function adjacentAccess(b, c) {
     .filter((n) => walkable(n) && route(b, n))
     .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
 }
+function utilityDistance(c, field) {
+  const nodes = S.land.filter((n) => utilityNode(n, field));
+  return nodes.length
+    ? Math.min(...nodes.map((n) => Math.abs(n.x - c.x) + Math.abs(n.y - c.y)))
+    : 0;
+}
+function coastalSite(t, c) {
+  return !(t === 16 || t === 17) || adjacent(c).some(([x, y]) => !deck(x, y));
+}
+function preservesIntake(c) {
+  return adjacent(c).every(([x, y]) => {
+    const n = deck(x, y);
+    return (
+      !n ||
+      !(n.t === 16 || n.t === 17) ||
+      adjacent(n).filter(([a, b]) => !deck(a, b)).length > 1
+    );
+  });
+}
 function chooseSite(t, b = depot) {
   // Construction builds on existing empty deck, not magically on water.
   const options = S.land.filter(
@@ -348,13 +586,21 @@ function chooseSite(t, b = depot) {
       !c.site &&
       walkable(c) &&
       route(b, c) &&
-      !reservedTile(c, b),
+      !reservedTile(c, b) &&
+      (!(t === 16 || t === 17) || adjacent(c).some(([x, y]) => !deck(x, y))),
   );
   return options
     .map((c) => ({
       c,
       score:
-        adjacent(c).filter(([x, y]) => !deck(x, y)).length * 1.6 +
+        adjacent(c).filter(([x, y]) => !deck(x, y)).length *
+          (t === 16 || t === 17 ? 4 : 1.6) -
+        (powerDemand(t) > 0
+          ? utilityDistance(c, "powerLine") * 2
+          : generators.has(t)
+            ? utilityDistance(c, "powerLine") * 1.5
+            : 0) -
+        (pipeDemand(t) ? utilityDistance(c, "pipeLine") * 1.8 : 0) +
         adjacent(c).filter(([x, y]) => deck(x, y)?.road).length * 0.8 -
         routeDuration(b, c) * 0.18 +
         roll() * 3,
@@ -373,6 +619,16 @@ function extension(b, forced = false) {
   // Exposed lanes prefer a connection to a road; an independent frontier
   // branch opens access rather than filling every recess.
   const spots = shore()
+    .filter(preservesIntake)
+    .filter(
+      (c) =>
+        !S.debris.some((d) => {
+          const side = dirs[d.shoreSide];
+          return (
+            side && d.shoreX + side[0] === c.x && d.shoreY + side[1] === c.y
+          );
+        }),
+    )
     .map((c) => ({ c, via: adjacentAccess(b, c) }))
     .filter((v) => v.via)
     .map((v) => ({
@@ -432,13 +688,47 @@ function pave(b) {
 }
 function selectNext() {
   // Early waste processors and a replacement mill precede the later factory tiers.
-  const missing = order.find((n) => !online(n));
+  const missing = order.find((n) => !hasFacility(n));
   if (missing !== undefined) return missing;
-  const choices = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+  const brownout = S.land.some(
+    (c) =>
+      built(c) &&
+      networkStatus(c).needsPower &&
+      networkStatus(c).powerConnected &&
+      !networkStatus(c).powered,
+  );
+  if (brownout) return roll() < 0.5 ? 14 : 16;
+  const choices = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
   return choices[Math.floor(roll() * choices.length)];
 }
 function construct(b) {
-  const t = S.next;
+  let t = S.next;
+  const currentGenerators = S.land.filter(
+    (c) => generators.has(c.t) && built(c),
+  );
+  const totalDemand = S.land
+    .filter(built)
+    .reduce((n, c) => n + powerDemand(c.t), 0);
+  const totalCapacity = currentGenerators.reduce(
+    (n, c) => n + generatorOutput(c),
+    0,
+  );
+  const brownout = S.land.some(
+    (c) =>
+      built(c) &&
+      networkStatus(c).needsPower &&
+      networkStatus(c).powerConnected &&
+      !networkStatus(c).powered,
+  );
+  if (
+    !generators.has(t) &&
+    currentGenerators.length >= 2 &&
+    brownout &&
+    totalCapacity < totalDemand &&
+    afford(14)
+  ) {
+    t = 14;
+  }
   const unfinished = S.land.find((c) => c.site);
   if (unfinished) {
     if (liveBots().some((u) => ["build", "extend"].includes(u.job?.kind)))
@@ -475,7 +765,8 @@ function construct(b) {
           !n.site &&
           walkable(n) &&
           route(b, n) &&
-          !reservedTile(n, b),
+          !reservedTile(n, b) &&
+          coastalSite(t, n),
       )
       .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
   }
@@ -487,7 +778,8 @@ function construct(b) {
           n.t !== t &&
           count(n.t) > 1 &&
           route(b, n) &&
-          !reservedTile(n, b),
+          !reservedTile(n, b) &&
+          coastalSite(t, n),
       )
       .sort((a, z) => a.born - z.born)[0];
   }
@@ -504,6 +796,7 @@ function construct(b) {
     look: design.look,
   });
   S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
+  S.next = t;
   invalidateRoutes();
   job(b, { kind: "build", x: c.x, y: c.y, t }, c);
   signal("FABRICATING / " + plans[t][0].toUpperCase());
@@ -512,6 +805,7 @@ function construct(b) {
 function commission(b) {
   const { x, y, t } = b.job;
   deck(x, y).site = false;
+  invalidateUtilities();
   S.placed++;
   if (t === 5 && liveBots().length < 4) addBot(x, y);
   S.next = selectNext();
@@ -547,7 +841,13 @@ function refine(b) {
     S.stock = S.stock.map((v, i) => v - (recipe.cost[i] ?? 0));
     job(
       b,
-      { kind: "refine", x: machine.x, y: machine.y, m: recipe.m },
+      {
+        kind: "refine",
+        x: machine.x,
+        y: machine.y,
+        m: recipe.m,
+        inputs: recipe.cost.slice(),
+      },
       machine,
     );
     signal("MAKING / " + mats[recipe.m].toUpperCase());
@@ -557,42 +857,23 @@ function refine(b) {
 }
 function intercept(b) {
   if (!route(b, depot)) return;
-  let best,
-    score = -Infinity;
-  const range = reach(),
-    precision = 0.47 + 0.53 * Math.min(1, power(5) + 0.3 * power(13));
-
-  for (let d of S.debris) {
-    if (
-      d.claimed ||
-      d.retry > S.age ||
-      d.x > radius() + 15 ||
-      d.x < -radius() - 45
-    )
-      continue;
-    for (let c of S.land) {
-      if (!adjacent(c).some(([x, y]) => !deck(x, y))) continue;
-      let [x, y] = grid(c.x, c.y);
-      let path = route(b, c);
-      if (!path) continue;
-      let eta = routeDuration(b, c);
-      let projected = d.x + d.v * eta * precision;
-      let distance = Math.hypot(projected - x, wave(d, projected) - y);
-      if (distance > range + 8 || projected > x + range) continue;
-      let rank = -distance - eta * 3;
-      if (rank > score) {
-        score = rank;
-        best = { d, c };
-      }
+  let best = null,
+    score = Infinity;
+  for (const d of S.debris) {
+    if (d.claimed || d.retry > S.age) continue;
+    const c = deck(d.shoreX, d.shoreY);
+    if (!c || !walkable(c) || !route(b, c)) continue;
+    const time = routeDuration(b, c);
+    if (time < score) {
+      best = { d, c };
+      score = time;
     }
   }
   if (best) {
-    let { d, c } = best;
-    d.claimed = true;
-    job(b, { kind: "haul", uid: d.uid }, c);
+    best.d.claimed = true;
+    job(b, { kind: "haul", uid: best.d.uid }, best.c);
   }
 }
-
 function accessibleShore() {
   return S.land.some(
     (c) =>
@@ -764,9 +1045,183 @@ function fabricate(b) {
   if (!mill || S.stock[0] < 2 || S.stock[1] < 1) return false;
   S.stock[0] -= 2;
   S.stock[1]--;
-  job(b, { kind: "fabricate", x: mill.x, y: mill.y }, mill);
+  job(b, { kind: "fabricate", x: mill.x, y: mill.y, inputs: [2, 1] }, mill);
   signal("FABRICATING / NEW UNIT");
   return true;
+}
+// Find a low-construction-cost utility route from any working source.
+// Conduits can run under occupied yards; a robot must be able to access each
+// installation tile itself or safely from a reachable neighboring tile.
+function utilityPath(target, field, excludeGroup = null) {
+  const source = (c) =>
+    built(c) && (field === "powerLine" ? generators.has(c.t) : c.t === 17);
+  const sources = S.land.filter(
+      (c) =>
+        source(c) &&
+        !(
+          field === "powerLine" &&
+          excludeGroup !== null &&
+          networkStatus(c).powerGroup === excludeGroup
+        ),
+    ),
+    cells = new Map(S.land.map((c) => [id(c.x, c.y), c]));
+  if (!sources.length) return null;
+  const found = new Map(),
+    todo = [];
+  for (const c of sources) {
+    found.set(id(c.x, c.y), { cost: 0, path: [] });
+    todo.push({ c, cost: 0 });
+  }
+  while (todo.length) {
+    todo.sort((a, z) => z.cost - a.cost);
+    const { c, cost } = todo.pop(),
+      current = found.get(id(c.x, c.y));
+    if (current.cost !== cost) continue;
+    if (c === target) return current.path;
+    for (const [x, y] of adjacent(c)) {
+      const n = cells.get(id(x, y));
+      if (!n || n.site || condition(n.integrity) <= 0) continue;
+      const k = id(x, y),
+        step = source(n)
+          ? 0.05
+          : (n[field] ?? 0) > 0
+            ? 0.12
+            : n[field] === 0
+              ? 0.8
+              : 1;
+      const value = cost + step;
+      if ((found.get(k)?.cost ?? Infinity) <= value) continue;
+      found.set(k, { cost: value, path: current.path.concat(n) });
+      todo.push({ c: n, cost: value });
+    }
+  }
+  return null;
+}
+function utilityWork(b) {
+  // Restore severed consumers before preventative maintenance. Multiple
+  // robots may work different segments; same-tile jobs are reserved.
+  const choices = [];
+  for (const target of S.land) {
+    if (!built(target)) continue;
+    const state = networkStatus(target);
+    for (const [field, mat, needed, connected] of [
+      ["powerLine", 0, state.needsPower, state.powerConnected],
+      ["pipeLine", 1, state.needsPipe, state.pipeConnected],
+    ]) {
+      if (!needed || S.stock[mat] < 1) continue;
+      const path = utilityPath(target, field);
+      if (!path) continue;
+      for (const c of path) {
+        if (reservedTile(c, b)) continue;
+        const value = c[field] ?? 0;
+        if (
+          value > 0.23 ||
+          (value > 0 && S.stock[mat] <= (plans[S.next]?.[1][mat] ?? 0))
+        )
+          continue;
+        const access = walkable(c) && route(b, c) ? c : adjacentAccess(b, c);
+        if (!access) continue;
+        choices.push({
+          c,
+          access,
+          field,
+          mat,
+          rank:
+            (connected ? 20 : 0) +
+            routeDuration(b, access) +
+            (c[field] === undefined ? 1 : 0),
+        });
+        break;
+      }
+    }
+  }
+  if (S.stock[0] > 0) {
+    // Brownout is a capacity problem, not a missing connection. Join distinct
+    // generation buses so they can share wind/solar/tide output.
+    const sourceGroups = new Set(
+      S.land
+        .filter((c) => generators.has(c.t) && built(c))
+        .map((c) => networkStatus(c).powerGroup),
+    );
+    if (sourceGroups.size > 1) {
+      const brownout = S.land.some(
+        (c) =>
+          built(c) &&
+          networkStatus(c).needsPower &&
+          networkStatus(c).powerConnected &&
+          !networkStatus(c).powered,
+      );
+      if (brownout || S.stock[0] > (plans[S.next]?.[1][0] ?? 0) + 1) {
+        for (const target of S.land.filter(
+          (c) => generators.has(c.t) && built(c),
+        )) {
+          const path = utilityPath(
+            target,
+            "powerLine",
+            networkStatus(target).powerGroup,
+          );
+          if (!path) continue;
+          for (const c of path) {
+            if (utilityNode(c, "powerLine") || reservedTile(c, b)) continue;
+            const access =
+              walkable(c) && route(b, c) ? c : adjacentAccess(b, c);
+            if (!access) continue;
+            choices.push({
+              c,
+              access,
+              field: "powerLine",
+              mat: 0,
+              rank: (brownout ? 4 : 24) + routeDuration(b, access),
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (!choices.length) return false;
+  const { c, access, field, mat } = choices.sort((a, z) => a.rank - z.rank)[0];
+  S.stock[mat]--;
+  const repair = c[field] !== undefined;
+  job(
+    b,
+    {
+      kind: repair
+        ? "utilityRepair"
+        : field === "powerLine"
+          ? "powerline"
+          : "pipeline",
+      x: c.x,
+      y: c.y,
+      field,
+    },
+    access,
+  );
+  signal(
+    repair
+      ? "UTILITY MAINTENANCE"
+      : field === "powerLine"
+        ? "INSTALLING / POWER LINE"
+        : "INSTALLING / PIPE",
+  );
+  return true;
+}
+function interruptProcess(b) {
+  b.x = Math.round(b.x);
+  b.y = Math.round(b.y);
+  if (b.job.kind === "process" && b.load) {
+    // A blackout pauses the supply chain, not the inventory ledger. Leave
+    // the remaining stages as a reclaimable sorted heap.
+    discard(b, b.load.need);
+    return;
+  }
+  if (b.job.inputs)
+    for (let i = 0; i < b.job.inputs.length; i++)
+      S.stock[i] += b.job.inputs[i] ?? 0;
+  idle(b);
+}
+function repairThreshold(c) {
+  return generators.has(c.t) || c.t === 17 ? 0.55 : 0.25;
 }
 function maintain(b) {
   if (S.stock[0] < 1 || S.bots.some((u) => u.job?.kind === "repair"))
@@ -776,7 +1231,10 @@ function maintain(b) {
       !c.pile &&
       !reservedTile(c, b) &&
       (condition(c.integrity) < 0.25 ||
-        (!c.site && c.t >= 0 && condition(c.health) < 0.25 && S.stock[1] >= 1)),
+        (!c.site &&
+          c.t >= 0 &&
+          condition(c.health) < repairThreshold(c) &&
+          S.stock[1] >= 1)),
   );
   needs.sort(
     (a, z) =>
@@ -789,7 +1247,10 @@ function maintain(b) {
     );
     if (!access) continue;
     const building =
-      !c.site && c.t >= 0 && condition(c.health) < 0.25 && S.stock[1] >= 1;
+      !c.site &&
+      c.t >= 0 &&
+      condition(c.health) < repairThreshold(c) &&
+      S.stock[1] >= 1;
     S.stock[0]--;
     if (building) S.stock[1]--;
     job(b, { kind: "repair", x: c.x, y: c.y, building }, access);
@@ -806,9 +1267,12 @@ function stepBot(b, dt) {
     j &&
     ["refine", "fabricate", "process"].includes(j.kind) &&
     j.x !== undefined &&
+    !(j.kind === "refine" && b.phase === "return" && b.carry >= 0) &&
     !operational(deck(j.x, j.y))
-  )
-    abandon(b);
+  ) {
+    interruptProcess(b);
+    return;
+  }
   if (!b.job) {
     if (b.time > 0) {
       b.time -= dt;
@@ -817,6 +1281,7 @@ function stepBot(b, dt) {
     if (
       !fabricate(b) &&
       !maintain(b) &&
+      !utilityWork(b) &&
       !recovery(b) &&
       !construct(b) &&
       !refine(b) &&
@@ -860,7 +1325,8 @@ function stepBot(b, dt) {
   if (b.phase === "sort") {
     const machine = deck(Math.round(b.x), Math.round(b.y));
     if (!operational(machine)) {
-      abandon(b);
+      if (b.load?.need) discard(b, b.load.need);
+      else abandon(b);
       return;
     }
     b.time +=
@@ -891,23 +1357,17 @@ function stepBot(b, dt) {
   }
   let d = S.debris.find((d) => d.uid === b.job.uid);
   if (b.job.kind === "haul" && b.phase === "out") {
-    let [x, y] = grid(b.x, b.y);
-    if (!d || d.x > x + reach() || b.time > 1.4 * efficiency(b)) {
+    if (!d || d.shoreX !== Math.round(b.x) || d.shoreY !== Math.round(b.y)) {
       if (d) {
         d.claimed = false;
+        delete d.hooked;
         d.retry = S.age + 2;
       }
       S.lost++;
       idle(b);
       return;
     }
-    if (Math.hypot(d.x - x, wave(d) - y) > reach()) {
-      b.time += dt;
-      return;
-    }
-    // Only a successful hook stops a moving piece. A reservation never stops the tide.
     d.hooked = true;
-    d.y = wave(d);
   }
   if (b.phase === "out") {
     b.phase = "work";
@@ -923,12 +1383,27 @@ function stepBot(b, dt) {
       ? 1.6 / (1 + 0.28 * power(3))
       : b.job.kind === "build"
         ? 3 / (1 + 0.18 * power(7))
-        : b.job.kind === "extend" || b.job.kind === "pave"
+        : b.job.kind === "extend" ||
+            b.job.kind === "pave" ||
+            ["powerline", "pipeline", "utilityRepair"].includes(b.job.kind)
           ? 2.7
           : b.job.kind === "fabricate"
             ? 5
             : 2);
   if (b.time < 1) return;
+  if (["powerline", "pipeline", "utilityRepair"].includes(b.job.kind)) {
+    const c = deck(b.job.x, b.job.y);
+    if (c && condition(c.integrity) > 0) {
+      c[b.job.field] = 1;
+      if (b.job.kind === "utilityRepair") S.utilityRepairs++;
+      else if (b.job.field === "powerLine") S.powerLinesBuilt++;
+      else S.pipesBuilt++;
+      invalidateUtilities();
+      signal("UTILITY / CONNECTED");
+    }
+    idle(b);
+    return;
+  }
   if (b.job.kind === "extend" || b.job.kind === "pave") {
     const tile = deck(b.job.x, b.job.y);
     if (tile && !tile.pile && tile.t === -1) {
@@ -1011,6 +1486,9 @@ function update(dt) {
   if (S.ended) return;
   S.age += dt;
   for (const c of S.land) {
+    for (const field of ["powerLine", "pipeLine"])
+      if (c[field] !== undefined)
+        c[field] = Math.max(0, c[field] - dt / lifetime[field]);
     c.integrity = Math.max(0, condition(c.integrity) - dt / lifetime.deck);
     if (c.t >= 0 && !c.site)
       c.health = Math.max(0, condition(c.health) - dt / lifetime.building);
@@ -1037,13 +1515,6 @@ function update(dt) {
     spawn();
     S.timer = 3.2 + roll() * 3.4;
   }
-  let edge = radius() + 100;
-  for (let d of S.debris) if (!d.hooked) d.x += dt * d.v;
-  S.debris = S.debris.filter((d) => {
-    if (d.hooked || d.x < edge) return true;
-    S.escaped++;
-    return false;
-  });
   for (let b of [...S.bots]) {
     if (!S.ended) stepBot(b, dt);
   }

@@ -145,7 +145,7 @@ const assert = require("node:assert/strict");
           if (label) break;
         }
         let renders = 0;
-        for (let type = 10; type < 14; type++) {
+        for (let type = 10; type < 18; type++) {
           const test = { t: type };
           if (
             designTile(test) &&
@@ -153,18 +153,74 @@ const assert = require("node:assert/strict");
           )
             renders++;
         }
-        return { label, renders };
+        // Inspect real generator/hub silhouettes in the canvas, not just metadata.
+        const cells = S.land.filter((c) => c.t === -1 && !c.site && !c.pile);
+        const utilityLabels = [];
+        for (let type = 14; type < 18; type++) {
+          const c = cells[type - 14];
+          c.t = type;
+          designTile(c);
+          c.powerLine = 0.64;
+          c.pipeLine = 0.45;
+          if (typeof invalidateUtilities === "function") invalidateUtilities();
+          const [x, y] = grid(c.x, c.y);
+          let hit = null;
+          for (let dy = -42; dy <= 5 && !hit; dy++)
+            for (let dx = -18; dx <= 18; dx++) {
+              let item = identify({
+                x: ((X + x + dx) * innerWidth) / w,
+                y: ((Y + y + dy) * innerHeight) / h,
+                target: screenMap,
+              });
+              if (item?.[0].startsWith(plans[type][0] + " / ")) {
+                hit = item;
+                break;
+              }
+            }
+          utilityLabels.push(hit?.join(" · "));
+        }
+        const salvage = S.debris.find((d) => d.shoreX !== undefined);
+        let shoreLabel;
+        if (salvage) {
+          const [x, y] = floatPos(salvage, false);
+          for (let dy = -6; dy <= 4 && !shoreLabel; dy++)
+            for (let dx = -7; dx <= 7; dx++) {
+              const hit = identify({
+                x: ((X + x + dx) * innerWidth) / w,
+                y: ((Y + y + dy) * innerHeight) / h,
+                target: screenMap,
+              });
+              if (hit?.[0] === "Shore salvage") {
+                shoreLabel = hit.join(" · ");
+                break;
+              }
+            }
+        }
+        draw();
+        return { label, renders, utilityLabels, shoreLabel };
       });
-      assert.equal(fixture.renders, 4);
+      assert.equal(fixture.renders, 8);
       assert.ok(
         fixture.label?.[0].startsWith("Road / "),
         "visible road is inspectable",
+      );
+      assert.equal(fixture.utilityLabels.length, 4);
+      fixture.utilityLabels.forEach((label, i) => {
+        assert.match(label ?? "", /Cable \/ 64%.*Pipe \/ 45%/i);
+        assert.match(
+          label ?? "",
+          i === 3 ? /Water intake \/ Online/i : /Power output \/ /i,
+        );
+      });
+      assert.match(
+        fixture.shoreLabel ?? "",
+        /Shore salvage.*Contents unknown/i,
       );
       assert.deepEqual(errors, []);
       console.log(
         "PASS",
         viewport.width,
-        "controls, hidden inventory, zoom, input, advanced artwork",
+        "controls, hidden inventory, zoom, input, utilities and beached salvage",
       );
       await p.close();
     }

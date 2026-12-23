@@ -12,18 +12,20 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     oy = 65;
   const project = ([u, v, z]) => [ox + u - v, oy + (u + v) * 0.5 - z];
   const colors = [
-    ["#414646", "#60615a", "#85857b", "#343c3d", "#bc794f"],
-    ["#39484b", "#596465", "#8b9590", "#303a3f", "#a97651"],
-    ["#4d4240", "#756961", "#9a8b79", "#40383a", "#bc7756"],
-    ["#3d4650", "#62676a", "#969795", "#303843", "#b98c64"],
-    ["#41483c", "#666e5c", "#929581", "#343c33", "#a7854d"],
-    ["#504640", "#746456", "#9a8970", "#3b3834", "#b67747"],
+    ["#2a3235", "#484d48", "#73736a", "#1c282c", "#925938"],
+    ["#26353a", "#465558", "#6f7b76", "#1e2a30", "#865638"],
+    ["#342c2c", "#5a4b43", "#7d6f60", "#282126", "#975333"],
+    ["#29323f", "#484e53", "#787a74", "#202933", "#8c6143"],
+    ["#2b342b", "#4f5447", "#747969", "#202b24", "#80653a"],
+    ["#352b28", "#55463b", "#7e6c54", "#292424", "#8e4e31"],
   ][rng(4) === 0 ? (theme + 1 + rng(5)) % 6 : theme];
   const [shade, face, top, seam, rust] = colors;
   const smokestacks = [];
+  let turbineHub = null;
+  let serviceLamp = null;
   const edge = "#151d23",
-    warm = "#edc186",
-    teal = "#60b7bc",
+    warm = "#dca367",
+    teal = "#528c95",
     neon = "#c17aab";
   const px = (x, y) => [
     Math.round(x * artScale) / artScale,
@@ -92,7 +94,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         [u, V, Z],
         [U, V, Z],
       ],
-      "#a0a394",
+      "#89897a",
       0.35,
     );
     return Z;
@@ -128,7 +130,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         [u, v, z + h],
         [u + a, v, z + h],
       ],
-      "#aaa699",
+      "#8d8b79",
       0.35,
     );
   };
@@ -252,7 +254,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
           [u + a, v + b, z + j],
           [u + a, v, z + j],
         ],
-        "#a39d85",
+        "#827c68",
         0.4,
       );
     }
@@ -426,7 +428,156 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     crown;
   // A concrete/metal foundation with a raised loading threshold.
   prism(u - 1, v - 1, 0, w + 2, d + 2, 1.6, [shade, seam, top]);
-  if (type === 2 || type === 3) {
+  if (type >= 14 && type <= 17) {
+    crown = prism(u, v, 1.6, w, d, type === 17 ? 4.7 : 2.4);
+    roof(u, v, crown, w, d);
+    rail(u, v, crown, w, d);
+    serviceLamp = project([u + w * 0.5, v + d + 0.15, 2.4]);
+    if (type === 14) {
+      // A narrow tower with a maintenance ladder and nacelle. The rotor is
+      // animated separately against its fixed hub, using the actual output.
+      const H = 19 + rng(8),
+        U = u + w * 0.52,
+        V = v + d * 0.45;
+      prism(U - 1.65, V - 1.5, crown, 3.3, 3, 2, [shade, seam, top]);
+      poly(
+        [
+          [U - 1.45, V, crown + 2],
+          [U + 1.45, V, crown + 2],
+          [U + 0.65, V, crown + H],
+          [U - 0.65, V, crown + H],
+        ],
+        face,
+        edge,
+        0.42,
+      );
+      wire(
+        [
+          [U - 0.7, V, crown + 3],
+          [U - 0.35, V, crown + H],
+        ],
+        "#969183",
+        0.52,
+      );
+      for (let j = 4; j < H - 2; j += 3)
+        wire(
+          [
+            [U + 0.6, V, crown + j],
+            [U + 1.25, V, crown + j],
+          ],
+          "#82745d",
+          0.4,
+        );
+      prism(U - 1, V - 1.2, crown + H - 1, 4.1, 2.5, 2.5, [face, shade, top]);
+      turbineHub = project([U + 3.5, V + 0.28, crown + H + 0.2]);
+      // A static rotor makes the real silhouette unique even before animation.
+      for (let k = 0; k < 3; k++) {
+        const a = (k * 2 * Math.PI) / 3 + rng(12) * 0.06;
+        const x = turbineHub[0],
+          y = turbineHub[1],
+          r = 5.8 + H * 0.19;
+        q.fillStyle = "#9b9b8a";
+        q.fillRect(
+          x + Math.cos(a) * r - 0.3,
+          y + Math.sin(a) * r - 0.3,
+          0.7,
+          0.7,
+        );
+      }
+    } else if (type === 15) {
+      const A = (w - 1) * 0.47,
+        B = d - 1.6;
+      for (let j = 0; j < 2; j++) {
+        const U = u + 0.5 + j * (A + 0.5),
+          V = v + 0.5;
+        prism(U, V, crown, A, B, 0.8, [shade, seam, face]);
+        solar(U, V, crown + 4.2, A, B);
+        wire(
+          [
+            [U, V, crown],
+            [U, V, crown + 3.6],
+          ],
+          rust,
+          0.8,
+        );
+        wire(
+          [
+            [U + A, V, crown],
+            [U + A, V, crown + 3.6],
+          ],
+          rust,
+          0.8,
+        );
+      }
+      prism(u + w * 0.55, v + d - 2.5, crown, 2.5, 2.1, 1.8, [
+        face,
+        shade,
+        top,
+      ]);
+    } else if (type === 16) {
+      // Hydraulic ram and floating chamber on the edge of the module.
+      const U = u + w * 0.52,
+        V = v + d * 0.4;
+      prism(U - 3, V - 2, crown, 6, 6, 2.7, [shade, seam, top]);
+      stack(U - 1.7, V - 1, crown + 2.7, 6 + rng(3), 1.15);
+      pipe(
+        [
+          [U, V - 1, crown + 1],
+          [U, V - 1, crown + 7],
+          [U + 3, V - 1, crown + 7],
+          [U + 3, V + 2, crown + 7],
+        ],
+        1.4,
+      );
+      for (let j of [-2.8, 2.8])
+        wire(
+          [
+            [U + j, V + 2, crown + 2],
+            [U + j, V + d * 0.6, crown - 2],
+          ],
+          "#8b7156",
+          1.05,
+        );
+      prism(U - 2.6, V + d * 0.6, crown - 2.5, 5.1, 2, 2.2, [
+        "#605e50",
+        "#303e42",
+        "#6f7e72",
+      ]);
+      wire(
+        [
+          [U - 2.6, V + d * 0.6, crown - 0.5],
+          [U + 2.5, V + d * 0.6, crown - 0.5],
+        ],
+        "#df9c4c",
+        0.7,
+      );
+    } else {
+      // Industrial intake hub: twin tanks, valves and feed manifold.
+      const U = u + w * 0.35,
+        V = v + d * 0.45;
+      stack(U, V, crown, 5 + rng(3), 2.1);
+      stack(U + 4.6, V + 2.2, crown, 4 + rng(4), 1.8);
+      smokestacks.length = 0;
+      pipe(
+        [
+          [U, V, crown + 2],
+          [U, V + 4.3, crown + 2],
+          [U + 4.8, V + 4.3, crown + 2],
+          [U + 4.8, V + 2.2, crown + 2],
+        ],
+        1.3,
+      );
+      prism(u + w - 3, v + d - 3, crown, 2.7, 2.5, 2.3, [face, shade, top]);
+      pipe(
+        [
+          [U + 2, V + 4.3, crown + 2],
+          [U + 2, V + d * 0.65, crown + 2],
+          [U + 2, V + d * 0.65, crown],
+        ],
+        1.3,
+      );
+    }
+  } else if (type === 2 || type === 3) {
     crown = prism(u, v, 1.6, w, d, 4.5);
     roof(u, v, crown, w, d);
     const h = type === 2 ? 18 + rng(7) : 11 + rng(4),
@@ -593,6 +744,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       warm,
       0.65,
     );
+    serviceLamp = project([u + w * 0.43 + 1.5, v + d + 0.25, 6.5]);
     prism(u + 0.3, v + d - 0.2, 1.7, 2, 1.5, 3, [shade, seam, top]);
     roof(u, v, crown, w, d);
     rail(u, v, crown, w, d);
@@ -712,11 +864,26 @@ function oceanArchitecture(type, seed, theme, form, profile) {
   const data = raw.data;
   for (let i = 0; i < data.length; i += 4)
     if (data[i + 3] > 220) {
-      const n = ((Math.imul(i + 1, 0x45d9f3b) ^ seed) >>> 0) % 31;
-      if (n === 0) {
-        data[i] = Math.max(0, data[i] - 8);
+      const pixel = i / 4,
+        X = pixel % canvas.width,
+        Y = Math.floor(pixel / canvas.width);
+      const n = ((Math.imul(i + 1, 0x45d9f3b) ^ seed) >>> 0) % 101;
+      // Quiet edge grain and streaking, leaving windows and equipment readable.
+      const patch =
+        Math.sin((X + (seed % 19)) * 0.21 + Math.sin(Y * 0.34)) *
+        Math.sin(Y * 0.18 + (seed % 13));
+      if (n < 8)
+        for (let channel = 0; channel < 3; channel++)
+          data[i + channel] = Math.max(0, data[i + channel] - 9);
+      const value = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      if (patch > 0.3 && n < 31 && value > 35 && value < 125) {
+        data[i] = Math.min(255, data[i] + 7);
         data[i + 1] = Math.max(0, data[i + 1] - 8);
-        data[i + 2] = Math.max(0, data[i + 2] - 8);
+        data[i + 2] = Math.max(0, data[i + 2] - 10);
+      } else if (patch < -0.55 && n < 25 && value > 45 && value < 135) {
+        data[i] = Math.min(255, data[i] + 6);
+        data[i + 1] = Math.min(255, data[i + 1] + 5);
+        data[i + 2] = Math.min(255, data[i + 2] + 2);
       }
     }
   q.putImageData(raw, 0, 0);
@@ -747,5 +914,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     top: topY,
     x: 32,
     smokestacks,
+    turbineHub,
+    serviceLamp,
   };
 }

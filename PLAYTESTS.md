@@ -60,3 +60,43 @@ submission samples (22 draws; not GPU completion or a physical-device benchmark)
 seed 11: 42 tiles, desktop 1800s p95 6.4 ms; 27 tiles, 390-wide 900s p95 2.1 ms.
 The geometric cliff and foundation layers are visual only; actual elevation-based
 routing, stairs, tides, and bridge construction are not yet simulation mechanics.
+
+## Utility networks and grounded salvage
+
+The infrastructure build begins new sectors with 34–41 connected plates, up to
+120 as the colony expands. Shore salvage is present from the first frame and
+new arrivals are stationary on exposed shore faces. The utility fixtures check
+exclusive salvage reservations, one physical pickup, unknown contents, exact
+material costs, independent power and pipe failures, paid repairs, connected
+brownouts, variable solar output, coastal generator placement, and preserving
+an intake's last seaward face. The old save migration preserves topology,
+inventory and robot identities; old islands retain their size, and restart
+generates a new, larger island. Failure/stranding remains possible.
+
+Six unmodified seed replays through the actual browser at 1,800 simulated seconds:
+
+| Seed | Initial plates | Final plates | Commissions | Power lines built | Pipes built | Utility repairs | Living units |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 40 | 63 | 33 | 30 | 11 | 10 | 4 |
+| 3 | 40 | 65 | 30 | 30 | 25 | 0 | 4 |
+| 11 | 39 | 63 | 31 | 29 | 21 | 2 | 4 |
+| 19 | 40 | 67 | 36 | 26 | 15 | 6 | 4 |
+| 25 | 40 | 58 | 28 | 29 | 17 | 1 | 4 |
+| 42 | 39 | 64 | 30 | 26 | 20 | 5 | 4 |
+
+All six reached all 18 facility types, including all three renewable generators.
+These are bounded seeded observations, not a claim about general survival rates.
+Seed 101 at 3,600 seconds reached 78 plates, 44 commissions, 40 power-line
+installations, 34 pipe installations and 63 utility repairs with four living
+units. Seed 19 reached 79 plates, 49 commissions and 46 utility repairs at 3,600 seconds, also with four units. Explicit extinction and stranding fixtures still pass. Existing saves
+were tested against an actual prior-release 450-second colony: layout, stock and
+robot identity were preserved and the run resumed, eventually stranding at
+approximately 849 seconds. It is not guaranteed that existing strategies will
+survive the new utility dependencies.
+
+Rendering was reviewed at actual 1,440/390/320-width browser layouts, with
+zoom/pan/pinch. New equipment, maintained network condition, beached salvage and
+directional welding sparks are rendered from simulation state. No resource
+inventory HUD was introduced. The deliberately darker raster keeps warmed
+working lights and weathered industrial silhouettes; sprite/robot/salvage
+composition uses depth order rather than painting objects over distant roofs.
