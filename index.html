@@ -8,122 +8,68 @@
   <meta name="theme-color" content="#040911" />
   <title>Afterbloom</title>
   <style>
-    * {
-      box-sizing: border-box;
-    }
     body {
       margin: 0;
       background: #040911;
-      color: #d7e5e7;
-      font: 14px monospace;
       overflow: hidden;
-      user-select: none;
     }
     canvas {
       image-rendering: pixelated;
     }
     #ocean {
-      width: 100%;
-      height: 100%;
       display: block;
-      position: fixed;
-      inset: 0;
-      touch-action: none;
+      width: 100vw;
+      height: 100dvh;
     }
-    #tip,
-    dialog {
-      background: #09121cf5;
-      border: 1px solid #41616b;
-      box-shadow: 0 8px 24px #0008;
-      color: inherit;
-    }
-    #tip {
+    #status,
+    button {
       position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom));
+    }
+    #status {
+      left: 18px;
+      width: min(45vw, 248px);
       pointer-events: none;
-      padding: 7px 10px;
-      font-size: 12px;
-      max-width: min(350px, 96vw);
-      text-align: center;
-    }
-    dialog {
-      width: min(422px, 94vw);
-      max-height: 91dvh;
-      padding: 18px;
-      line-height: 1.5;
-    }
-    dialog::backdrop {
-      background: #01060a66;
-    }
-    h2 {
-      font: 700 16px monospace;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      color: #ffc37a;
-      margin: 5px 0 12px;
     }
     button {
-      font: inherit;
-      cursor: pointer;
-      background: #152530;
-      color: inherit;
+      background: transparent;
+      border: 0;
       padding: 8px;
-      border: 1px solid #34505e;
+      right: 10px;
+      margin-bottom: -8px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button canvas {
+      display: block;
+      width: 132px;
     }
     button:hover {
-      background: #213745;
-      border-color: #f9b36a;
+      filter: brightness(1.35);
     }
-    button:disabled {
-      opacity: 0.57;
-      cursor: default;
+    button:focus-visible {
+      outline: 2px solid #e68f57;
     }
-    #close {
-      float: right;
-      line-height: 1;
-      padding: 6px 9px;
-    }
-    .row {
-      display: flex;
-      align-items: center;
-      text-align: left;
-      width: 100%;
-      margin: 6px 0;
-      gap: 10px;
-      padding: 5px;
-    }
-    .row canvas {
-      width: 58px;
-      height: 65px;
-    }
-    span {
-      color: #8bced1;
-    }
-    small {
-      display: block;
-      color: #adbbc5;
-      font: 12px/1.5 monospace;
-    }
-    p {
-      margin: 10px 0;
-    }
-    strong {
-      color: #ffc37a;
-    }
-    #stock {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
+    @media (max-width: 420px) {
+      button canvas {
+        width: 108px;
+      }
+      #status {
+        width: 47vw;
+        left: 10px;
+      }
     }
   </style>
   <canvas
     id="ocean"
-    aria-label="Afterbloom. Click floating debris to salvage. Click the island to build. Press ? for controls."
+    aria-label="A robot colony scavenging drifting wreckage and building an industrial island."
   ></canvas>
-  <div hidden id="tip"></div>
-  <dialog id="panel"></dialog>
-  <script src="src/model.js"></script>
-  <script src="src/decoder.js"></script>
-  <script src="src/sim.js"></script>
-  <script src="src/game.js"></script>
+  <canvas id="status" width="124" height="23" role="img"></canvas>
+  <button id="reset" aria-label="Restart">
+    <canvas width="66" height="21"></canvas>
+  </button>
+  <script src="src/model.js?v=tide"></script>
+  <script src="src/decoder.js?v=tide"></script>
+  <script src="src/sim.js?v=tide"></script>
+  <script src="src/game.js?v=tide"></script>
 </html>

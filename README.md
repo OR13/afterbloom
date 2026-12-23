@@ -1,25 +1,22 @@
 # Afterbloom
 
-[Play in the browser](https://or13.github.io/afterbloom/)
+[Watch the colony](https://or13.github.io/afterbloom/)
 
-A salvage machine wakes up on a platform in a black ocean. Its stores are empty. Every new structure makes the machine more capable.
+A robot on a derelict ocean platform wakes up with empty stores. Currents carry metal, plastic and acid past the island. The robot must reach the right stretch of shore before a load slips away. Only cargo brought back to the depot enters inventory.
 
-## First shift
+The colony runs itself. The lower left display shows intelligence, crew, recent events and inventory in metal, plastic, acid order. Press **Restart** twice within 3.5 seconds for a new sector. Ignoring the confirmation keeps the current world.
 
-1. Select a drifting crate, plastic float or acid drum. A robot walks to the edge, reels it in and carries the load to the depot. Queue more by tapping other debris.
-2. Click the island or press B to see stock and available plans. The simulation pauses while you choose. One metal and one plastic buy the first flotation dock.
-3. Choose a design, pick a highlighted shoreline site and watch the robot build. Tap open water to cancel before placing.
-4. Build a furnace, signal mill, sleep block and control spire. The mill adds a second unit and switches on automatic salvage. Robots prioritize materials needed for the next structure. You can turn that off in the island menu.
+## Life on the platform
 
-Metal, plastic and acid arrive in limited quantities. No passive income or offline production. Industrial conversion consumes existing stock. Every placement stays under player control.
+Robots pick building sites and pay for construction from recovered stock. Docks extend cable reach and speed retrieval. Furnaces convert surplus plastic into metal. Signal mills add robots and improve interception predictions. Dormitories speed travel and allow the reverse conversion. Spires accelerate fabrication.
 
-The game uses one local save per browser origin. New sector replaces this version's world after confirmation. Earlier garden saves remain untouched.
+After the first spire, the colony keeps growing. Missed catches, excess plastic and crew size bias the next blueprint. At 56 tiles, the colony starts replacing older duplicate structures. The simulation saves locally in the current browser. Previous garden and manual industrial saves are separate. No offline production.
 
 ## Development
 
 Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root.
 
-- src/sim.js contains crew pathfinding, job reservations and progression. Intelligence is a set of unlocks and a priority policy.
-- src/game.js draws the continuous isometric deck, sea and interactions.
-- src/train.py fits a small radial-basis image model to original industrial pixel studies. Run it from the repository root with Pillow and NumPy to regenerate src/model.js. The model interpolates structures locally with WebGL 2 or CPU. It does not retrain during play.
-- With Chrome and Playwright installed, run `node tests/play.cjs` or pass the deployed URL as an argument. The test advances simulation time in an isolated browser profile.
+- src/sim.js contains the seeded simulation, routing, inventory and autonomous construction policy.
+- src/game.js renders the platform, currents, workers and bitmap instruments.
+- src/train.py fits a small radial-basis image model to original industrial studies. Run from the repository root with Pillow and NumPy to regenerate src/model.js. The model interpolates sprites with WebGL 2 or CPU. Colony behavior is rule-based.
+- With Chrome and Playwright installed, run `node tests/play.cjs` or pass the deployed URL. The test accelerates time in an isolated browser and never assigns jobs or grants resources.

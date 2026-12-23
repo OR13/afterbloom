@@ -54,18 +54,23 @@ def art(t,v):
   b(18,37,42,2,'d28a47');b(18,42,42,2,'6a402f');b(17,38,8,7,'503331')
   b(56,42,1,17,dark);b(55,58,3,4,hot);b(55,59,3,1,dark);b(58,36,2,1,red)
  if t==3:
-  block(32,67,13,5,steel)
-  for x in [25,34,41]:
-   tube(x,62,3,12);b(x-2,51,4,2,cyan);b(x-2,55,2,5,'2d757b')
-  b(23,45,20,2,edge);b(23,46,20,1,dark);b(23,46,1,8,edge);b(42,46,1,8,edge)
-  block(30,69,6,5,white)
+  block(32,67,13,4,steel)
+  block(30,63,9,4,rust)
+  # A squat capstan, striped bumpers and two paired line guides
+  for y,k in [(59,dark),(57,'94a8a4'),(56,'425863'),(55,'152633'),(53,'b78a51'),(52,'35434a')]:
+   d.ellipse((24,y-2,36,y+2),'#'+k)
+  b(28,51,5,2,'92aaaa')
+  for x in [21,38]:
+   b(x,59,4,6,dark);b(x,58,4,2,'e5a042');b(x+1,61,2,2,'957046')
+  for x in range(26,39,4): b(x,65,2,1,hot)
+  b(31,68,4,1,cyan)
  if t==4:
   block(32,67,14,13,rust,True);block(32,54,10,7,steel,True)
   tube(25,48,3,17);tube(37,48,3,21)
   b(24,59,8,8,dark);b(25,61,6,5,hot);b(26,63,4,3,sun)
   for j in range(3):b(34,57+j*3,8,1,dark)
  if t==5:
-  block(32,67,13,7,white,True);mast(32,60,34)
+  block(32,67,13,7,white,True);block(32,60,5,27,steel,True);mast(32,60,34)
   for j in [0,8,16]:
    block(32,58-j,8,3,steel);b(25,55-j,6,1,cyan)
   l(21,26,32,34,edge);l(32,34,42,22,edge)

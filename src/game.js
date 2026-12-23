@@ -1,9 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id),
   screenMap = $("ocean"),
-  p = screenMap.getContext("2d"),
-  panel = $("panel"),
-  tip = $("tip");
+  p = screenMap.getContext("2d");
 const iron = ["#ebae68", "#73e1f6", "#cff840"];
 let w,
   h,
@@ -12,9 +10,6 @@ let w,
   ocean,
   zoom = 1,
   t = 0,
-  mouse,
-  selection,
-  held = 0,
   last = 0,
   frame = 0;
 const rand = (i) => {
@@ -225,11 +220,15 @@ function structure(c) {
       );
     }
   }
+  if (c.t === 3) {
+    let a = t * 3 + c.s;
+    box(x - 2 + Math.cos(a) * 4, y - 13 + Math.sin(a) * 2, 2, 1, "#ffb06d");
+  }
   if (c.t === 4) halo(x - 4, y - 4, 14, "#ff87267a");
 }
 function floatPos(d) {
-  let x = d.x + Math.sin(d.uid + t * 0.23) * 3,
-    y = d.y + Math.sin(t * 1.6 + d.uid) * 1.1;
+  let x = d.x,
+    y = (d.hooked ? d.y : wave(d)) + Math.sin(t * 1.6 + d.uid) * 1.1;
   let b = S.bots.find((b) => b.job?.uid === d.uid && b.phase === "work");
   if (b) {
     let [u, v] = grid(b.x, b.y);
@@ -240,9 +239,20 @@ function floatPos(d) {
   return [Math.round(x), Math.round(y)];
 }
 function scrap(d) {
+  p.save();
+  p.globalAlpha = d.hooked
+    ? 1
+    : Math.max(0, Math.min(1, (radius() + 98 - Math.abs(d.x)) / 26));
+  drawScrap(d);
+  p.restore();
+}
+function drawScrap(d) {
   let [x, y] = floatPos(d),
-    k = iron[d.m],
-    on = mouse?.item === d;
+    k = iron[d.m];
+  if (!d.hooked) {
+    for (let j = 0; j < 4; j++)
+      box(x - 9 - j * 4, y + Math.sin(t * 2 + j) * 2, 3, 1, "#5196ab5c");
+  }
   ring(x, y + 1, 8, "#467282");
   box(x - 6, y, 12, 2, "#0b1e28");
   halo(x, y - 1, 10, k + "34");
@@ -266,12 +276,7 @@ function scrap(d) {
   }
   box(x - 2, y + 4, 5, 1, k + "99");
   box(x + 1, y + 6, 3, 1, k + "44");
-  if (on || d.claimed) ring(x, y, 11, d.claimed ? "#7ebacf" : "#fce8b0");
-  if (!d.claimed && (S.picked === 0 || on)) {
-    let v = y - 13 + Math.round(Math.sin(t * 3));
-    line(x - 2, v, x, v + 2, k);
-    line(x, v + 2, x + 2, v, k);
-  }
+  if (d.claimed && !d.hooked) ring(x, y, 11, "#7ebacf");
 }
 function robot(b, i) {
   let [u, v] = grid(b.x, b.y),
@@ -310,253 +315,201 @@ function draw() {
   p.setTransform(1, 0, 0, 1, X, Y);
   sea();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
+  S.debris.filter((d) => d.side < 0 && !d.hooked).forEach(scrap);
   land.forEach(foundation);
   land.forEach(ground);
   land.forEach(structure);
-  S.debris.forEach(scrap);
+  S.debris.filter((d) => d.side > 0 || d.hooked).forEach(scrap);
   S.bots.forEach(robot);
-  if (selection) {
-    for (let c of shore()) {
-      let [x, y] = grid(c.x, c.y),
-        on = c.x === mouse?.slot?.x && c.y === mouse?.slot?.y;
-      diamond(x, y, on ? "#f5a64da6" : "#679caa5c");
-      box(x - 2, y, 5, 1, "#dedabc");
-      box(x, y - 2, 1, 5, "#dedabc");
-      if (on) {
-        p.globalAlpha = 0.82;
-        p.drawImage(tile(selection, variant(selection)), x - 32, y - 67);
-        p.globalAlpha = 1;
-      }
-    }
-  }
   for (let i = 0; i < (w * h) / 700; i++) {
     let x = ((rand(i) * w + w - ((t * 22) % w)) % w) - X,
       y = ((rand(i * 17 + 37) * h + t * 87) % h) - Y;
     line(x, y, x - 1, y + 3, "#9bced41c");
   }
 }
+const font = {
+  A: "25755",
+  B: "65656",
+  C: "34443",
+  D: "65556",
+  E: "74647",
+  F: "74644",
+  G: "34553",
+  H: "55755",
+  I: "72227",
+  J: "11152",
+  K: "55655",
+  L: "44447",
+  M: "57755",
+  N: "57775",
+  O: "25552",
+  P: "65644",
+  Q: "25573",
+  R: "65655",
+  S: "34216",
+  T: "72222",
+  U: "55557",
+  V: "55552",
+  W: "55775",
+  X: "55255",
+  Y: "55222",
+  Z: "71247",
+  0: "75557",
+  1: "26227",
+  2: "71747",
+  3: "71717",
+  4: "55711",
+  5: "74717",
+  6: "34757",
+  7: "71122",
+  8: "75757",
+  9: "75716",
+  "+": "02720",
+  "/": "11244",
+  "?": "61202",
+  "-": "00700",
+};
+function letters(q, str, x, y, k) {
+  q.fillStyle = k;
+  for (const ch of str) {
+    let pattern = font[ch] || "00000";
+    for (let j = 0; j < 5; j++)
+      for (let i = 0; i < 3; i++)
+        if (pattern[j] & (4 >> i)) q.fillRect(x + i, y + j, 1, 1);
+    x += 4;
+  }
+}
+function plate(q, x, y, width, height) {
+  let rect = (k, a, b, c, d) => {
+    q.fillStyle = k;
+    q.fillRect(x + a, y + b, c, d);
+  };
+  rect("#070c14", 0, 2, width, height - 3);
+  rect("#070c14", 2, 0, width - 4, height);
+  rect("#364852", 1, 2, width - 2, height - 5);
+  rect("#51626a", 3, 1, width - 6, 1);
+  rect("#131f29", 2, 3, width - 4, height - 7);
+  rect("#23333f", 3, height - 4, width - 6, 1);
+  for (let i of [3, width - 5]) {
+    rect("#647882", i, 4, 1, 1);
+    rect("#070e18", i, height - 6, 1, 1);
+  }
+}
+const restart = $("reset"),
+  statusBox = $("status");
+let armed = false,
+  deadline;
+function resetFace() {
+  let q = restart.querySelector("canvas").getContext("2d");
+  q.clearRect(0, 0, 66, 21);
+  plate(q, 0, 0, 66, 21);
+  const k = armed ? "#ff7543" : "#c08d63";
+  for (let i = 0; i < 3; i++) {
+    q.fillStyle = k;
+    q.fillRect(52 + 3 * i, 7, 2, 6);
+  }
+  letters(
+    q,
+    armed ? "RESTART?" : "RESTART",
+    18,
+    8,
+    armed ? "#ffcb8b" : "#b2c3c9",
+  );
+  q.fillStyle = k;
+  [
+    "0011100",
+    "0100010",
+    "1000001",
+    "1001001",
+    "1111001",
+    "0000010",
+    "0011100",
+  ].forEach((r, j) =>
+    [...r].forEach((a, i) => {
+      if (+a) q.fillRect(7 + i, j + 7, 1, 1);
+    }),
+  );
+  restart.setAttribute("aria-label", armed ? "Confirm restart" : "Restart");
+}
+restart.onclick = () => {
+  if (!S) return;
+  clearTimeout(deadline);
+  if (!armed) {
+    armed = true;
+    deadline = setTimeout(() => {
+      armed = false;
+      resetFace();
+    }, 3500);
+  } else {
+    armed = false;
+    start();
+    save();
+    fit();
+    t = 0;
+    last = performance.now();
+  }
+  resetFace();
+};
+function readout() {
+  let q = statusBox.getContext("2d");
+  q.clearRect(0, 0, 124, 23);
+  let text =
+    S.until > S.age
+      ? S.message
+      : "AI 0" +
+        level() +
+        " / " +
+        S.bots.length +
+        (S.bots.length === 1 ? " UNIT" : " UNITS");
+  letters(q, text, 3, 0, "#83a5b1");
+  plate(q, 0, 7, 116, 16);
+  for (let i = 0; i < 3; i++) {
+    const x = 8 + i * 36;
+    q.fillStyle = iron[i];
+    if (i === 0) {
+      q.fillRect(x, 12, 8, 2);
+      q.fillRect(x + 2, 14, 4, 2);
+      q.fillRect(x, 16, 8, 2);
+    }
+    if (i === 1) {
+      q.fillRect(x + 1, 12, 6, 6);
+      q.fillRect(x + 2, 11, 4, 1);
+      q.clearRect(x + 3, 13, 2, 2);
+    }
+    if (i === 2) {
+      q.fillRect(x + 2, 11, 3, 4);
+      q.fillRect(x + 1, 15, 5, 1);
+      q.fillRect(x, 16, 7, 2);
+    }
+    letters(q, String(S.stock[i]).padStart(2, "0"), x + 12, 12, "#c4d6d7");
+  }
+  statusBox.setAttribute(
+    "aria-label",
+    text + " · " + mats.map((m, i) => m + " " + S.stock[i]).join(", "),
+  );
+}
+resetFace();
 function loop(ms) {
   if (ms - frame < 32) {
     requestAnimationFrame(loop);
     return;
   }
   frame = ms;
-  let dt = Math.min(0.12, (ms - last) / 1000);
-  t += dt;
+  const dt = Math.min(0.15, (ms - last) / 1000);
   last = ms;
-  if (!panel.open && !selection) update(dt);
-  if (mouse && !held) pointer(mouse.event);
+  const size = S.land.length;
+  // Small steps keep high-speed catches independent of display refresh rate.
+  for (let left = dt; left > 0; left -= 0.025) update(Math.min(0.025, left));
+  t = S.age;
+  if (size !== S.land.length) fit();
+  if (Math.floor(t) !== Math.floor(t - dt)) save();
   draw();
+  readout();
   requestAnimationFrame(loop);
 }
-function label(text, x, y) {
-  tip.textContent = text;
-  tip.hidden = false;
-  tip.style.left =
-    Math.max(
-      4,
-      Math.min(innerWidth - tip.offsetWidth - 4, x - tip.offsetWidth / 2),
-    ) + "px";
-  tip.style.top = Math.max(5, y - tip.offsetHeight - 18) + "px";
-}
-function notify(s) {
-  clearTimeout(held);
-  label(s, innerWidth / 2, innerHeight * 0.89);
-  held = setTimeout(() => {
-    held = 0;
-    tip.hidden = true;
-  }, 3200);
-}
-function inspect(e) {
-  let x = (e.clientX * w) / innerWidth - X,
-    y = (e.clientY * h) / innerHeight - Y;
-  let tolerance = Math.max(9, (15 * w) / innerWidth);
-  let item = S.debris.find((d) => {
-    let [u, v] = floatPos(d);
-    return Math.hypot(u - x, v - y - 3) < tolerance;
-  });
-  let near = (c) => {
-    let [u, v] = grid(c.x, c.y);
-    return Math.abs(x - u) + 2 * Math.abs(y - v) <= 17;
-  };
-  let slot = selection && shore().find(near);
-  let land =
-    S.land.find(near) ||
-    S.land.find((c) => {
-      let [u, v] = grid(c.x, c.y);
-      return (
-        c.t >= 0 &&
-        Math.abs(x - u) < 13 &&
-        y < v &&
-        y > v - [50, 40, 42, 20, 44, 50, 50, 64][c.t]
-      );
-    });
-  return { event: e, item, slot, land };
-}
-function pointer(e) {
-  mouse = inspect(e);
-  let { item, slot, land } = mouse;
-  screenMap.style.cursor =
-    slot || (!selection && (item || land)) ? "pointer" : "default";
-  if (held) return;
-  if (selection) {
-    if (slot)
-      label("Install " + plans[selection][0], e.clientX, e.clientY - 28);
-    else
-      label(
-        "Choose a shoreline site · Tap open sea to cancel",
-        innerWidth / 2,
-        innerHeight * 0.93,
-      );
-  } else if (item)
-    label(
-      mats[item.m] + (item.claimed ? " · Assigned" : " · Retrieve"),
-      e.clientX,
-      e.clientY - 14,
-    );
-  else if (land)
-    label(
-      (land.t < 0 ? "Deck" : plans[land.t][0]) + " · Build / inventory",
-      e.clientX,
-      e.clientY - 10,
-    );
-  else tip.hidden = true;
-}
-function closePanel() {
-  panel.close();
-  mouse = null;
-  tip.hidden = true;
-}
-function cancel() {
-  selection = null;
-  mouse = null;
-  tip.hidden = true;
-  clearTimeout(held);
-  held = 0;
-}
-function openPanel() {
-  cancel();
-  let next = plans.findIndex((_, i) => i >= 3 && !online(i));
-  let types = [3, ...(next > 3 && !built(next) ? [next] : [])];
-  panel.innerHTML =
-    '<button id="close" aria-label="Close">×</button><h2>Afterbloom / AI 0' +
-    level() +
-    '</h2><div id="stock">' +
-    mats
-      .map(
-        (m, i) =>
-          '<b style="color:' + iron[i] + '">' + m + " " + S.stock[i] + "</b>",
-      )
-      .join("") +
-    "</div><small>" +
-    S.bots.length +
-    " unit(s) · " +
-    (S.jobs.length + S.bots.filter((b) => b.job).length) +
-    " orders · " +
-    (online(7)
-      ? "Sector assimilated"
-      : "Salvage floating debris. Build on the coast.") +
-    '</small><div id="plans"></div><div id="refine"></div><button id="render">Cycle design</button> <p><small>Each new structure teaches the AI another design. Intricate machinery needs acid from drifting drums. Choose the site yourself.</small></p><button id="resume">Resume</button> <button id="new">New sector</button>';
-  for (let i of types) {
-    let [name, cost, desc] = plans[i],
-      btn = document.createElement("button");
-    btn.className = "row";
-    btn.disabled = !afford(i);
-    btn.dataset.type = i;
-    btn.innerHTML =
-      '<canvas width="64" height="80"></canvas><div><strong>' +
-      name +
-      "</strong><small>" +
-      desc +
-      "</small><span>" +
-      cost
-        .map((n, j) => (n ? n + " " + mats[j].toLowerCase() : ""))
-        .filter(Boolean)
-        .join(" · ") +
-      "</span></div>";
-    btn
-      .querySelector("canvas")
-      .getContext("2d")
-      .drawImage(tile(i, variant(i)), 0, 0);
-    btn.onclick = () => {
-      closePanel();
-      selection = i;
-      label(
-        "Choose a shoreline site · Tap open sea to cancel",
-        innerWidth / 2,
-        innerHeight * 0.93,
-      );
-    };
-    $("plans").append(btn);
-  }
-  $("render").onclick = () => {
-    S.style = (S.style + 1) % 8;
-    save();
-    openPanel();
-  };
-  if (online(5)) {
-    let toggle = document.createElement("button");
-    toggle.textContent = "Auto haul " + (S.auto ? "on" : "off");
-    toggle.onclick = () => {
-      S.auto = !S.auto;
-      save();
-      openPanel();
-    };
-    $("refine").append(toggle);
-  }
-  for (let i of [4, 6])
-    if (online(i)) {
-      let btn = document.createElement("button");
-      btn.textContent = i === 4 ? "2 plastic → 1 metal" : "2 metal → 1 plastic";
-      btn.disabled = S.stock[i === 4 ? 1 : 0] < 2;
-      btn.onclick = () => {
-        refine(i);
-        closePanel();
-        notify("Processing order queued");
-      };
-      $("refine").append(btn);
-    }
-  $("close").onclick = $("resume").onclick = closePanel;
-  $("new").onclick = () => {
-    panel.innerHTML =
-      '<h2>Abandon sector?</h2><p>This replaces your current industrial island and all queued work.</p><button id="resume">Cancel</button> <button id="reset">Replace island</button>';
-    $("resume").onclick = closePanel;
-    $("reset").onclick = () => {
-      start();
-      save();
-      closePanel();
-      fit();
-    };
-  };
-  if (!panel.open) panel.showModal();
-}
-screenMap.onpointermove = (e) => {
-  if (e.pointerType === "mouse") pointer(e);
+onresize = () => {
+  if (S) fit();
 };
-screenMap.onpointerleave = () => {
-  mouse = null;
-  if (!held && !selection) tip.hidden = true;
-};
-screenMap.onclick = (e) => {
-  let { item, slot, land } = inspect(e);
-  if (selection) {
-    if (slot && build(slot.x, slot.y, selection)) {
-      cancel();
-      fit();
-      notify("Construction queued");
-    } else cancel();
-  } else if (item) {
-    salvage(item);
-    notify(mats[item.m] + " · Retrieval assigned");
-  } else if (land) openPanel();
-  else if (!S.picked) notify("Tap floating debris to send the robot");
-};
-onkeydown = (e) => {
-  if (panel.open) return;
-  if (e.key === "Escape") cancel();
-  if (e.key === "?" || e.key.toLowerCase() === "b") openPanel();
-};
-onresize = fit;
 onpagehide = () => {
   if (S) save();
 };
@@ -565,11 +518,10 @@ atlas.onload = () => {
   try {
     S = JSON.parse(localStorage.getItem(key));
   } catch {}
-  if (!S) {
-    start();
-    save();
-  }
+  if (!S) start();
   fit();
+  save();
+  last = performance.now();
   requestAnimationFrame(loop);
 };
 atlas.src = weights;

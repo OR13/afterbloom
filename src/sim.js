@@ -1,15 +1,15 @@
 "use strict";
-const key = "afterbloom-iron-1";
+const key = "afterbloom-tide-1";
 const mats = ["Metal", "Plastic", "Acid"];
 const plans = [
-  ["Relay", [0, 0, 0], "Local intelligence core"],
-  ["Stack", [0, 0, 0], "Exhaust scrubbers"],
-  ["Derrick", [0, 0, 0], "Salvage winch"],
-  ["Flotation dock", [1, 1, 0], "Shortens retrieval time for every crew."],
-  ["Slag furnace", [3, 1, 1], "A robot can smelt 2 plastic into 1 metal."],
-  ["Signal mill", [2, 2, 1], "Second unit and automatic salvage."],
-  ["Sleep block", [4, 3, 2], "A robot can strip 2 metal into 1 plastic."],
-  ["Control spire", [6, 4, 3], "Complete the autonomous industrial zone."],
+  ["Relay", [0, 0, 0]],
+  ["Stack", [0, 0, 0]],
+  ["Derrick", [0, 0, 0]],
+  ["Winch dock", [1, 1, 0]],
+  ["Slag furnace", [2, 1, 1]],
+  ["Signal mill", [2, 2, 1]],
+  ["Dormitory", [3, 2, 1]],
+  ["Control spire", [4, 3, 2]],
 ];
 const id = (x, y) => x + "," + y;
 const dirs = [
@@ -49,12 +49,15 @@ function start() {
     bots: [bot(1, 1)],
     stock: [0, 0, 0],
     debris: [],
-    jobs: [],
-    timer: 13,
+    lost: 0,
+    escaped: 0,
+    timer: 3,
     picked: 0,
     placed: 0,
-    auto: false,
-    style: 0,
+    next: 3,
+    cycle: 0,
+    message: "",
+    until: 0,
     serial: 0,
     age: 0,
   };
@@ -77,42 +80,44 @@ function start() {
   ]) {
     S.land.push({ x, y, t: t ?? -1, s: roll() * 8 });
   }
-  for (let [m, a] of [
-    [0, 2.6],
-    [1, 0.36],
-    [2, -1.05],
-    [0, 3.65],
-    [1, 1.48],
-  ])
-    spawn(m, a);
+
+  spawn(0, -37, 1, 9, 12);
+  spawn(1, -91, 1, 11, 14);
+  spawn(2, 43, -1, 18, 36);
 }
 function save() {
   try {
     localStorage.setItem(key, JSON.stringify(S));
   } catch {
-    notify("Local save unavailable");
+    signal("SAVE FAILED");
   }
 }
-function spawn(m, a) {
-  if (S.debris.length >= 6) return;
-  const dist = radius() + 27;
-  for (let j = 0; j < 30; j++) {
-    let angle = a ?? roll() * Math.PI * 2,
-      r = dist + roll() * 21,
-      x = Math.cos(angle) * r,
-      y = Math.sin(angle) * r * 0.66;
-    if (S.debris.every((d) => Math.hypot(d.x - x, d.y - y) > 27)) {
-      S.debris.push({
-        m: m ?? (S.serial % 5 === 2 ? 2 : S.serial % 2),
-        x,
-        y,
-        angle,
-        uid: ++S.serial,
-      });
-      return;
-    }
-    a = null;
+function signal(text) {
+  S.message = text;
+  S.until = S.age + 3;
+}
+function spawn(m, x, side, v, gap) {
+  const uid = ++S.serial;
+  S.debris.push({
+    uid,
+    m: m ?? [0, 1, 0, 2, 1, 0, 1, 2][uid % 8],
+    x: x ?? -radius() - 98,
+    side: side ?? (roll() < 0.7 ? 1 : -1),
+    v: v ?? 10 + roll() * 17,
+    gap: gap ?? 9 + roll() * 32,
+    claimed: false,
+  });
+}
+function wave(d, x = d.x) {
+  let limit = 0;
+  for (let c of S.land) {
+    const [u, v] = grid(c.x, c.y);
+    limit = Math.max(limit, d.side * v + 8 - Math.abs(x - u) * 0.42);
   }
+  return (
+    d.side * (Math.max(15, limit) + d.gap + Math.sin(0.06 * x + d.uid) * 3) +
+    (d.side === 1 ? 11 : -12)
+  );
 }
 function radius() {
   return Math.max(
@@ -129,51 +134,11 @@ function level() {
 function afford(t) {
   return plans[t][1].every((n, i) => S.stock[i] >= n);
 }
-function built(t) {
-  return S.land.some((c) => c.t === t);
+function count(t) {
+  return S.land.filter((c) => c.t === t && !c.site).length;
 }
 function online(t) {
-  return S.land.some((c) => c.t === t && !c.site);
-}
-function unlocked(t) {
-  return t === 3 || online(t - 1);
-}
-function variant(t) {
-  return ((S.seed % 8) + Math.sin(S.placed + t) * 0.19 + S.style + 8) % 8;
-}
-function build(x, y, t) {
-  if (
-    !unlocked(t) ||
-    !afford(t) ||
-    !shore().some((c) => c.x === x && c.y === y)
-  )
-    return false;
-  if (t > 3 && built(t)) return false;
-  let s = variant(t);
-  S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
-  S.land.push({ x, y, t, s, site: true });
-  S.jobs.unshift({ kind: "build", x, y, t });
-  for (let d of S.debris)
-    if (!d.claimed && Math.hypot(d.x, d.y * 1.55) < radius() + 17) {
-      d.x = Math.cos(d.angle) * (radius() + 23);
-      d.y = Math.sin(d.angle) * (radius() + 23) * 0.66;
-    }
-  save();
-  return true;
-}
-function salvage(d) {
-  if (d.claimed) return;
-  d.claimed = true;
-  S.jobs.push({ kind: "haul", uid: d.uid });
-  save();
-}
-function refine(t) {
-  let m = t === 4 ? 1 : 0,
-    c = S.land.find((c) => c.t === t && !c.site);
-  if (!c || S.stock[m] < 2) return;
-  S.stock[m] -= 2;
-  S.jobs.push({ kind: "refine", x: c.x, y: c.y, m: 1 - m });
-  save();
+  return count(t) > 0;
 }
 function route(b, dest) {
   let seen = new Set(),
@@ -189,111 +154,240 @@ function route(b, dest) {
   }
   return [];
 }
-function target(b) {
-  return S.debris.find((d) => d.uid === b.job?.uid);
+
+function reach() {
+  return 37 + Math.min(18, count(3) * 6);
 }
-function assign(b) {
-  b.job = S.jobs.shift();
+function speed() {
+  return 2.35 + Math.min(1.4, count(6) * 0.38);
+}
+function job(b, j, c) {
+  b.job = j;
+  b.path = route(b, c);
   b.phase = "out";
-  let dest = b.job;
-  if (dest.kind === "haul") {
-    let d = target(b),
-      distance = (c) => {
-        let [x, y] = grid(c.x, c.y);
-        return Math.hypot(x - d.x, y - d.y);
-      };
-    dest = S.land
-      .filter((c) => adjacent(c).some(([x, y]) => !deck(x, y)))
-      .sort((a, b) => distance(a) - distance(b))[0];
-  }
-  b.path = route(b, dest);
+  b.time = 0;
 }
-// Reserve queued loads before assigning the next collector.
-function scavenge() {
-  const next = plans.findIndex((_, i) => i >= 3 && !built(i));
-  const needs = plans[next < 0 ? 3 : next][1].map((n, i) => n - S.stock[i]);
-  for (let d of S.debris) if (d.claimed) needs[d.m]--;
-  for (let b of S.bots) if (b.carry >= 0) needs[b.carry]--;
-  const available = S.debris.filter((d) => !d.claimed);
-  const best = available.sort((a, b) => needs[b.m] - needs[a.m])[0];
-  if (best) salvage(best);
+function idle(b) {
+  b.job = null;
+  b.phase = "idle";
+  b.time = 0;
+  b.carry = -1;
+}
+function chooseSite(t) {
+  const options = shore();
+  const score = (c) => {
+    const [x, y] = grid(c.x, c.y);
+    const ns = adjacent(c)
+      .map(([x, y]) => deck(x, y))
+      .filter(Boolean);
+    const access = t === 3 ? Math.abs(y) * 0.07 : t >= 5 ? -y * 0.08 : 0;
+    const align = ns.some((n) => n.t === t) ? -3 : 0;
+    const clearance = S.land.some(
+      (n) =>
+        n.t >= 0 &&
+        Math.abs(grid(n.x, n.y)[0] - x) < 13 &&
+        Math.abs(y - grid(n.x, n.y)[1]) < 25,
+    )
+      ? -3
+      : 0;
+    return (
+      ns.length * 2 +
+      access +
+      align +
+      clearance -
+      Math.hypot(x, 2 * y) * 0.054 +
+      roll() * 3
+    );
+  };
+  return options
+    .map((c) => ({ ...c, score: score(c) }))
+    .sort((a, b) => b.score - a.score)[0];
+}
+function construct(b) {
+  const t = S.next;
+  if (!afford(t) || S.land.some((c) => c.site)) return false;
+  // At capacity, reclaim the oldest duplicate foundations instead of growing without bound.
+  let c;
+  if (S.land.length >= 56) {
+    const candidates = S.land.filter(
+      (n) =>
+        n.t >= 3 &&
+        n.t !== t &&
+        count(n.t) > 1 &&
+        !S.bots.some((u) => u.job?.x === n.x && u.job?.y === n.y),
+    );
+    if (!candidates.length) return false;
+    c = candidates.sort((a, b) => a.born - b.born)[0];
+  } else {
+    const { x, y } = chooseSite(t);
+    c = { x, y };
+    S.land.push(c);
+  }
+  Object.assign(c, { site: true, s: roll() * 8, t, born: S.age });
+  S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
+  job(b, { kind: "build", x: c.x, y: c.y, t }, c);
+  signal("FABRICATING  /  " + plans[t][0].toUpperCase());
+  return true;
+}
+function commission(b) {
+  const { x, y, t } = b.job;
+  deck(x, y).site = false;
+  S.placed++;
+  if (t === 5 && S.bots.length < 4) S.bots.push(bot(x, y));
+  if (level() < 6) S.next = t + 1;
+  else {
+    // Favour docks after lost catches, mills while short-staffed, furnaces in a plastic glut.
+    const choices = [3, 4, 5, 6, 7, 6, 7];
+    if (S.lost > S.picked / 3) choices.push(3, 3);
+    if (S.stock[1] > S.stock[0] + 3) choices.push(4, 4);
+    if (S.bots.length < 4) choices.push(5, 5);
+    S.next = choices[Math.floor(roll() * choices.length)];
+  }
+  signal(plans[t][0].toUpperCase() + "  /  ONLINE");
+  idle(b);
+}
+function refine(b) {
+  if (
+    S.land.some((c) => c.site) ||
+    S.bots.some((u) => u.job?.kind === "refine")
+  )
+    return false;
+  const cost = plans[S.next][1];
+  for (let i = 0; i <= 1; i++) {
+    const c = S.land.find((n) => n.t === (i === 1 ? 4 : 6) && !n.site);
+    if (c && S.stock[i] >= cost[i] + 2 && S.stock[1 - i] < cost[1 - i]) {
+      S.stock[i] -= 2;
+      job(b, { kind: "refine", x: c.x, y: c.y, m: 1 - i }, c);
+      return true;
+    }
+  }
+  return false;
+}
+function intercept(b) {
+  let best,
+    score = -Infinity;
+  const range = reach(),
+    precise = online(5);
+  let costs = plans[S.next][1];
+  for (let d of S.debris) {
+    if (
+      d.claimed ||
+      d.retry > S.age ||
+      d.x > radius() + 15 ||
+      d.x < -radius() - 45
+    )
+      continue;
+    for (let c of S.land) {
+      if (!adjacent(c).some(([x, y]) => !deck(x, y))) continue;
+      let [x, y] = grid(c.x, c.y);
+      let eta = (Math.abs(c.x - b.x) + Math.abs(c.y - b.y)) / speed();
+      let projected = d.x + d.v * (precise ? eta : eta * 0.47);
+      let distance = Math.hypot(projected - x, wave(d, projected) - y);
+      if (distance > range + 8 || projected > x + range) continue;
+      let rank = (S.stock[d.m] < costs[d.m] ? 12 : 0) - distance - eta * 3;
+      if (rank > score) {
+        score = rank;
+        best = { d, c };
+      }
+    }
+  }
+  if (best) {
+    let { d, c } = best;
+    d.claimed = true;
+    job(b, { kind: "haul", uid: d.uid }, c);
+  }
+}
+function stepBot(b, dt) {
+  if (!b.job) {
+    if (b.time > 0) {
+      b.time -= dt;
+      return;
+    }
+    if (!construct(b) && !refine(b)) intercept(b);
+    if (!b.job) {
+      b.time = 0.35;
+      return;
+    }
+  }
+  if (b.path.length) {
+    const n = b.path[0],
+      dx = n.x - b.x,
+      dy = n.y - b.y,
+      dist = Math.hypot(dx, dy),
+      step = dt * speed();
+    if (dist <= step) {
+      b.x = n.x;
+      b.y = n.y;
+      b.path.shift();
+    } else {
+      b.x += (dx * step) / dist;
+      b.y += (dy * step) / dist;
+    }
+    return;
+  }
+  if (b.phase === "return") {
+    S.stock[b.carry]++;
+    if (b.job.kind === "haul") S.picked++;
+    signal("+1  " + mats[b.carry].toUpperCase());
+    idle(b);
+    return;
+  }
+  let d = S.debris.find((d) => d.uid === b.job.uid);
+  if (b.job.kind === "haul" && b.phase === "out") {
+    let [x, y] = grid(b.x, b.y);
+    if (!d || d.x > x + reach() || b.time > 1.4) {
+      if (d) {
+        d.claimed = false;
+        d.retry = S.age + 2;
+      }
+      S.lost++;
+      idle(b);
+      return;
+    }
+    if (Math.hypot(d.x - x, wave(d) - y) > reach()) {
+      b.time += dt;
+      return;
+    }
+    // Only a successful hook stops a moving piece. A reservation never stops the tide.
+    d.hooked = true;
+    d.y = wave(d);
+  }
+  if (b.phase === "out") {
+    b.phase = "work";
+    b.time = 0;
+  }
+  b.time +=
+    dt /
+    (b.job.kind === "haul"
+      ? 1.6 / (1 + 0.28 * count(3))
+      : b.job.kind === "build"
+        ? 3 / (1 + 0.18 * count(7))
+        : 2);
+  if (b.time < 1) return;
+  if (b.job.kind === "build") {
+    commission(b);
+    return;
+  }
+  if (d) {
+    b.carry = d.m;
+    S.debris.splice(S.debris.indexOf(d), 1);
+  } else b.carry = b.job.m;
+  b.phase = "return";
+  b.path = route(b, { x: 1, y: 1 });
 }
 function update(dt) {
   S.age += dt;
   S.timer -= dt;
   if (S.timer <= 0) {
     spawn();
-    S.timer = 14 + roll() * 5;
-    save();
+    S.timer = 3.8 + roll() * 3.6;
   }
-  for (let b of S.bots) {
-    if (!b.job && !S.jobs.length && S.auto && online(5)) scavenge();
-    if (!b.job && S.jobs.length) assign(b);
-    if (!b.job) continue;
-    if (b.path.length) {
-      let next = b.path[0],
-        dx = next.x - b.x,
-        dy = next.y - b.y,
-        len = Math.hypot(dx, dy),
-        step = dt * 2.45;
-      if (len <= step) {
-        b.x = next.x;
-        b.y = next.y;
-        b.path.shift();
-      } else {
-        b.x += (dx / len) * step;
-        b.y += (dy / len) * step;
-      }
-      continue;
-    }
-    if (b.phase === "out") {
-      b.phase = "work";
-      b.time = 0;
-    }
-    if (b.phase === "work") {
-      b.time +=
-        dt /
-        (b.job.kind === "haul"
-          ? 2 / (1 + 0.38 * S.land.filter((c) => c.t === 3 && !c.site).length)
-          : 2.4);
-      if (b.time < 1) continue;
-      if (b.job.kind === "build") {
-        let c = deck(b.job.x, b.job.y);
-        c.site = false;
-        S.placed++;
-        if (c.t === 5) {
-          S.bots.push(bot(c.x, c.y));
-          S.auto = true;
-        }
-        notify(
-          c.t === 7
-            ? "Control grid online · Sector assimilated"
-            : plans[c.t][0] + " online · AI " + level(),
-        );
-        b.job = null;
-        b.phase = "idle";
-        save();
-        continue;
-      }
-      if (b.job.kind === "haul") {
-        let d = target(b);
-        b.carry = d.m;
-        S.debris.splice(S.debris.indexOf(d), 1);
-      } else b.carry = b.job.m;
-      b.phase = "return";
-      b.path = route(b, { x: 1, y: 1 });
-      continue;
-    }
-    S.stock[b.carry]++;
-    if (b.job.kind === "haul") S.picked++;
-    notify(
-      "+1 " +
-        mats[b.carry] +
-        (S.picked === 1 ? " · Tap the island to build" : ""),
-    );
-    b.carry = -1;
-    b.phase = "idle";
-    b.job = null;
-    save();
-  }
+  let edge = radius() + 100;
+  for (let d of S.debris) if (!d.hooked) d.x += dt * d.v;
+  S.debris = S.debris.filter((d) => {
+    if (d.hooked || d.x < edge) return true;
+    S.escaped++;
+    return false;
+  });
+  for (let b of S.bots) stepBot(b, dt);
 }
