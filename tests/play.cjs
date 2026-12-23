@@ -123,14 +123,19 @@ const assert = require("node:assert/strict");
       if (S.ended || S.stock.some(Boolean))
         throw Error("Empty tide must not end play or grant stock");
       // Seal the depot with recoverable heaps but leave one adjacent machine on the inside.
-      const trapped = adjacent(depot);
-      for (const [x, y] of trapped) deck(x, y).pile = { need: 8, shape: 1 };
       deck(0, 0).t = 8;
-      // Retain the real generated unit and its art while resetting its work.
+      // Keep the worker on the mill's real service deck, not inside a solid.
+      const entrance = deck(1, 0);
+      const trapped = adjacent(entrance);
+      for (const [x, y] of trapped) {
+        const c = deck(x, y);
+        if (c?.t === -1) c.pile = { need: 8, shape: 1 };
+      }
+      invalidateRoutes();
       const unit = S.bots[0];
       idle(unit);
-      unit.x = 0;
-      unit.y = 0;
+      unit.x = entrance.x;
+      unit.y = entrance.y;
       unit.time = 0;
       for (let i = 0; i < 500; i++) update(0.025);
       if (S.ended || !S.cleared)
@@ -174,12 +179,18 @@ const assert = require("node:assert/strict");
     await p.evaluate(() => {
       // Explicitly strand a working unit; seed-specific outcomes change with wear.
       start(3);
-      S.bots[0].x = 0;
-      S.bots[0].y = 0;
+      // A worker stands on a real service deck, enclosed by the relay
+      // foundation, ocean, and rejected heaps on every remaining approach.
+      const cell = deck(1, 0);
+      S.bots[0].x = cell.x;
+      S.bots[0].y = cell.y;
       S.debris = [];
       S.timer = 100;
-      for (const [x, y] of adjacent(depot))
-        deck(x, y).pile = { need: 8, shape: 1 };
+      for (const [x, y] of adjacent(cell)) {
+        const c = deck(x, y);
+        if (c?.t === -1) c.pile = { need: 8, shape: 1 };
+      }
+      invalidateRoutes();
       update(0.025);
       fit();
       save();
@@ -191,8 +202,25 @@ const assert = require("node:assert/strict");
     );
     await hover("heap", /Path blocked/);
     await shot("stranded");
+    const saved = await p.evaluate(() => {
+      if (!S.ended || S.endReason !== "stranded")
+        throw Error("colony must remain stranded");
+      save();
+      const raw = localStorage.getItem(key);
+      if (!raw || JSON.stringify(JSON.parse(raw)) !== JSON.stringify(S))
+        throw Error("terminal colony must persist exactly");
+      return { seed: S.seed, age: S.age, endReason: S.endReason };
+    });
     await p.reload();
     await ready();
+    assert.deepEqual(
+      await p.evaluate(() => ({
+        seed: S.seed,
+        age: S.age,
+        endReason: S.endReason,
+      })),
+      saved,
+    );
     assert.ok(await p.evaluate(() => S.ended));
     await p.waitForSelector("#end");
     await p.setViewportSize({ width: 390, height: 844 });
@@ -201,7 +229,17 @@ const assert = require("node:assert/strict");
     await p.waitForTimeout(130);
     assert.match(await tooltip.getAttribute("aria-label"), /Needs/);
     assert.ok(await tooltip.isVisible());
-    await p.touchscreen.tap(24, 64);
+    const emptyPoint = await p.evaluate(() => {
+      for (let y = 20; y < innerHeight - 20; y += 20)
+        for (let x = 20; x < innerWidth - 20; x += 20)
+          if (
+            document.elementFromPoint(x, y) === screenMap &&
+            !identify({ x, y, target: screenMap })
+          )
+            return [x, y];
+      throw Error("No inspectable empty water pixel");
+    });
+    await p.touchscreen.tap(...emptyPoint);
     await p.waitForTimeout(130);
     assert.equal(await tooltip.isVisible(), false);
     await p.click("#reset");

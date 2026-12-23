@@ -116,7 +116,7 @@ function fit() {
     0.72,
     manualScale ??
       Math.min(
-        innerWidth / (right - left + (innerWidth < 600 ? 56 : 100)),
+        innerWidth / (right - left + (innerWidth < 600 ? 20 : 100)),
         innerHeight / (bottom - top + (innerWidth < 600 ? 100 : 160)),
         5.2,
       ) * zoom,
@@ -1744,7 +1744,7 @@ function drawScrap(d) {
 }
 function robot(b, i) {
   const [u, v] = grid(b.x, b.y);
-  let x = u + i * 3.2,
+  let x = u,
     y = v - 1;
   const health = condition(b.health),
     wear = 1 - health,
@@ -2155,25 +2155,35 @@ function sceneSprites() {
   for (const c of S.land)
     if (c.t >= 0 || c.site || c.pile || c.fire > 0.015) {
       const [x, y] = grid(c.x, c.y);
-      result.push({ x, y, kind: 0, c, paint: () => structure(c) });
+      result.push({
+        x,
+        y,
+        depth: y + (c.t >= 0 && !c.site ? 5.7 : 1.5),
+        kind: 0,
+        c,
+        paint: () => structure(c),
+      });
     }
   for (const d of S.debris) {
     if (d.shoreX === undefined && d.side < 0 && !d.hooked) continue;
     const [x, y] = floatPos(d, false);
-    result.push({ x, y, kind: 1, d, paint: () => scrap(d) });
+    result.push({ x, y, depth: y + 1, kind: 1, d, paint: () => scrap(d) });
   }
   for (const [i, b] of S.bots.entries()) {
     const [x0, y] = grid(b.x, b.y);
     result.push({
-      x: x0 + i * 3.2,
+      x: x0,
       y,
+      depth: y,
       kind: 2,
       b,
       i,
       paint: () => robot(b, i),
     });
   }
-  return result.sort((a, b) => a.y - b.y || a.kind - b.kind || a.x - b.x);
+  return result.sort(
+    (a, b) => a.depth - b.depth || a.kind - b.kind || a.x - b.x,
+  );
 }
 const pickSurface = document.createElement("canvas");
 pickSurface.width = pickSurface.height = 7;

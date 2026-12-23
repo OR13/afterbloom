@@ -50,6 +50,14 @@ const seconds=Number(process.env.AFTERBLOOM_SECONDS||900);
         rows.push({label,mode,...row});
         await p.screenshot({path:path.resolve(out,`${label}-${viewport.width}.png`)});
       }
+      // Actual zoomed inspection view, not upscale of the overview. Center
+      // on the same map area in matched mode so details can be compared.
+      await p.setViewportSize({width:1200,height:850});
+      await p.evaluate(()=>{
+        cameraX=cameraY=0;manualScale=null;zoom=1;fit();
+        manualScale=7;fit();t=S.age;draw();readout();inspect();
+      });
+      await p.screenshot({path:path.resolve(out,`${label}-detail.png`)});
       assert.deepEqual(errors,[]);
       await p.close();
     }

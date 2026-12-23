@@ -155,3 +155,38 @@ quality certification. Continuing targets: phone clarity and scale, bigger
 distinctive refinery assemblies, local oil runoff and grounded waste,
 directional wave texture and lighting. See tools/README.md for the repeatable
 evaluation loop; the reviewer is advisory, not approval to publish.
+
+## Solid-building movement and depth (2026-12-23)
+
+Player feedback on the survival release identified moving robots clipping through
+buildings. In the published baseline, a frame-by-frame (40 Hz simulation)
+900-second replay recorded 17,037, 34,915 and 31,719 robot samples inside solid
+tiles in seeds 1, 19 and 73 respectively. The first overlap occurred within eight
+simulated seconds in each sector. These are repeated samples, not individual
+collision events.
+
+The new route graph excludes solid structures, construction sites and ruins;
+machine service is adjacent rather than inside. Construction reserves active
+routes, departure and arrival cells and reachable service frontage, while
+refurbishing an already occupied footprint is still possible. A save migration
+reroutes legacy robot positions without discarding in-flight cargo. The renderer
+uses the same actual ground position for painting and picking, removes artificial
+per-unit lateral offsets and orders structures by their front base. The default
+phone view uses more of the available width.
+
+Dedicated collision regression (seeded 40 Hz browser simulation, up to 3,600
+simulated seconds or genuine terminal failure, no injected material): seeds
+1, 3, 11, 19, 25, 42, 73 and 81 had **zero** robot samples inside solid structures,
+zero planned solid route steps and zero diagonal shortcuts. Six sectors survived,
+one went extinct and one stranded; commissioned building counts ranged 5–17.
+These are finite regression observations, not a proof for all future worlds.
+Economy reference replays include all earlier seeds plus seed 25; seeds 1 and 25
+reached the complete advanced industry sequence. Legacy service credit and
+replacement of a ruined footprint are covered by dedicated fixtures.
+
+Desktop/390/320px interaction checks use actual overlapping opaque front/back
+pixels along legal adjacent deck paths, not robots deliberately placed inside
+buildings. The deeper art overhaul is intentionally not included in this release:
+the visual reviewer returned an invalid response and no preference is claimed.
+The next art gate includes zoomed inspection, explicit severe defects, and
+separate map and salvage-quality criteria.

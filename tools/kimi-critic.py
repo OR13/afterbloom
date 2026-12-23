@@ -37,25 +37,36 @@ CONFIG = {
         }
     },
 }
-RUBRIC = """Evaluate the visual evidence, not promises or filenames. The goal is a
-grim, dystopian industrial pixel-art scavenging game: derelict asymmetric
-refineries, soot, weathered concrete and rusty machinery, washed-up waste,
-contaminated ocean, sparse practical light, and credible shore waves. Prioritize
-intentional coherent pixel art, not uniform darkness, noisy speckles, clean
-repeat boxes or random cyberpunk decorations. Tall machinery, visible robot
-work, correctly ordered layers and objects grounded at the shoreline matter.
-The game uses isometric perspective: do not penalize it for not matching the
-reference's camera angle. Distinguish art problems from simulation differences;
-do not invent animation or gameplay facts from a still image.
-Score 0–10 (higher better) on atmosphere, industrial silhouettes, material
-weathering, shore/ocean plausibility, compositional depth, and readability at
-phone zoom. Give at most three actionable changes tied to visible evidence.
+RUBRIC = """Judge the actual game captures against the reference as a product
+art director, not a sympathetic incremental reviewer. The owner rejected the
+previous version: it looked too bright and generic, characters intersected
+buildings, the map lacked detail, and the buildings and trash were implausible.
+The goal is grim, bleak, cyberpunk industrial pixel art: heavy ruined refinery
+masses, localized corrosion, broken concrete, corrugated steel, pipes that join,
+grounded scavenged garbage (discarded CRTs, drums, tires, twisted metal), black
+stormy water, purposeful localized light. Detailed surfaces should read as
+constructed objects, not random speckles; shadows and perspective must agree.
+Dark atmosphere must retain legibility and the ability to inspect objects.
+Do not mistake a different zoom level for detail or a darker filter for art.
+The isometric perspective is intentional. Zoomed views show the same actual
+game, not concept art. Assess visible intersection/occlusion in a still only;
+do not infer absence of movement bugs or other simulation facts.
+
+Score each label 0–10 (10 = meets the reference-quality target in the game):
+atmosphere, industrial_silhouettes, material_weathering, shore_ocean_plausibility,
+compositional_depth, readability_at_phone_zoom, terrain_detail, salvage_realism.
+Use 5 for generic placeholder art, 7 for credible distinct constructed objects
+and surfaces, 9 only for highly convincing reference-quality craftsmanship.
+Do not call the candidate better if differences are marginal or if it merely
+trades one major defect for another. Identify conspicuous unresolved defects:
+visible clipping, generic repetitive blocks, unbelievable debris, sparse
+terrain, excessive brightness or unreadability. List specific evidence for
+both labels including what can be seen in the overview and close-up.
 Return only JSON with keys scores (object keyed by A and optionally B, each
-having these six numeric rubric keys), winner ('A','B' or 'TIE'; A for a single
-image), evidence (short array of strings), improvements (three or fewer concrete
-strings). Reject a candidate if it introduced serious occlusion or visual
-clutter, even if some rubric scores improved. No tools, shell, file reads,
-web browsing, or edits; use only the images in this exact message."""
+having precisely these eight numeric rubric keys), winner ('A','B' or 'TIE';
+A for single image), blockers (object with each label mapped to an array of
+specific severe visible defects, empty only if none), evidence (short array of
+strings), improvements (three or fewer concrete strings). Use the top-level shape {"scores":{"A":{...},"B":{...}},"winner":"B","blockers":{"A":[],"B":[]},"evidence":[],"improvements":[]} for two labels. Fill all eight exact rubric keys per label; never put scores in a list or rename labels. No tools, shell, file reads, web browsing, or edits; use only the images in this exact message."""
 def image(path):
     data = pathlib.Path(path).read_bytes()
     if len(data) > 4_000_000:
@@ -125,6 +136,8 @@ def main():
     parser.add_argument("--b",type=pathlib.Path)
     parser.add_argument("--a-phone",type=pathlib.Path)
     parser.add_argument("--b-phone",type=pathlib.Path)
+    parser.add_argument("--a-detail",type=pathlib.Path)
+    parser.add_argument("--b-detail",type=pathlib.Path)
     parser.add_argument("--output",required=True,type=pathlib.Path)
     parser.add_argument("--timeout",type=int,default=150)
     a=parser.parse_args()
@@ -155,27 +168,39 @@ def main():
                 prompt += [{"type":"text","text":"Visual style reference (not a game capture):"},image(a.reference)]
             prompt += [{"type":"text","text":"Game screenshot A:"},image(a.a)]
             if a.a_phone: prompt += [{"type":"text","text":"Same A game scene at phone viewport:"},image(a.a_phone)]
+            if a.a_detail: prompt += [{"type":"text","text":"Actual A zoomed inspection view:"},image(a.a_detail)]
             if a.b: prompt += [{"type":"text","text":"Game screenshot B:"},image(a.b)]
             if a.b_phone: prompt += [{"type":"text","text":"Same B game scene at phone viewport:"},image(a.b_phone)]
+            if a.b_detail: prompt += [{"type":"text","text":"Actual B zoomed inspection view:"},image(a.b_detail)]
             result=wire.call("session/prompt",{"sessionId":sid,"prompt":prompt})
             response="".join(wire.chunks).strip()
             record={"model":MODEL,"session":sid,"stopReason":result.get("stopReason"),"forbidden":wire.forbidden}
             if wire.forbidden: raise RuntimeError("Review attempted a tool; not accepted")
             if response.startswith("```"):
                 response=response.split("\n",1)[1].rsplit("```",1)[0].strip()
+            # Preserve the actual local response even if schema validation fails.
+            # It contains only reviewer output, not reference bytes or credentials.
+            failure=a.output.with_suffix(".unvalidated.json")
+            failure.write_text(json.dumps({**record,"response":response},indent=2)+"\n")
             record["review"]=json.loads(response)
             review=record["review"]
             labels=["A","B"] if a.b else ["A"]
-            keys={"atmosphere","industrial_silhouettes","material_weathering","shore_ocean_plausibility","compositional_depth","readability_at_phone_zoom"}
+            keys={"atmosphere","industrial_silhouettes","material_weathering","shore_ocean_plausibility","compositional_depth","readability_at_phone_zoom","terrain_detail","salvage_realism"}
             if review.get("winner") not in (*labels,"TIE") or not all(k in review.get("scores",{}) for k in labels):
                 raise ValueError("review response missing expected scores/winner")
             for k in labels:
                 scores=review["scores"][k]
                 vals=list(scores.values())
                 normalized={name.lower().replace(" ","_").replace("/","_") for name in scores}
-                if normalized!=keys or len(vals)!=6 or not all(isinstance(v,(float,int)) and 0<=v<=10 for v in vals):
+                if normalized!=keys or len(vals)!=8 or not all(isinstance(v,(float,int)) and 0<=v<=10 for v in vals):
                     raise ValueError("invalid rubric values")
+            blockers=review.get("blockers")
+            if not isinstance(blockers,dict) or set(blockers)!=set(labels) or any(not isinstance(v,list) or not all(isinstance(x,str) for x in v) for v in blockers.values()):
+                raise ValueError("review must identify severe defects per label")
+            if result.get("stopReason")!="end_turn":
+                raise ValueError("review did not finish normally")
             a.output.write_text(json.dumps(record,indent=2)+"\n")
+            failure.unlink()
             print(json.dumps(record,indent=2))
         finally:wire.close()
 if __name__=="__main__":main()

@@ -75,8 +75,8 @@ const { pathToFileURL } = require("node:url");
       const unit = S.bots[0];
       const shred = deck(-2, 0);
       shred.t = 8;
-      unit.x = shred.x;
-      unit.y = shred.y;
+      unit.x = -1;
+      unit.y = 0;
       unit.load = {
         shape: 42,
         kind: "Mixed laminate",
@@ -111,8 +111,8 @@ const { pathToFileURL } = require("node:url");
         "terminal processing yields exactly the recorded output",
       );
       // A legacy load that was in-flight when upgraded still yields exactly once.
-      unit.x = shred.x;
-      unit.y = shred.y;
+      unit.x = -1;
+      unit.y = 0;
       unit.load = { shape: 1, need: 8 };
       unit.job = { kind: "process", x: shred.x, y: shred.y };
       unit.phase = "sort";
@@ -199,8 +199,9 @@ const { pathToFileURL } = require("node:url");
     });
     const data = await p.evaluate(() => {
       const result = [];
-      // Keep the previous two reference replays and add two resilient sectors.
-      for (const seed of [1, 11, 73, 81]) {
+      // Retain the four historical reference sectors plus an independent
+      // shoreline that exercises the revised occupied-edge routing.
+      for (const seed of [1, 11, 73, 81, 25]) {
         start(seed);
         let first = {};
         for (let i = 0; i < 144000 && !S.ended; i++) {

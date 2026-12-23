@@ -23,17 +23,28 @@ rubric. All tools/permissions are denied; a reviewer requesting one invalidates
 the review. No alternate paid model or hidden direct API fallback is used.
 
 The evaluation first requires the real browser regression suites to pass.
-It captures matched and natural scene states at desktop and phone viewports.
+It captures matched and natural scene states at desktop and phone viewports,
+plus a real zoomed-in inspection view (not an enlarged screenshot).
 Two independent visual reviews receive the exact same images in swapped order.
 Retain both JSON reviews, screenshots, test logs, and credit observations. The
-gate requires both reviewers to prefer the candidate and score it higher.
-That is an advisory signal, not a human publication approval or proof of
-quality: inspect the screenshots, consider survival progression and regressions,
-and feed the weakest concrete evidence back into the next candidate.
+gate requires both reviewers to prefer the candidate, no severe visible blockers,
+at least 0.75 mean improvement in each order, no dimension regressing by more
+than 0.5, and focus dimensions scoring at least 7/10 with improvement of at
+least 0.5. Default focus is atmosphere, silhouette/material, terrain detail and
+salvage realism; use --focus for separate bounded art passes (or set
+AFTERBLOOM_FOCUS to the whitespace-separated rubric keys when running the
+full evaluation). A failed gate
+means revise rather than ship. Run python3 tools/test-review-gate.py for the
+synthetic gate regression cases. This is an advisory signal, not a human
+publication approval or proof of quality: inspect the screenshots, consider survival progression and regressions,
+and feed the weakest concrete evidence back into the next candidate. The
+owner’s reports of clipping and implausible art override prior preference
+scores. Motion collision and depth/picking correctness need actual browser
+playtests; a still-image reviewer cannot certify these.
 
 If a review is tied, invalid, timed out or disallowed, stop that batch rather
-than silently retrying other models. Changes are local until explicitly
-approved. The evaluation script never publishes, edits the candidate or buys
+than silently retrying other models. Only verified improvements may be published under owner instructions. A model
+review does not by itself authorize a release. The evaluation script never publishes, edits the candidate or buys
 credits. Limit any repeating controller to one candidate at a time and a
 bounded number of model calls. An accepted publication should be verified on
 the actual live site before it is reported to the player.

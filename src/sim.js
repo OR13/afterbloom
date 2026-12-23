@@ -72,6 +72,9 @@ const walkable = (c) =>
   condition(c.integrity) > 0 &&
   hazard(c.fire) < 0.72 &&
   hazard(c.weeds) < 0.92;
+// A serviceable structure is not an aisle. Even a ruined building occupies
+// its foundation until it is replaced; workers stand on the adjoining deck.
+const traversable = (c) => !!(walkable(c) && c.t === -1 && !c.site);
 const built = (c) => c && !c.site && condition(c.health) > 0 && walkable(c);
 const operational = (c) => {
   if (!built(c) || hazard(c.fire) >= 0.32 || hazard(c.contamination) >= 0.86)
@@ -610,6 +613,7 @@ function migrateWear() {
       }
     }
   }
+  migrateOccupancy();
 }
 const id = (x, y) => x + "," + y;
 const dirs = [
@@ -626,6 +630,68 @@ function adjacent(a) {
 }
 function deck(x, y) {
   return S.land.find((b) => b.x === x && b.y === y);
+}
+function migrateOccupancy() {
+  if (S.occupancy === 1) return;
+  S.occupancy = 1;
+  const free = S.land.filter(traversable);
+  for (const d of S.debris ?? []) {
+    const c = deck(d.shoreX, d.shoreY);
+    if (c?.t >= 0) beachDebris(d);
+  }
+  for (const b of S.bots) {
+    const current = deck(Math.round(b.x), Math.round(b.y));
+    if (!traversable(current)) {
+      const access = free
+        .slice()
+        .sort(
+          (a, z) =>
+            Math.abs(a.x - b.x) +
+            Math.abs(a.y - b.y) -
+            Math.abs(z.x - b.x) -
+            Math.abs(z.y - b.y),
+        )[0];
+      if (access) {
+        b.x = access.x;
+        b.y = access.y;
+      }
+    } else {
+      b.x = Math.round(b.x);
+      b.y = Math.round(b.y);
+    }
+    if (!b.job) continue;
+    let target;
+    if (b.job.kind === "process") target = deck(b.job.x, b.job.y);
+    else if (b.phase === "sort" || b.phase === "return")
+      target = deck(depot.x, depot.y);
+    else if (b.job.kind === "haul") {
+      const d = S.debris.find((d) => d.uid === b.job.uid);
+      target = d && deck(d.shoreX, d.shoreY);
+      if (target && !traversable(target)) {
+        const face = shoreFaces().find(({ c }) => route(b, c));
+        if (face) {
+          d.shoreX = face.c.x;
+          d.shoreY = face.c.y;
+          d.shoreSide = face.side;
+          const [dx, dy] = dirs[face.side],
+            [x, y] = grid(face.c.x, face.c.y),
+            [u, v] = grid(dx, dy);
+          d.x = x + u * 0.65;
+          d.y = y + v * 0.65;
+          target = face.c;
+        }
+      }
+    } else target = deck(b.job.x, b.job.y);
+    if (target && target.t === -1 && !traversable(target))
+      target = adjacentAccess(b, target);
+    if (b.job.kind === "dump" && target) target = adjacentAccess(b, target);
+    const oldPhase = b.phase;
+    setPath(b, target);
+    if (b.path && b.path.length) {
+      if (oldPhase === "sort") b.phase = "return";
+      else if (oldPhase === "work") b.phase = "out";
+    }
+  }
 }
 function shore() {
   let slots = new Map();
@@ -698,6 +764,39 @@ function terrain(seed) {
       .sort((a, b) => b.score - a.score);
     cells.push([candidates[0].x, candidates[0].y]);
   }
+  const pass = cells.filter((c) => c[2] === undefined);
+  const seen = new Set([id(1, 1)]);
+  const todo = [[1, 1]];
+  while (todo.length) {
+    const [x, y] = todo.pop();
+    for (const [dx, dy] of dirs) {
+      const a = x + dx,
+        z = y + dy,
+        k = id(a, z);
+      if (!seen.has(k) && pass.some((c) => c[0] === a && c[1] === z)) {
+        seen.add(k);
+        todo.push([a, z]);
+      }
+    }
+  }
+  // Starter buildings can divide a very narrow procedural peninsula.
+  // Grow the missing bypasses rather than treating their interiors as aisles.
+  if (seen.size !== pass.length) {
+    for (const [x, y] of [
+      [-1, -1],
+      [-1, 1],
+      [1, -1],
+      [-2, 1],
+      [-1, -2],
+      [1, -2],
+      [-2, -1],
+      [0, -3],
+      [-3, 0],
+      [-3, 1],
+      [1, -3],
+    ])
+      if (!cells.some((c) => c[0] === x && c[1] === y)) cells.push([x, y]);
+  }
   return cells;
 }
 function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
@@ -764,7 +863,7 @@ function signal(text) {
 function shoreFaces() {
   const out = [];
   for (const c of S.land)
-    if (!c.site && condition(c.integrity) > 0)
+    if (c.t === -1 && !c.site && condition(c.integrity) > 0)
       for (let i = 0; i < dirs.length; i++) {
         const [dx, dy] = dirs[i];
         if (!deck(c.x + dx, c.y + dy)) out.push({ c, side: i });
@@ -867,11 +966,13 @@ function routeTree(b) {
     routes.clear();
     routesAt = S.age;
   }
-  const origin = id(b.x, b.y);
+  const px = Math.round(b.x),
+    py = Math.round(b.y);
+  const origin = id(px, py);
   if (routes.has(origin)) return routes.get(origin);
   const cells = new Map(S.land.map((c) => [id(c.x, c.y), c]));
   const found = new Map([[origin, { dist: 0, path: [] }]]);
-  const pending = [{ x: b.x, y: b.y, dist: 0 }];
+  const pending = [{ x: px, y: py, dist: 0 }];
   while (pending.length) {
     pending.sort((a, z) => z.dist - a.dist);
     const c = pending.pop(),
@@ -881,7 +982,7 @@ function routeTree(b) {
     for (const [x, y] of adjacent(c)) {
       const nid = id(x, y),
         n = cells.get(nid);
-      if (!walkable(n)) continue;
+      if (!traversable(n)) continue;
       const dist = c.dist + 1 / travelFactor(n);
       if ((found.get(nid)?.dist ?? Infinity) <= dist) continue;
       found.set(nid, { dist, path: here.path.concat({ x, y }) });
@@ -891,12 +992,87 @@ function routeTree(b) {
   routes.set(origin, found);
   return found;
 }
+function routeEntry(b, dest) {
+  const c = dest && deck(dest.x, dest.y);
+  if (!c) return null;
+  const tree = routeTree(b);
+  if (traversable(c)) return tree.get(id(c.x, c.y)) ?? null;
+  if (c.t < 0) return null;
+  return (
+    adjacent(c)
+      .filter(([x, y]) => traversable(deck(x, y)))
+      .map(([x, y]) => tree.get(id(x, y)))
+      .filter(Boolean)
+      .sort((a, z) => a.dist - z.dist)[0] ?? null
+  );
+}
 function route(b, dest) {
-  if (!dest || !walkable(deck(dest.x, dest.y))) return null;
-  return routeTree(b).get(id(dest.x, dest.y))?.path ?? null;
+  return routeEntry(b, dest)?.path ?? null;
 }
 function routeDuration(b, c) {
-  return (routeTree(b).get(id(c.x, c.y))?.dist ?? Infinity) / speed(b);
+  return (routeEntry(b, c)?.dist ?? Infinity) / speed(b);
+}
+function serviceCell(b, target) {
+  const path = route(b, target);
+  if (!path) return null;
+  const position = path.at(-1) ?? { x: Math.round(b.x), y: Math.round(b.y) };
+  return deck(position.x, position.y);
+}
+function setPath(b, target) {
+  b.path = route(b, target);
+  const endpoint = b.path?.at(-1) ?? { x: Math.round(b.x), y: Math.round(b.y) };
+  b.access = { x: endpoint.x, y: endpoint.y };
+}
+// Construction cannot close a travel corridor, an occupied cell, or a
+// machine's only service frontage. Maintain the reachable component.
+function occupiedByRoute(c, except = null) {
+  return S.bots.some(
+    (b) =>
+      b !== except &&
+      ((Math.round(b.x) === c.x && Math.round(b.y) === c.y) ||
+        (b.from?.x === c.x && b.from?.y === c.y) ||
+        b.path?.some((n) => n.x === c.x && n.y === c.y) ||
+        (b.access?.x === c.x && b.access?.y === c.y && b.job)),
+  );
+}
+function canOccupy(c) {
+  if (c.t >= 3 && !c.site) {
+    // Refurbishment keeps exactly the same solid footprint. A repairable
+    // redundant or ruined structure needs a reachable service frontage,
+    // not a free floor under the existing walls.
+    return (
+      !occupiedByRoute(c) &&
+      adjacent(c).some(([x, y]) => traversable(deck(x, y)))
+    );
+  }
+  if (!traversable(c) || occupiedByRoute(c)) return false;
+  if (S.debris.some((d) => d.shoreX === c.x && d.shoreY === c.y)) return false;
+  const neighbors = adjacent(c)
+    .map(([x, y]) => deck(x, y))
+    .filter(traversable);
+  if (!neighbors.length) return false;
+  const seen = new Set([id(c.x, c.y), id(neighbors[0].x, neighbors[0].y)]);
+  const queue = [neighbors[0]];
+  while (queue.length)
+    for (const [x, y] of adjacent(queue.pop())) {
+      const k = id(x, y),
+        n = deck(x, y);
+      if (!seen.has(k) && traversable(n)) {
+        seen.add(k);
+        queue.push(n);
+      }
+    }
+  if (!neighbors.every((n) => seen.has(id(n.x, n.y)))) return false;
+  return adjacent(c).every(([x, y]) => {
+    const n = deck(x, y);
+    return (
+      !n ||
+      n.t < 0 ||
+      adjacent(n).some(
+        ([a, z]) => (a !== c.x || z !== c.y) && traversable(deck(a, z)),
+      )
+    );
+  });
 }
 
 function reach() {
@@ -909,13 +1085,15 @@ function speed(b) {
 }
 function job(b, j, c) {
   b.job = j;
-  b.path = route(b, c);
+  setPath(b, c);
   b.phase = "out";
   b.time = 0;
 }
 function idle(b) {
   b.job = null;
   b.path = [];
+  delete b.access;
+  delete b.from;
   b.phase = "idle";
   b.time = 0;
   b.carry = -1;
@@ -932,7 +1110,7 @@ function reservedTile(c, b) {
 function adjacentAccess(b, c) {
   return adjacent(c)
     .map(([x, y]) => deck(x, y))
-    .filter((n) => walkable(n) && route(b, n))
+    .filter((n) => traversable(n) && route(b, n))
     .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
 }
 function utilityDistance(c, field) {
@@ -967,6 +1145,7 @@ function chooseSite(t, b = depot) {
       hazard(c.contamination) < 0.8 &&
       route(b, c) &&
       !reservedTile(c, b) &&
+      canOccupy(c) &&
       (!(t === 16 || t === 17) || adjacent(c).some(([x, y]) => !deck(x, y))),
   );
   return options
@@ -1153,6 +1332,7 @@ function construct(b) {
           walkable(n) &&
           route(b, n) &&
           !reservedTile(n, b) &&
+          canOccupy(n) &&
           coastalSite(t, n),
       )
       .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
@@ -1163,9 +1343,11 @@ function construct(b) {
         (n) =>
           n.t >= 3 &&
           n.t !== t &&
-          count(n.t) > 1 &&
+          (count(n.t) > 1 || condition(n.health) === 0) &&
+          canOccupy(n) &&
           route(b, n) &&
           !reservedTile(n, b) &&
+          canOccupy(n) &&
           coastalSite(t, n),
       )
       .sort((a, z) => a.born - z.born)[0];
@@ -1192,7 +1374,7 @@ function construct(b) {
 function commission(b) {
   const { x, y, t } = b.job;
   deck(x, y).site = false;
-  invalidateUtilities();
+  invalidateRoutes();
   S.placed++;
   if (t === 5 && liveBots().length < 4) addBot(x, y);
   S.next = selectNext();
@@ -1249,7 +1431,7 @@ function intercept(b) {
   for (const d of S.debris) {
     if (d.claimed || d.retry > S.age || hazard(d.fire) > 0.18) continue;
     const c = deck(d.shoreX, d.shoreY);
-    if (!c || !walkable(c) || !route(b, c)) continue;
+    if (!traversable(c) || !route(b, c)) continue;
     const time = routeDuration(b, c);
     if (time < score) {
       best = { d, c };
@@ -1262,11 +1444,15 @@ function intercept(b) {
   }
 }
 function accessibleShore() {
-  return S.land.some(
-    (c) =>
-      walkable(c) &&
-      adjacent(c).some(([x, y]) => !deck(x, y)) &&
-      route(depot, c),
+  return liveBots().some(
+    (b) =>
+      route(b, depot) &&
+      S.land.some(
+        (c) =>
+          traversable(c) &&
+          adjacent(c).some(([x, y]) => !deck(x, y)) &&
+          route(b, c),
+      ),
   );
 }
 function processor(b, need) {
@@ -1283,7 +1469,7 @@ function recovery(b) {
       continue;
     let access = adjacent(c)
       .map(([x, y]) => deck(x, y))
-      .filter((n) => n && route(b, n))
+      .filter((n) => traversable(n) && route(b, n))
       .sort((a, z) => route(b, a).length - route(b, z).length)[0];
     if (!access) continue;
     c.pile.reserved = true;
@@ -1297,12 +1483,17 @@ function discard(b, need) {
   const available = S.land.filter(
     (c) => c.t === -1 && walkable(c) && route(b, c),
   );
-  const spots = available.filter((c) => !reservedTile(c, b));
+  const spots = available.filter(
+    (c) =>
+      !reservedTile(c, b) &&
+      (Math.round(b.x) !== c.x || Math.round(b.y) !== c.y) &&
+      !occupiedByRoute(c, b),
+  );
   if (!spots.length) {
     if (available.length) {
       // Wait for a real construction reservation to clear; do not lose a
       // load or strand an entire colony on a transient conflict.
-      b.phase = "sort";
+      b.phase = "wait-dump";
       b.time = 0.25;
       return;
     }
@@ -1323,6 +1514,7 @@ function discard(b, need) {
   path.pop();
   b.job = { kind: "dump", x: c.x, y: c.y, need };
   b.path = path;
+  b.access = path.at(-1) ?? { x: b.x, y: b.y };
   b.phase = "out";
   b.time = 0;
   signal("REJECTED / NEED " + plans[need][0].toUpperCase());
@@ -1366,7 +1558,8 @@ function manifest(b) {
   Object.assign(b.load, { kind, stages, out, need: stages[0] ?? 0 });
 }
 function sortLoad(b) {
-  const machine = deck(Math.round(b.x), Math.round(b.y));
+  const machine =
+    b.job.kind === "process" ? deck(b.job.x, b.job.y) : deck(depot.x, depot.y);
   if (machine && machine.t >= 0)
     machine.contamination = hazard(
       hazard(machine.contamination) +
@@ -1377,7 +1570,7 @@ function sortLoad(b) {
   // A processor removes exactly its own leading stage. Rejected material can
   // wait on a deck and be recovered later without losing the remaining chain.
   if (b.job.kind === "process" && b.load.stages.length) {
-    const c = deck(Math.round(b.x), Math.round(b.y));
+    const c = machine;
     if (c?.t === b.load.stages[0]) b.load.stages.shift();
     b.job = { kind: "sort" };
   }
@@ -1390,7 +1583,7 @@ function sortLoad(b) {
     }
     b.job = { kind: "process", x: machine.x, y: machine.y };
     b.phase = "return";
-    b.path = route(b, machine);
+    setPath(b, machine);
     b.time = 0;
     return;
   }
@@ -1407,7 +1600,14 @@ function sortLoad(b) {
 }
 // Disabled units remain visible until a newly built unit takes their slot.
 function addBot(x, y) {
-  const unit = bot(x, y);
+  const target = deck(x, y);
+  const access = traversable(target)
+    ? target
+    : adjacent({ x, y })
+        .map(([a, z]) => deck(a, z))
+        .find(traversable);
+  if (!access) return;
+  const unit = bot(access.x, access.y);
   unit.unitId = ++S.unitSerial;
   const retired = S.bots.findIndex((b) => !alive(b));
   if (retired >= 0) S.bots.splice(retired, 1);
@@ -1662,8 +1862,24 @@ function stepBot(b, dt) {
   if (!alive(b)) return;
   const standing = deck(Math.round(b.x), Math.round(b.y));
   if (standing) standing.lastVisit = S.age;
-  if (b.path?.length && !walkable(deck(b.path[0].x, b.path[0].y))) abandon(b);
-  if (b.job && !b.path?.length && !walkable(deck(b.x, b.y))) abandon(b);
+  if (b.path?.length && !traversable(deck(b.path[0].x, b.path[0].y))) {
+    // Invalidate an obstructed route before entering the cell. The previous
+    // centre is still physically accessible along the same cardinal edge.
+    const from = b.from ?? { x: Math.round(b.x), y: Math.round(b.y) };
+    delete b.from;
+    if (from) {
+      b.x = from.x;
+      b.y = from.y;
+    }
+    const goal = b.access && deck(b.access.x, b.access.y);
+    const alternate = goal && route(b, goal);
+    if (alternate && from) b.path = alternate;
+    else {
+      abandon(b);
+      return;
+    }
+  }
+  if (b.job && !b.path?.length && !traversable(deck(b.x, b.y))) abandon(b);
   const j = b.job;
   if (j?.kind === "haul" && !b.load && b.phase !== "return") {
     const cargo = S.debris.find((d) => d.uid === j.uid);
@@ -1728,7 +1944,10 @@ function stepBot(b, dt) {
       dy = n.y - b.y,
       dist = Math.hypot(dx, dy),
       step = dt * speed(b) * travelFactor(deck(n.x, n.y));
+    if (Number.isInteger(b.x) && Number.isInteger(b.y))
+      b.from = { x: b.x, y: b.y };
     if (dist <= step) {
+      delete b.from;
       b.x = n.x;
       b.y = n.y;
       b.path.shift();
@@ -1738,9 +1957,20 @@ function stepBot(b, dt) {
     }
     return;
   }
+  if (b.phase === "wait-dump") {
+    b.time -= dt;
+    if (b.time <= 0) discard(b, b.load.need);
+    return;
+  }
   if (b.phase === "sort") {
-    const machine = deck(Math.round(b.x), Math.round(b.y));
-    if (!operational(machine)) {
+    const machine =
+      b.job.kind === "process"
+        ? deck(b.job.x, b.job.y)
+        : deck(depot.x, depot.y);
+    if (
+      !operational(machine) ||
+      Math.abs(machine.x - b.x) + Math.abs(machine.y - b.y) !== 1
+    ) {
       if (b.load?.need) discard(b, b.load.need);
       else abandon(b);
       return;
@@ -1793,6 +2023,13 @@ function stepBot(b, dt) {
       return;
     }
     d.hooked = true;
+  }
+  if (
+    ["build", "refine", "fabricate"].includes(b.job.kind) &&
+    Math.abs(b.job.x - b.x) + Math.abs(b.job.y - b.y) !== 1
+  ) {
+    abandon(b);
+    return;
   }
   if (b.phase === "out") {
     b.phase = "work";
@@ -1876,7 +2113,11 @@ function stepBot(b, dt) {
   }
   if (b.job.kind === "dump") {
     const tile = deck(b.job.x, b.job.y);
-    if (!tile || tile.t !== -1 || !walkable(tile) || reservedTile(tile, b)) {
+    if (
+      !traversable(tile) ||
+      reservedTile(tile, b) ||
+      occupiedByRoute(tile, b)
+    ) {
       discard(b, b.load.need);
       return;
     }
@@ -1890,7 +2131,7 @@ function stepBot(b, dt) {
     signal("DECK BLOCKED");
     b.job = { kind: "retreat" };
     b.phase = "return";
-    b.path = route(b, depot);
+    setPath(b, depot);
     b.time = 0;
     return;
   }
@@ -1911,7 +2152,7 @@ function stepBot(b, dt) {
       return;
     }
     b.job = { kind: "process", x: machine.x, y: machine.y };
-    b.path = route(b, machine);
+    setPath(b, machine);
     b.time = 0;
     return;
   }
@@ -1924,7 +2165,7 @@ function stepBot(b, dt) {
     S.debris.splice(S.debris.indexOf(d), 1);
   } else b.carry = b.job.m;
   b.phase = "return";
-  b.path = route(b, depot);
+  setPath(b, depot);
 }
 function update(dt) {
   if (S.ended) return;

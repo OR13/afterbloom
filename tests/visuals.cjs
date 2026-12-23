@@ -282,51 +282,51 @@ const assert = require("node:assert/strict");
           frontPick = null;
         for (const c of cells.slice(0, 4)) {
           const [x, y] = grid(c.x, c.y);
-          for (const offset of [-0.4, -0.25, -0.1, 0.1, 0.25, 0.4]) {
-            bot.x = c.x + offset;
-            bot.y = c.y + offset;
+          const candidates = S.land.filter(
+            (k) =>
+              k.t < 0 &&
+              !k.site &&
+              !k.pile &&
+              Math.abs(k.x - c.x) + Math.abs(k.y - c.y) <= 3,
+          );
+          const positions = [];
+          for (const pos of candidates) {
+            positions.push([pos.x, pos.y]);
+            for (const [dx, dy] of dirs) {
+              const next = candidates.find(
+                (j) => j.x === pos.x + dx && j.y === pos.y + dy,
+              );
+              if (next)
+                for (const f of [0.25, 0.5, 0.75])
+                  positions.push([pos.x + dx * f, pos.y + dy * f]);
+            }
+          }
+          for (const [bx, by] of positions) {
+            bot.x = bx;
+            bot.y = by;
             const items = sceneSprites(),
               building = items.find((item) => item.c === c),
               unit = items.find((item) => item.b === bot);
-            const point = find(
-              (l) => {
-                if (offset < 0) return l[0].startsWith(plans[c.t][0] + " / ");
-                return l[0].startsWith("Unit ");
-              },
-              x,
-              y,
-              -9,
-              9,
-              -14,
-              4,
-            );
-            // Seek screen rounded pixels which belong to both opaque sprites.
-            for (let dy = -14; dy < 5; dy += 0.5)
-              for (let dx = -9; dx < 9; dx += 0.5) {
-                if ((offset < 0 && overlap) || (offset > 0 && frontPick))
-                  continue;
-                const p = at(x + dx, y + dy),
+            const [ux, uy] = grid(bx, by);
+            if (unit.x !== ux || unit.y !== uy)
+              throw Error(
+                "robot sprite feet displaced from traversable grid motion",
+              );
+            const behind = unit.depth < building.depth;
+            if ((behind && overlap) || (!behind && frontPick)) continue;
+            // A legal transit segment, not a synthetic position inside a building.
+            for (let dy = -11; dy <= 3; dy += 0.5)
+              for (let dx = -5; dx <= 5; dx += 0.5) {
+                const p = at(ux + dx, uy + dy),
                   xx = (p.x * w) / innerWidth - X,
                   yy = (p.y * h) / innerHeight - Y;
                 if (!spriteHit(building, xx, yy) || !spriteHit(unit, xx, yy))
                   continue;
                 const l = identify(p);
-                if (offset < 0 && l?.[0].startsWith(plans[c.t][0] + " / "))
-                  overlap = {
-                    x: p.x,
-                    y: p.y,
-                    label: l[0],
-                    x0: bot.x,
-                    y0: bot.y,
-                  };
-                if (offset > 0 && l?.[0].startsWith("Unit "))
-                  frontPick = {
-                    x: p.x,
-                    y: p.y,
-                    label: l[0],
-                    x0: bot.x,
-                    y0: bot.y,
-                  };
+                if (behind && l?.[0].startsWith(plans[c.t][0] + " / "))
+                  overlap = { x: p.x, y: p.y, label: l[0], x0: bx, y0: by };
+                if (!behind && l?.[0].startsWith("Unit "))
+                  frontPick = { x: p.x, y: p.y, label: l[0], x0: bx, y0: by };
               }
           }
           if (overlap && frontPick) break;
