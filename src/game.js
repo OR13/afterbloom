@@ -55,7 +55,8 @@ function ring(x, y, r, k) {
   }
 }
 // Cached world-space water blocks prevent expensive pixel generation during pan/zoom.
-const waterSize = 128;
+const waterSize = 96,
+  waterDensity = 2;
 function waterTile(tx, ty) {
   const id = tx + "," + ty;
   if (waterChunks.has(id)) {
@@ -65,34 +66,72 @@ function waterTile(tx, ty) {
     return value;
   }
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = waterSize;
+  const pixels = waterSize * waterDensity;
+  canvas.width = canvas.height = pixels;
   const q = canvas.getContext("2d"),
-    im = q.createImageData(waterSize, waterSize);
-  for (let y = 0; y < waterSize; y++)
-    for (let x = 0; x < waterSize; x++) {
-      const u = x + tx * waterSize,
-        v = y + ty * waterSize,
-        i = (y * waterSize + x) * 4;
-      const wave =
-        Math.sin(
-          v * 0.56 +
-            Math.sin(u * 0.085) * 1.3 +
-            Math.sin((u + v) * 0.034) * 1.5,
-        ) + Math.cos(v * 0.16 + Math.sin(u * 0.04) * 3);
-      const depth =
-        0.35 +
-        0.32 * Math.sin(u * 0.004 + v * 0.008) +
-        0.16 * Math.sin((u - v) * 0.021);
-      const haze = Math.max(0, 1 - Math.hypot(u / 260, v / 200));
-      const light =
-        0.24 +
-        depth * 0.35 +
-        wave * 0.047 +
-        rand(v * 300 + Math.floor(u / 4)) * 0.1 +
-        haze * 0.13;
-      im.data[i] = 4 + light * 12;
-      im.data[i + 1] = 9 + light * 24;
-      im.data[i + 2] = 10 + light * 23;
+    im = q.createImageData(pixels, pixels);
+  for (let y = 0; y < pixels; y++)
+    for (let x = 0; x < pixels; x++) {
+      const u = x / waterDensity + tx * waterSize,
+        v = y / waterDensity + ty * waterSize,
+        i = (y * pixels + x) * 4;
+      // A broad wind-driven height field, with a second crossed swell
+      // and broken capillary facets. Lighting is the slope of the surface,
+      // not uniform drawn stripes. Every sample is in world space.
+      const cross = u * 0.97 - v * 0.24 + Math.sin(v * 0.084) * 2.7;
+      const along =
+        u * 0.24 +
+        v * 0.97 +
+        Math.sin(u * 0.029 + v * 0.033) * 5.4 +
+        Math.sin(u * 0.11 - v * 0.055) * 1.4;
+      const big = Math.sin(
+        along * 0.094 +
+          Math.sin(cross * 0.041) * 1.7 +
+          Math.sin(cross * 0.013 + along * 0.021) * 1.8,
+      );
+      const mid = Math.sin(
+        along * 0.255 + Math.sin(cross * 0.074 + along * 0.021) * 2.3,
+      );
+      const fine = Math.sin(along * 0.79 + Math.sin(cross * 0.29) * 1.4);
+      const fleck = Math.sin(
+        cross * 0.69 + along * 0.26 + Math.sin(cross * 0.17 - along * 0.25) * 2,
+      );
+      const turbulence =
+        Math.sin(u * 0.019 + v * 0.033) + Math.sin(u * 0.057 - v * 0.019);
+      const basin =
+        Math.sin(u * 0.006 + v * 0.008) * Math.cos(v * 0.009 - u * 0.004);
+      const ridge = Math.max(0, big * 0.58 + mid * 0.32 + fine * 0.1);
+      const sheltered = 0.56 + 0.24 * turbulence;
+      // Dark trough, cold pewter facet, slight algae in sheltered bands.
+      let lum = Math.max(
+        0,
+        0.15 +
+          basin * 0.075 +
+          big * 0.04 +
+          mid * 0.038 +
+          fine * 0.026 +
+          ridge * ridge * 0.095 +
+          Math.max(0, fine + fleck - 0.72) * 0.064,
+      );
+      const crest = fine * 0.57 + mid * 0.27 + fleck * 0.16,
+        cap = crest > 0.69 && ridge > 0.28 && turbulence > 0.21;
+      // Grain and tiny elongated cold crest highlights remain quantized to
+      // intentional half-world-pixel facets at zoom; not smooth blur.
+      const speck = rand(
+        Math.floor(cross * 1.25) * 397 +
+          Math.floor(along * 2.1) * 83 +
+          S.art.seed,
+      );
+      if (cap) lum += 0.065 + Math.max(0, speck - 0.64) * 0.1;
+      else if (crest < -0.6) lum -= 0.024;
+      // Quantize to a restrained palette: slope faces terminate as
+      // clearly stepped pixels instead of cloudy continuous shading.
+      const band = Math.floor(Math.max(0, lum) * 19);
+      lum = (band + (cap && speck > 0.63 ? 1 : 0)) / 19;
+      const green = Math.floor(Math.max(0, sheltered) * 4) / 8;
+      im.data[i] = Math.floor(5 + lum * 53 + green * 2);
+      im.data[i + 1] = Math.floor(10 + lum * 80 + green * 7);
+      im.data[i + 2] = Math.floor(12 + lum * 78 + green * 3);
       im.data[i + 3] = 255;
     }
   q.putImageData(im, 0, 0);
@@ -118,7 +157,7 @@ function fit() {
     0.72,
     manualScale ??
       Math.min(
-        innerWidth / (right - left + (innerWidth < 600 ? 20 : 100)),
+        innerWidth / (right - left + (innerWidth < 600 ? 32 : 150)),
         innerHeight / (bottom - top + (innerWidth < 600 ? 100 : 160)),
         5.2,
       ) * zoom,
@@ -128,7 +167,7 @@ function fit() {
   h = Math.round(innerHeight / scale);
   renderDensity = Math.max(
     1,
-    Math.min(3, Math.floor(Math.sqrt(2400000 / (w * h)))),
+    Math.min(scale >= 5 ? 3 : 2, Math.floor(Math.sqrt(2000000 / (w * h)))),
   );
   if (screenMap.width !== w * renderDensity)
     screenMap.width = w * renderDensity;
@@ -141,9 +180,11 @@ function fit() {
     waterChunks.clear();
   }
   ocean ??= document.createElement("canvas");
-  if (ocean.width !== w) ocean.width = w;
-  if (ocean.height !== h) ocean.height = h;
+  const od = Math.min(renderDensity, waterDensity);
+  if (ocean.width !== w * od) ocean.width = w * od;
+  if (ocean.height !== h * od) ocean.height = h * od;
   const q = ocean.getContext("2d");
+  q.setTransform(od, 0, 0, od, 0, 0);
   q.imageSmoothingEnabled = false;
   for (
     let ty = Math.floor(-Y / waterSize);
@@ -155,32 +196,13 @@ function fit() {
       tx < Math.ceil((w - X) / waterSize);
       tx++
     )
-      q.drawImage(waterTile(tx, ty), X + tx * waterSize, Y + ty * waterSize);
-  // World-anchored scratch streaks: same water coordinates before and after pan/zoom.
-  for (let v = Math.floor(-Y / 5) * 5; v < h - Y; v += 5)
-    for (let u = Math.floor(-X / 10) * 10; u < w - X; u += 10) {
-      const i = u * 113 + v * 79 + S.art.seed;
-      if (rand(i) < 0.28) continue;
-      const x = X + u + rand(i + 1) * 8,
-        y = Y + v + rand(i + 2) * 4,
-        n = rand(i + 3) * 9;
-      q.fillStyle = rand(i + 4) < 0.55 ? "#00061236" : "#62757812";
-      q.fillRect(x | 0, y | 0, 1 + (n | 0), 1);
-      q.fillRect((x + n) | 0, (y - 1) | 0, 1 + ((n * 0.6) | 0), 1);
-    }
-  // Slicks and windblown litter settle in different places in each sector.
-  const pick = stream(S.art.seed ^ 719);
-  for (let j = 0; j < 82; j++) {
-    const x = X + pick(1400) - 700,
-      y = Y + pick(1000) - 500;
-    for (let i = 0; i < 19; i++) {
-      const z = pick(12) - 6;
-      q.fillStyle = ["#070b10a1", "#39302136", "#30393235", "#35271e38"][
-        pick(4)
-      ];
-      q.fillRect(x + pick(19) - 10, y + z, pick(19) + 2, 1);
-    }
-  }
+      q.drawImage(
+        waterTile(tx, ty),
+        X + tx * waterSize,
+        Y + ty * waterSize,
+        waterSize,
+        waterSize,
+      );
   // Half-submerged rafts of wreckage at the limits of the lit water.
   wrecks = [];
   for (let j = 0; j < 16; j++) {
@@ -214,91 +236,139 @@ function lamp(x, y, color, r) {
 function weatherSeverity() {
   return Math.max(0, Math.min(1, S.weather?.severity ?? 0.35));
 }
+let seaSurface = null,
+  seaFrameKey = "",
+  seaFrameAt = -Infinity;
 function sea() {
-  p.drawImage(ocean, -X, -Y);
-  // Sparse surface glints ride wave crests instead of filling open water
-  // with evenly spaced pixel confetti.
-  for (let i = 1; i < (w * h) / 1250; i++) {
-    const xx = rand(i * 91) * w - X,
-      yy = rand(i * 47 + 37) * h - Y;
-    const f = Math.sin(t * 0.8 + i * 19 + yy * 0.14);
-    if (f > 0.75)
-      worldStroke(
-        [
-          [xx, yy],
-          [xx + 2 + rand(i + 4) * 4, yy + 0.35],
-        ],
-        "#7d96912f",
-        0.45,
-      );
+  p.drawImage(ocean, -X, -Y, w, h);
+  const density = Math.min(2, renderDensity);
+  if (!seaSurface) seaSurface = document.createElement("canvas");
+  const key = [
+    w,
+    h,
+    X,
+    Y,
+    density,
+    S.art.seed,
+    S.land.length,
+    Math.round(weatherSeverity() * 20),
+  ].join("/");
+  if (seaSurface.width !== w * density || seaSurface.height !== h * density) {
+    seaSurface.width = w * density;
+    seaSurface.height = h * density;
+    seaFrameKey = "";
   }
-  // Wind stretches swell crests across the water. World-anchored, gently
-  // evolving curves remain coherent when the camera moves or zooms.
-  for (let gy = Math.floor(-Y / 32) * 32; gy < h - Y + 32; gy += 32) {
-    for (let gx = Math.floor(-X / 48) * 48; gx < w - X + 48; gx += 48) {
-      const n = gx * 71 + gy * 113 + S.art.seed;
-      if (rand(n) < 0.18) continue;
-      const cx = gx + rand(n + 1) * 32,
-        cy = gy + rand(n + 2) * 23;
-      const phase = t * (0.55 + weatherSeverity() * 0.9) + rand(n + 3) * 6.28;
-      const len = 23 + rand(n + 4) * 28;
-      const crest = [];
-      for (let j = 0; j <= 8; j++) {
-        const f = j / 8;
-        crest.push([
-          cx + len * f,
-          cy +
-            Math.sin(f * 3.7 + phase) * (1.1 + weatherSeverity() * 2.6) +
-            f * 1.4,
-        ]);
+  // Sea is a secondary atmospheric layer. Eight coherent frames a second
+  // suffice while robots, sprites and their picks remain at full game fps.
+  if (key !== seaFrameKey || t < seaFrameAt || t - seaFrameAt > 0.125) {
+    seaFrameKey = key;
+    seaFrameAt = t;
+    const main = p;
+    p = seaSurface.getContext("2d");
+    p.setTransform(1, 0, 0, 1, 0, 0);
+    p.clearRect(0, 0, seaSurface.width, seaSurface.height);
+    p.imageSmoothingEnabled = false;
+    p.setTransform(density, 0, 0, density, X * density, Y * density);
+    try {
+      paintSeaMotion();
+    } finally {
+      p = main;
+    }
+  }
+  p.drawImage(seaSurface, -X, -Y, w, h);
+}
+function paintSeaMotion() {
+  const severity = weatherSeverity(),
+    drift = t * (1.7 + severity * 2.4);
+  // Fresnel-like ribbons follow one directional moving swell field. The
+  // cross section has a shadowed trough, wider moving midtone face and
+  // broken sharp lead facets; not an outline or repeated sine-line.
+  const pitch = 11 + severity * 5;
+  const min = -Y - h * 0.24 - 40,
+    max = h - Y + h * 0.24 + 40;
+  const minX = Math.floor((-X - 36) / 29) * 29,
+    maxX = w - X + 29;
+  for (
+    let row = Math.floor((min - drift) / pitch);
+    row < Math.ceil((max - drift) / pitch);
+    row++
+  ) {
+    const base = row * pitch + drift + Math.sin(row * 1.17) * 2.7;
+    for (let gx = minX; gx < maxX; gx += 29) {
+      const key = row * 1393 + gx * 113 + S.art.seed;
+      // Keep gaps and broad crossing swells, not evenly spaced parallel strokes.
+      const f = rand(key + 2);
+      if (f < 0.31) continue;
+      const cx = gx + rand(key + 1) * 16,
+        len = 8 + rand(key + 3) * 23;
+      const crest = [],
+        trough = [],
+        face = [];
+      const phase = base * 0.038 + rand(row + S.art.seed) * 3.4;
+      for (let i = 0; i <= 9; i++) {
+        const s = i / 9,
+          u = cx + len * s;
+        const cy =
+          base -
+          0.24 * u +
+          Math.sin(u * 0.039 + phase) * (2.6 + severity * 3) +
+          Math.sin(u * 0.082 + row) * 1.6 +
+          Math.sin(u * 0.19 + row * 0.72) * 0.7;
+        crest.push([u, cy]);
+        const thickness =
+          (0.65 + severity * 1.05) *
+            Math.sin(Math.PI * s) *
+            (0.65 + rand(key + i * 83) * 0.6) +
+          0.16;
+        trough.push([u + 0.3, cy - thickness * 0.86]);
+        face.push([u - 0.25, cy + thickness * 1.7]);
       }
-      worldStroke(
-        crest.map(([x, y]) => [x, y + 1.5]),
-        "#08191e6c",
-        1.6,
+      worldPoly(
+        [...trough, ...crest.slice().reverse()],
+        "rgba(3,12,15," + (0.12 + 0.11 * f) + ")",
       );
-      worldStroke(crest.slice(1, 5), "#38534e50", 0.75);
-      if (Math.sin(phase + 0.91) > 0.0)
-        worldStroke(crest.slice(6), "#38534e42", 0.65);
-      if (Math.sin(phase) > 0.4) {
-        worldStroke(crest.slice(2, 7), "#58767262", 0.65);
+      worldPoly(
+        [...crest, ...face.slice().reverse()],
+        "rgba(67,91,88," + (0.08 + 0.1 * f + 0.08 * severity) + ")",
+      );
+      // Within a windy crest, individual narrow side-lit facets (subtle at calm).
+      for (let i = 1; i < 8; i++) {
+        const r = rand(key + i * 51);
+        if (r < 0.83 - severity * 0.24) continue;
+        const [x, y] = crest[i],
+          [u, v] = crest[i + 1];
         worldStroke(
-          crest.slice(4, 6).map(([x, y]) => [x, y + 0.7]),
-          "#84948350",
-          0.32,
+          [
+            [x, y],
+            [x + (u - x) * (0.32 + 0.37 * r), y + (v - y) * (0.32 + 0.37 * r)],
+          ],
+          "rgba(131,154,141," + (0.16 + 0.27 * severity) + ")",
+          0.48 + severity * 0.28,
         );
       }
     }
   }
-  // Small uncollectable flecks are ordinary surface grime, never salvage.
-  for (let j = 0; j < 16; j++) {
-    let a = rand(S.art.seed + j),
-      b = rand(S.art.seed - j * 17);
-    let x = ((a * w + t * 1.8) % w) - X,
-      y = b * h - Y + Math.sin(t * 0.4 + j);
-    for (let l = 0; l < 4; l++) {
-      box(
-        x + rand(j * 44 + l) * 12,
-        y + rand(j * 19 + l) * 6,
-        (l % 3) + 1,
-        1,
-        ["#554637", "#323532", "#423630", "#757060"][l],
-      );
-    }
+  // Pools of dirty water sit at leaking shore and are swept downcurrent.
+  // Draw translucent irregular patches only from real coastal pollution.
+  for (const c of S.land) {
+    const dirty = Number(c.contamination) || 0;
+    if (dirty < 0.09) continue;
+    const [cx, cy] = grid(c.x, c.y);
+    edges(c, (a, b, u, v, front) => {
+      if (!front) return;
+      const x = (a + u) * 0.5,
+        y = (b + v) * 0.5 + shoreDepth((a + u) * 0.5, (b + v) * 0.5);
+      const k = 1 + dirty * 2;
+      p.save();
+      p.translate(x + 8 * k, y + 4 * k);
+      p.rotate(0.29);
+      p.scale(1, 0.44);
+      halo(0, 0, 10 * k, "rgba(76,87,43," + (0.17 + dirty * 0.15) + ")");
+      halo(-5, 0, 7 * k, "rgba(43,63,39," + (0.12 + dirty * 0.14) + ")");
+      p.restore();
+    });
   }
-  for (let c of S.land) {
-    let [x, y] = grid(c.x, c.y);
-    if (deck(c.x + 1, c.y) && deck(c.x, c.y + 1)) continue;
-    let glow = (c.x + c.y) % 2 === 0;
-    for (let j = 0; j < 44; j++) {
-      let n = rand(j * 83 + x + 4),
-        a = y + 10 + ((j * 1.73 + t * 2) % 42);
-      let u = x + (n - 0.5) * (14 + j * 0.52) + Math.sin(j * 2 + t * 2) * 3;
-      p.globalAlpha = (1 - (a - y - 10) / 42) * (0.2 + 0.5 * n);
-      box(u, a, (j % 6) + 1, 1, glow ? "#b95927" : "#6d7566");
-    }
-    p.globalAlpha = 1;
-  }
+  paintShoreSurf();
 }
 function diamond(x, y, k) {
   for (let i = -8; i <= 8; i++)
@@ -336,197 +406,443 @@ function worldStroke(points, color, width = 0.6) {
   p.lineJoin = "round";
   p.stroke();
 }
-function shoreDepth(x, y) {
-  return (
-    18 +
-    4 * Math.sin(x * 0.08 + y * 0.04) +
-    4 * rand(x * 71 + y * 37 + S.art.seed)
-  );
+// All tiles have a shared water plane. Natural shores flare into a talus
+// slope; reclaimed platforms have vertical legs terminating at that plane.
+const waterLevel = 14;
+function shoreDepth() {
+  return waterLevel;
 }
-function cliff(c, a, b, u, v, surfOnly = false, front = true) {
-  if (c.site || (!surfOnly && c.born !== undefined)) return;
-  const n = c.x * 113 + c.y * 97 + a * 11 + u * 13 + S.art.seed;
-  const depthA = c.born === undefined ? shoreDepth(a, b) : 20,
-    depthB = c.born === undefined ? shoreDepth(u, v) : 20;
-  const dx = u - a,
-    dy = v - b;
-  const rock = [];
-  const count = 5;
-  for (let j = 0; j <= count; j++) {
-    const f = j / count,
-      x = a + dx * f,
-      y = b + dy * f;
-    const drift = j === 0 || j === count ? 0 : (rand(n + j * 61) - 0.5) * 4;
-    rock.push([
-      x + drift,
-      y + depthA * (1 - f) + depthB * f + Math.sin(j * 2 + n) * 2,
-    ]);
-  }
-  // Irregular foam on exposed coast, not a continuous bright rim. Strong
-  // weather raises the water wash and spreads chemical slicks below deck.
-  const [cx, cy] = grid(c.x, c.y),
-    mx = (a + u) / 2 - cx,
-    my = (b + v) / 2 - cy;
-  if (
-    surfOnly &&
-    !deck(
-      c.x + Math.round(mx / 16 + my / 8),
-      c.y + Math.round(-mx / 16 + my / 8),
-    )
-  ) {
-    const severity = weatherSeverity();
-    const normalX = Math.sign(mx),
-      normalY = Math.sign(my);
-    // Water lies at the bottom of the cliff or piles. Each breaker has a
-    // dark leading trough and discontinuous curled white/green foam. Far-side
-    // contact is hidden by the deck naturally, not drawn along roof height.
-    function breakArc(start, len, distance, phase, alpha, band) {
-      const crest = [],
-        wash = [];
-      for (let k = 0; k <= 7; k++) {
-        const f = start + (len * k) / 7;
-        const base = a + dx * f,
-          baseY = b + dy * f + depthA * (1 - f) + depthB * f;
-        const arc =
-          Math.sin((Math.PI * k) / 7) * (1.1 + severity * 2.1) +
-          0.55 * Math.sin(k * 2.1 + n + band);
-        const offset = distance + arc;
-        const x = base + normalX * offset * 0.82;
-        const y = baseY + normalY * offset * 0.52;
-        crest.push([x, y]);
-        wash.push([
-          x + normalX * (1.4 + severity * 0.7),
-          y + normalY * (0.8 + severity * 0.5),
-        ]);
-      }
-      worldPoly(
-        [...crest, ...wash.slice().reverse()],
-        "rgba(72,104,101," + alpha * 0.19 + ")",
-      );
-      worldStroke(
-        wash,
-        "rgba(8,25,30," + alpha * 0.4 + ")",
-        1.4 + severity * 0.7,
-      );
-      worldStroke(
-        crest,
-        "rgba(137,168,156," + alpha * 0.56 + ")",
-        0.65 + severity * 0.55,
-      );
-      // Windward portion breaks into a few whitecaps, never a bright full outline.
-      const foamed = crest.slice(2, 5);
-      if (phase > 0.24)
-        worldStroke(
-          foamed,
-          "rgba(190,210,193," + alpha * 0.53 + ")",
-          0.45 + severity * 0.5,
-        );
-      for (let k = 0; k < 5; k++) {
-        if (rand(n + band * 97 + k * 53) < 0.27) continue;
-        const i = (2 + k) % crest.length;
-        const [x, y] = crest[i];
-        p.fillStyle = "rgba(170,192,179," + alpha * 0.35 + ")";
-        p.fillRect(
-          x + normalX * rand(n + k + band) * 1.5,
-          y + normalY * rand(n + k * 7 + band),
-          0.5,
-          0.35,
-        );
-      }
-    }
-    // Near water contact: smaller broken surge under rock and around pier feet.
-    for (let j = 0; j < 2; j++) {
-      const phase = 0.5 + 0.5 * Math.sin(t * (0.8 + severity) + n + j * 2.7);
-      if (phase < 0.12 && !severity) continue;
-      breakArc(
-        j * 0.46 + rand(n + j * 81) * 0.08,
-        0.25 + rand(n + j * 71) * 0.17,
-        2 + phase * 2.3,
-        phase,
-        0.4 + severity * 0.45,
-        j,
-      );
-    }
-    // Offshore bands approach the coast along its projected outward normal.
-    for (let band = 1; band <= 3; band++) {
-      const phase =
-        (t * (0.32 + severity * 0.4) + rand(n + band * 97) + band * 0.29) % 1;
-      const distance = 4 + band * 5 + (1 - phase) * (5 + severity * 12);
-      const fade = Math.sin(Math.PI * phase) * (0.36 + severity * 0.47);
-      const start = rand(n + band * 111) * 0.2;
-      breakArc(
-        start,
-        0.48 + rand(n + band * 67) * 0.24,
-        distance,
-        phase,
-        fade,
-        band + 2,
-      );
-    }
-    const dirty = Math.max(
-      Number(c.contamination) || 0,
-      0.12 + rand(n + 73) * 0.1,
-    );
-    for (let j = 0; j < 7; j++) {
-      let f = rand(n + j * 61),
-        xx = a + dx * f,
-        yy = b + dy * f + depthA * (1 - f) + depthB * f + 5 + j * 0.65;
-      if (rand(n + j * 3) > dirty * 2) continue;
-      worldPoly(
-        [
-          [xx - 4, yy],
-          [xx + 1, yy - 1],
-          [xx + 6, yy + 1],
-          [xx + 2, yy + 2],
-        ],
-        dirty > 0.45 ? "#46562d76" : "#38412c50",
-      );
-    }
-  }
-  if (surfOnly) return;
-  worldPoly(
-    [[a, b + 5], [u, v + 5], ...rock.slice().reverse()],
-    "#242d32",
-    "#142129",
-    0.65,
+let coastCacheKey = "",
+  coastCache = [],
+  naturalShoreSurface = null,
+  naturalShoreKey = "";
+function coastProfiles() {
+  const key =
+    S.art.seed +
+    "/" +
+    S.land
+      .map((c) =>
+        [c.x, c.y, c.born === undefined ? "r" : "p", !!c.site].join(","),
+      )
+      .join(";");
+  if (key === coastCacheKey) return coastCache;
+  coastCacheKey = key;
+  const original = new Set(
+    S.land
+      .filter((c) => c.born === undefined && !c.site)
+      .map((c) => c.x + "," + c.y),
   );
-  for (let j = 0; j < count; j++) {
-    const f = j / count,
-      g = (j + 1) / count;
-    const p0 = [a + dx * f, b + dy * f + 5 + Math.sin(j * 2.5 + n) * 1.2],
-      p1 = [a + dx * g, b + dy * g + 5 + Math.sin((j + 1) * 2.5 + n) * 1.2];
-    const r0 = rock[j],
-      r1 = rock[j + 1];
-    const split = [
-      (p0[0] + r0[0]) * 0.5 + (rand(n + j * 77) - 0.5) * 2,
-      (p0[1] + r0[1]) * 0.5,
-    ];
-    const split1 = [
-      (p1[0] + r1[0]) * 0.5 + (rand(n + j * 81) - 0.5) * 2,
-      (p1[1] + r1[1]) * 0.5,
-    ];
-    const shades =
-      u < a
-        ? ["#283033", "#393f3e", "#222b32", "#303737"]
-        : ["#202b31", "#2d373b", "#19242b", "#2c353a"];
-    worldPoly(
-      [p0, p1, split1, split],
-      shades[Math.floor(rand(n + j * 13) * 4)],
+  const result = [],
+    corners = new Map();
+  function corner(x, y, normal) {
+    const id = x + "," + y;
+    if (corners.has(id)) return corners.get(id);
+    const a = x / 32 + y / 16,
+      b = -x / 32 + y / 16;
+    const adjacent = [];
+    for (const u of [Math.floor(a), Math.ceil(a)])
+      for (const v of [Math.floor(b), Math.ceil(b)])
+        if (original.has(u + "," + v)) adjacent.push([u, v]);
+    // Adjacent natural faces agree at the same projected corner. No gaps
+    // between decorative shoreline islands or overlapping independent bases.
+    let du =
+      a -
+      adjacent.reduce((acc, c) => acc + c[0], 0) / Math.max(1, adjacent.length);
+    let dv =
+      b -
+      adjacent.reduce((acc, c) => acc + c[1], 0) / Math.max(1, adjacent.length);
+    let length = Math.hypot(du, dv);
+    if (length < 0.001) {
+      [du, dv] = normal;
+      length = Math.hypot(du, dv) || 1;
+    }
+    const [sx, sy] = grid(du / length, dv / length);
+    const spread = 0.49 + rand(x * 71 + y * 113 + S.art.seed) * 0.18;
+    const p = [x + sx * spread, y + waterLevel + sy * spread];
+    corners.set(id, p);
+    return p;
+  }
+  for (const c of S.land) {
+    if (c.site) continue;
+    const natural = c.born === undefined,
+      [cx, cy] = grid(c.x, c.y);
+    edges(
+      c,
+      (a, b, u, v, front) => {
+        const mx = (a + u) / 2 - cx,
+          my = (b + v) / 2 - cy;
+        const normal = [
+          Math.round(mx / 16 + my / 8),
+          Math.round(-mx / 16 + my / 8),
+        ];
+        const wet = !deck(c.x + normal[0], c.y + normal[1]);
+        const code = S.art.seed + c.x * 127 + c.y * 241 + a * 61 + v * 83;
+        const [nx, ny] = grid(...normal),
+          m = Math.hypot(nx, ny) || 1,
+          out = [nx / m, ny / m];
+        const top = [],
+          mid = [],
+          foot = [];
+        const start = natural ? corner(a, b, normal) : [a, b + waterLevel];
+        const end = natural ? corner(u, v, normal) : [u, v + waterLevel];
+        const count = 7;
+        for (let j = 0; j <= count; j++) {
+          const f = j / count,
+            x = a + (u - a) * f,
+            y = b + (v - b) * f;
+          const variation =
+            !natural || j === 0 || j === count
+              ? 0
+              : (rand(code + j * 59) - 0.45) * 3.7;
+          top.push([x, y]);
+          const tx = start[0] + (end[0] - start[0]) * f + out[0] * variation;
+          const ty = start[1] + (end[1] - start[1]) * f + out[1] * variation;
+          foot.push(j === 0 ? start : j === count ? end : [tx, ty]);
+          const r =
+            0.49 +
+            (j === 0 || j === count ? 0 : (rand(code + j * 37) - 0.5) * 0.2);
+          mid.push([x + (tx - x) * r, y + (ty - y) * r]);
+        }
+        const rocks = [];
+        if (natural && wet) {
+          for (let i = 0; i < foot.length - 1; i++) {
+            if (rand(code + i * 77) < 0.12) continue;
+            const a = foot[i],
+              b = foot[i + 1],
+              f = 0.2 + rand(code + i * 67) * 0.6;
+            const x = a[0] + (b[0] - a[0]) * f + out[0] * 0.15,
+              y = a[1] + (b[1] - a[1]) * f + out[1] * 0.15;
+            const r = 1.4 + rand(code + i * 109) * 1.9;
+            rocks.push([
+              [x - r, y - 0.4],
+              [x - r * 0.58, y - r * 0.86],
+              [x + r * 0.35, y - r * 0.72],
+              [x + r, y + 0.08],
+              [x + r * 0.62, y + r * 0.68],
+              [x - r * 0.3, y + r * 0.55],
+            ]);
+          }
+        }
+        result.push({
+          c,
+          code,
+          rocks,
+          normal,
+          out,
+          natural,
+          wet,
+          front,
+          top,
+          mid,
+          foot,
+        });
+      },
+      natural,
     );
+  }
+  coastCache = result.sort(
+    (a, b) =>
+      Number(a.front) - Number(b.front) ||
+      a.top[0][1] + a.top.at(-1)[1] - (b.top[0][1] + b.top.at(-1)[1]),
+  );
+  return coastCache;
+}
+function drawCoastRock(profile) {
+  const { top, mid, foot, code, front, out } = profile;
+  if (!profile.natural) return;
+  const contour = [...top, ...foot.slice().reverse()];
+  // Bedrock is a single dark mass. Large basalt boulders overlap in
+  // stepped strata above it; their steep shaded faces and cracked tops
+  // are separate surfaces, not broad repeated olive retaining panels.
+  worldPoly(contour, "#182327");
+  function boulder(x, y, rx, ry, n, wet) {
+    const tilt = (rand(n + 3) - 0.5) * 1.45;
+    const points = [
+      [x - rx, y + 0.2],
+      [x - rx * 0.62, y - ry * 0.78 + tilt],
+      [x + rx * 0.05, y - ry],
+      [x + rx * 0.74, y - ry * 0.55 - tilt],
+      [x + rx, y + 0.12],
+      [x + rx * 0.48, y + ry * 0.49],
+      [x - rx * 0.4, y + ry * 0.43],
+    ];
+    const p0 = points[0],
+      p1 = points[1],
+      p2 = points[2],
+      p3 = points[3],
+      p4 = points[4];
+    const split = [x + rx * 0.14, y - ry * 0.22],
+      ridge = [x - rx * 0.44, y - ry * 0.12 + tilt * 0.38];
+    worldPoly(points, wet ? "#16252a" : "#1a2428");
+    const lit = rand(n + 53);
     worldPoly(
-      [split, split1, r1, r0],
-      shades[Math.floor(rand(n + j * 17 + 3) * 4)],
-      "#222b30",
-      0.4,
+      [p0, p1, p2, split, ridge],
+      lit > 0.67 ? "#465153" : lit > 0.32 ? "#364447" : "#2c3a3c",
     );
-    worldStroke([p0, split, r0], "#20292e", 0.65);
-    if (j % 2 === 0)
+    worldPoly([p2, p3, p4, split], lit > 0.54 ? "#2b393c" : "#223034");
+    worldPoly(
+      [ridge, split, p4, points[5], points[6], p0],
+      wet ? "#1b2a2d" : "#243235",
+    );
+    if (lit > 0.27) worldStroke([p1, p2, split], "#65777586", 0.53);
+    if (lit > 0.68)
       worldStroke(
-        [split, [split[0] + (r1[0] - split[0]) * 0.4, split[1] + 3]],
-        "#7f71636c",
-        0.5,
+        [ridge, split, [split[0] + rx * 0.23, split[1] + ry * 0.27]],
+        "#111d21",
+        0.64,
       );
   }
+  p.save();
+  p.beginPath();
+  contour.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+  p.closePath();
+  p.clip();
+  // Three staggered rows of larger rock masses, varying size, angle,
+  // offset and shading. This reads as rubble talus even close up.
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < top.length - 1; i++) {
+      const n = code + row * 193 + i * 71,
+        f = 0.12 + rand(n + 17) * 0.75;
+      const along =
+        (row === 0 ? 0.17 : row === 1 ? 0.49 : 0.82) +
+        (rand(n + 51) - 0.5) * 0.22;
+      const a = top[i],
+        b = top[i + 1],
+        m = foot[i],
+        k = foot[i + 1];
+      const ux = a[0] + (b[0] - a[0]) * f,
+        uy = a[1] + (b[1] - a[1]) * f;
+      const vx = m[0] + (k[0] - m[0]) * f,
+        vy = m[1] + (k[1] - m[1]) * f;
+      const x = ux + (vx - ux) * along,
+        y = uy + (vy - uy) * along;
+      const rx = 2.65 + rand(n + 2) * 2.4,
+        ry = 2.05 + rand(n + 41) * 2.0;
+      boulder(x, y, rx, ry, n, row === 2);
+    }
+  }
+  p.restore();
+  // Interlocked toe boulders protrude into water, casting a dark submerged
+  // shadow below their sheer wet side. They're not isolated ovals.
+  for (let i = 0; i < profile.rocks.length; i++) {
+    const rock = profile.rocks[i],
+      x = rock.reduce((acc, c) => acc + c[0], 0) / rock.length,
+      y = rock.reduce((acc, c) => acc + c[1], 0) / rock.length;
+    worldPoly(rock, "#17282b");
+    worldPoly([rock[0], rock[1], rock[2], rock[3], [x, y - 0.35]], "#3b5051");
+    worldPoly([rock[0], [x, y - 0.35], rock[3], rock[4], rock[5]], "#223437");
+    if (rand(code + i * 49) > 0.27)
+      worldStroke([rock[1], rock[2]], "#6b7f78a0", 0.54);
+  }
+  if (front && profile.wet && rand(code + 137) > 0.67) {
+    // One lodged bent piece of rebar in a crevice, not fleck noise.
+    const i = foot.length - 3,
+      [x0, y0] = foot[i],
+      [u, v] = mid[i],
+      x = x0 + (u - x0) * 0.48,
+      y = y0 + (v - y0) * 0.48;
+    worldStroke(
+      [
+        [x - 1.6, y + 0.5],
+        [x, y - 1.2],
+        [x + 1.3, y - 2.4],
+        [x + 2.2, y - 0.7],
+      ],
+      "#6b5340",
+      0.65,
+    );
+  }
+}
+function naturalShore() {
+  const profiles = coastProfiles(),
+    d = Math.min(renderDensity, 2),
+    key = [coastCacheKey, w, h, X, Y, d].join("/");
+  if (!naturalShoreSurface)
+    naturalShoreSurface = document.createElement("canvas");
+  if (
+    naturalShoreSurface.width !== w * d ||
+    naturalShoreSurface.height !== h * d
+  ) {
+    naturalShoreSurface.width = w * d;
+    naturalShoreSurface.height = h * d;
+    naturalShoreKey = "";
+  }
+  if (key !== naturalShoreKey) {
+    naturalShoreKey = key;
+    const original = p;
+    p = naturalShoreSurface.getContext("2d");
+    p.setTransform(1, 0, 0, 1, 0, 0);
+    p.clearRect(0, 0, naturalShoreSurface.width, naturalShoreSurface.height);
+    p.setTransform(d, 0, 0, d, X * d, Y * d);
+    p.imageSmoothingEnabled = false;
+    try {
+      profiles.forEach(drawCoastRock);
+    } finally {
+      p = original;
+    }
+  }
+  p.drawImage(naturalShoreSurface, -X, -Y, w, h);
+}
+function paintShoreSurf() {
+  const severity = weatherSeverity();
+  for (const profile of coastProfiles()) {
+    const { foot, natural, wet, code, out, front } = profile;
+    if (!wet) continue;
+    if (!natural) {
+      // Each pillar interrupts the water surface with a local eddy,
+      // rather than a long wave following an imaginary solid vertical wall.
+      if (!front) continue;
+      for (const f of [0.16, 0.84]) {
+        const a = foot[0],
+          b = foot.at(-1),
+          x = a[0] + (b[0] - a[0]) * f,
+          y = a[1] + (b[1] - a[1]) * f;
+        const phase = 0.5 + 0.5 * Math.sin(t * 1.4 + code + f * 9);
+        worldStroke(
+          [
+            [x - 2.7, y + 0.1],
+            [x - 1.5, y + 1.3],
+            [x + 0.7, y + 1.65],
+            [x + 2.8, y + 0.8],
+          ],
+          "rgba(102,135,123," + (0.32 + phase * 0.19) + ")",
+          0.8 + severity * 0.38,
+        );
+        worldStroke(
+          [
+            [x - 3.3, y + 2.1],
+            [x - 0.3, y + 2.8],
+            [x + 2.5, y + 1.7],
+          ],
+          "rgba(125,147,135," + (0.17 + severity * 0.17) + ")",
+          0.5,
+        );
+      }
+      continue;
+    }
+    worldStroke(foot, "#0b202383", 3.1);
+    // Broken translucent wash skirts individual rocks and expands outward
+    // over the adjacent dark water. The underlying geometry still occludes
+    // its inland half.
+    for (let i = 0; i < profile.rocks.length; i++) {
+      const r = profile.rocks[i],
+        pulse = 0.5 + 0.5 * Math.sin(t * 0.97 + code + i * 0.83);
+      // Select the seaward-facing vertex/edge of the exact boulder
+      // polygon, not its inland side (which would be hidden by rock).
+      const dot = (point) => point[0] * out[0] + point[1] * out[1];
+      let at = 0;
+      for (let j = 1; j < r.length; j++) if (dot(r[j]) > dot(r[at])) at = j;
+      const p0 = r[at],
+        next = r[(at + 1) % r.length],
+        prev = r[(at + r.length - 1) % r.length],
+        q = dot(next) > dot(prev) ? next : prev;
+      const ox = out[0] * (0.72 + pulse * 0.62),
+        oy = out[1] * (0.72 + pulse * 0.62);
+      const a = [p0[0] + ox, p0[1] + oy],
+        b = [
+          p0[0] + (q[0] - p0[0]) * 0.67 + ox,
+          p0[1] + (q[1] - p0[1]) * 0.67 + oy,
+        ];
+      worldStroke(
+        [a, b],
+        "rgba(172,193,182," + (0.4 + 0.2 * pulse + severity * 0.11) + ")",
+        0.84 + severity * 0.4,
+      );
+      if (pulse > 0.27) {
+        box(a[0] + ox * 0.88, a[1] + oy * 0.88, 0.65, 0.48, "#95aaa06a");
+        worldStroke(
+          [
+            [b[0] + ox * 0.8, b[1] + oy * 0.8],
+            [b[0] + ox * 0.8 - 0.8, b[1] + oy * 0.8 + 0.35],
+          ],
+          "rgba(142,169,157," + (0.17 + pulse * 0.14) + ")",
+          0.46,
+        );
+      }
+    }
+    // Wash begins at the actual contiguous rock toe. Short filaments of
+    // foam turn round the broken edge and dissipate after each breaker.
+    for (let i = 0; i < foot.length - 1; i++) {
+      const a = foot[i],
+        b = foot[i + 1],
+        p0 = rand(code + i * 41),
+        pulse =
+          0.5 +
+          0.5 * Math.sin(t * (0.82 + severity * 0.81) + code * 0.048 + i * 0.7);
+      const off = 1.3 + pulse * 1.75,
+        x = a[0] + out[0] * off,
+        y = a[1] + out[1] * off;
+      const u = b[0] + out[0] * off,
+        v = b[1] + out[1] * off;
+      const end = 0.25 + p0 * 0.46;
+      if (p0 > 0.07) {
+        worldStroke(
+          [
+            [x, y],
+            [
+              x + (u - x) * end * 0.57 + out[0] * 0.29,
+              y + (v - y) * end * 0.57 + out[1] * 0.29,
+            ],
+            [x + (u - x) * end, y + (v - y) * end],
+          ],
+          "rgba(153,177,164," + (0.36 + pulse * 0.25 + severity * 0.1) + ")",
+          0.85 + severity * 0.42,
+        );
+      }
+      // Small irregular wash on approach. Zero line around the whole shore.
+      if (i % 2 === 0 && p0 > 0.24) {
+        const d = 2 + (1 - pulse) * (3.4 + severity * 3.8);
+        worldStroke(
+          [
+            [x + out[0] * d, y + out[1] * d],
+            [
+              x + (u - x) * 0.45 + out[0] * (d + 0.4),
+              y + (v - y) * 0.45 + out[1] * (d + 0.4),
+            ],
+            [x + (u - x) * end + out[0] * d, y + (v - y) * end + out[1] * d],
+          ],
+          "rgba(110,134,124," + (0.1 + severity * 0.16) * pulse + ")",
+          0.46 + severity * 0.36,
+        );
+      }
+    }
+  }
+}
+function pointInPolygon(x, y, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [a, b] = polygon[i],
+      [u, v] = polygon[j];
+    if (b > y !== v > y && x < ((u - a) * (y - b)) / (v - b) + a)
+      inside = !inside;
+  }
+  return inside;
+}
+function coastOccludes(x, y, piersOnly = false) {
+  for (const p of coastProfiles()) {
+    if (
+      !piersOnly &&
+      p.natural &&
+      (pointInPolygon(x, y, [...p.top, ...p.foot.slice().reverse()]) ||
+        p.rocks.some((poly) => pointInPolygon(x, y, poly)))
+    )
+      return true;
+    if (!p.natural && p.front) {
+      // Quay face and individual vertical supports are opaque; open gaps
+      // under the reclaimed structure remain water and may be inspected.
+      const a = p.top[0],
+        b = p.top.at(-1);
+      if (pointInPolygon(x, y, [a, b, [b[0], b[1] + 8], [a[0], a[1] + 8]]))
+        return true;
+      for (const f of [0.16, 0.84]) {
+        const xx = a[0] + (b[0] - a[0]) * f,
+          yy = a[1] + (b[1] - a[1]) * f;
+        if (Math.abs(x - xx) < 1.65 && y > yy + 7 && y < yy + waterLevel)
+          return true;
+      }
+    }
+  }
+  return false;
 }
 function foundation(c) {
   let [x, y] = grid(c.x, c.y);
@@ -570,27 +886,36 @@ function foundation(c) {
           yy = b + (v - b) * f;
         worldPoly(
           [
-            [xx - 1, yy + 7],
-            [xx + 1, yy + 7],
-            [xx + 1, yy + 20],
-            [xx - 1, yy + 19],
+            [xx - 1.5, yy + 7],
+            [xx + 1.5, yy + 7],
+            [xx + 1.5, yy + waterLevel],
+            [xx - 1.5, yy + waterLevel],
           ],
-          "#3f4849",
-          "#171e25",
+          "#333e3d",
+          "#17221f",
         );
         worldStroke(
           [
-            [xx - 0.85, yy + 8],
-            [xx - 0.85, yy + 19],
+            [xx - 1, yy + 8],
+            [xx - 1, yy + waterLevel - 2],
           ],
-          "#73817b",
+          "#69756a",
           0.45,
+        );
+        worldPoly(
+          [
+            [xx - 1.5, yy + waterLevel - 3],
+            [xx + 1.5, yy + waterLevel - 3],
+            [xx + 1.5, yy + waterLevel],
+            [xx - 1.5, yy + waterLevel],
+          ],
+          "#172a2588",
         );
       }
       worldStroke(
         [
-          [a + (u - a) * 0.16, b + (v - b) * 0.16 + 10],
-          [a + (u - a) * 0.84, b + (v - b) * 0.84 + 19],
+          [a + (u - a) * 0.16, b + (v - b) * 0.16 + 8],
+          [a + (u - a) * 0.84, b + (v - b) * 0.84 + waterLevel - 1],
         ],
         "#4b5552",
         0.7,
@@ -600,39 +925,36 @@ function foundation(c) {
       front &&
       c.born === undefined &&
       !c.site &&
-      rand(c.x * 77 + c.y * 137 + a * 19 + S.art.seed) > 0.32
+      rand(c.x * 77 + c.y * 137 + a * 19 + S.art.seed) > 0.82
     ) {
-      // Ancient uneven concrete ring at the rock edge, chipped and missing
-      // large slabs; newer engineered extensions are the only regular quay.
-      const n = c.x * 77 + c.y * 137 + a * 19 + S.art.seed;
-      const pts = [
-        [a, b],
-        [u, v],
-        [u, v + 3 + rand(n + 21) * 2],
-        [a + (u - a) * 0.69, b + (v - b) * 0.69 + 5 + rand(n + 3) * 3],
-        [a + (u - a) * 0.37, b + (v - b) * 0.37 + rand(n + 7) * 2.5 + 3],
-        [a, b + 5],
-      ];
-      worldPoly(pts, "#343932", "#1b2424", 0.65);
-      const f = 0.3 + rand(n + 14) * 0.35,
-        tx = a + (u - a) * f,
-        ty = b + (v - b) * f;
-      worldStroke(
+      // A broken remnant of the former seawall. Only a short section of
+      // failed concrete survives above the dark stone slope.
+      const n = c.x * 77 + c.y * 137 + a * 19 + S.art.seed,
+        f = 0.21 + rand(n + 8) * 0.31,
+        g = Math.min(0.91, f + 0.24 + rand(n + 3) * 0.1);
+      const x0 = a + (u - a) * f,
+        y0 = b + (v - b) * f,
+        x1 = a + (u - a) * g,
+        y1 = b + (v - b) * g;
+      worldPoly(
         [
-          [tx, ty + 0.4],
-          [tx - 0.2, ty + 2.5],
-          [tx + 1.3, ty + 4.4],
+          [x0, y0],
+          [x1, y1],
+          [x1 - 0.3, y1 + 2.5],
+          [x0 + (x1 - x0) * 0.57, y0 + (y1 - y0) * 0.57 + 4.2],
+          [x0, y0 + 2.1],
         ],
-        "#1c2423",
-        0.65,
+        "#394246",
+        "#202b2e",
+        0.5,
       );
       worldStroke(
         [
-          [a, b + 0.7],
-          [a + (u - a) * 0.37, b + (v - b) * 0.37 + 0.7],
+          [x0, y0 + 0.4],
+          [x1, y1 + 0.4],
         ],
-        "#656258",
-        0.55,
+        "#6c77726e",
+        0.45,
       );
     } else if (front && c.born !== undefined) {
       // The supporting face belongs only to newly engineered quay platforms.
@@ -724,7 +1046,7 @@ function foundation(c) {
         "#535b55",
         0.5,
       );
-    if (front) {
+    if (front && c.born !== undefined) {
       const shade = condition(c.integrity) > 0.5 ? "#434a48" : "#4c4035";
       // Recessed bay and diagonal stiffeners below the upper structural flange.
       line(a, b + 4, u, v + 4, "#10191e");
@@ -778,6 +1100,34 @@ function roadShape(a, b, mask, half) {
     (mask & 8 && b <= 0 && Math.abs(a) <= half)
   );
 }
+// A seeded curved dirt path remains exactly connected to each real neighbor.
+// All arms meet at the same shared-edge center and width, while their
+// interiors meander independently. The render never changes route topology.
+function pathInfo(a, b, mask, variant) {
+  const r = Math.hypot(a, b);
+  let best = {
+    dist: r,
+    width: 0.15 + 0.023 * (variant % 3),
+    along: 0,
+    turn: -1,
+  };
+  for (let i = 0; i < 4; i++) {
+    if (!(mask & (1 << i))) continue;
+    const along = i === 0 ? a : i === 1 ? b : i === 2 ? -a : -b;
+    if (along < 0) continue;
+    const cross = i % 2 === 0 ? b : a;
+    const phase = Math.min(1, along * 2);
+    const shift =
+      Math.sin(Math.PI * phase) * (0.15 * (rand(variant * 251 + i * 47) - 0.5));
+    const width =
+      0.165 +
+      Math.sin(Math.PI * phase) * (0.06 * (rand(variant * 41 + i * 19) - 0.38));
+    const dist = Math.abs(cross - shift);
+    if (dist - width < best.dist - best.width)
+      best = { dist, width, along, turn: i };
+  }
+  return best;
+}
 function surfacePrint(c) {
   const road = !!c.road && !c.site;
   // Factory loading pads continue the neighboring service deck beneath the machine.
@@ -801,7 +1151,8 @@ function surfacePrint(c) {
     0;
   const variant = seed % 24;
   const tone = c.look?.tone ?? 0;
-  const key = [tone, variant, road, paved, mask, c.t === -1].join("/");
+  const natural = c.born === undefined;
+  const key = [tone, variant, road, paved, mask, c.t === -1, natural].join("/");
   if (surfacePrints.has(key)) return surfacePrints.get(key);
   const sheet = document.createElement("canvas");
   sheet.width = 33 * artScale;
@@ -818,38 +1169,37 @@ function surfacePrint(c) {
       const u = Math.abs(a),
         v = Math.abs(b);
       let k = field;
-      // Recessed perpendicular joints, a bevel catching light, and bolt heads.
-      if (u >= 0.492 || v >= 0.492) k = "#202a2a";
-      else if (a < -0.45 || b < -0.45) k = "#4b4e44";
-      else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#2b3537";
-      else if (Math.abs(u - 0.35) < 0.032 && Math.abs(v - 0.35) < 0.05)
-        k = "#6e6450";
-      else if (rand(variant * 223 + x * 39 + y * 71) < 0.045)
-        k = (x + y + variant) % 3 ? "#3b403e" : "#5d4435";
-      // The route is a flush, machined traction deck set between dark drainage slots.
-      if (paved && roadShape(a, b, mask, 0.36)) {
-        if (!roadShape(a, b, mask, 0.29)) k = "#182329";
-        else if (!roadShape(a, b, mask, 0.23)) {
-          k = a < 0 && b < 0 ? "#565950" : "#434d4d";
-          // Short raised kerb plates rather than continuous painted stripes.
-          if ((Math.floor((a + 0.5) * 8) + Math.floor((b + 0.5) * 8)) % 5 === 0)
-            k = "#3f4848";
-        } else {
-          k = "#26302e";
-          if (rand(variant * 47 + x * 11 + y * 81) < 0.08) k = "#303832";
-          // Longitudinal traction grooves on straight segments; uninterrupted junctions.
-          if ((u > 0.26 && v < 0.06) || (v > 0.26 && u < 0.06)) k = "#303832";
-          if (u > 0.42 || v > 0.42) k = "#26302e";
+      // Original ground is dirt/concrete aggregate with incomplete reclaimed
+      // panels; new extensions contain some scavenged metal flooring.
+      const soil =
+        Math.sin((a + variant * 0.07) * 9 + Math.sin(b * 16)) *
+        Math.cos(b * 8 - variant * 0.25);
+      if (natural) {
+        k = soil > 0.42 ? "#50483b" : soil < -0.46 ? "#28322d" : field;
+        if (Math.abs(soil - 0.42) < 0.041) k = "#625747";
+        if (variant % 3 === 0 && a < -0.15 && b > 0.02 && b < 0.29) {
+          k =
+            Math.abs(b - 0.02) < 0.022 || Math.abs(b - 0.29) < 0.018
+              ? "#29302b"
+              : "#4a4c40";
         }
-      } else if (!paved && c.t === -1 && u < 0.34 && v < 0.34) {
-        // Alternate removable service hatches, chequer plates and slotted grating.
-        if (variant % 3 === 0 && a > -0.18 && a < 0.18) {
-          k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#525b56" : "#20282d";
-        } else if (variant % 3 === 1 && u < 0.22 && v < 0.22) {
+      } else {
+        if (u >= 0.492 || v >= 0.492) k = "#202a2a";
+        else if (a < -0.45 || b < -0.45) k = "#4b4e44";
+        else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#29332f";
+        if (variant % 3 === 1 && u < 0.22 && v < 0.22)
           k = u > 0.14 || v > 0.14 ? "#202727" : "#484c43";
-        } else if (a > -0.2 && a < 0.16 && b > -0.26 && b < 0.27) {
-          k = Math.floor((a + 0.5) * 14) % 3 === 0 ? "#4a5149" : "#373d38";
-        }
+      }
+      if (
+        !paved &&
+        c.t === -1 &&
+        variant % 4 === 1 &&
+        a > -0.18 &&
+        a < 0.18 &&
+        v < 0.28
+      ) {
+        // Torn metal grating reused in dirt. One service panel, not a full grid.
+        k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#525b56" : "#20282d";
       }
       if (!paved && variant % 3 === 1 && u < 0.44 && v < 0.44) {
         const grit = rand(variant * 51 + xx * 17 + yy * 23);
@@ -891,12 +1241,44 @@ function surfacePrint(c) {
             k = chip > 0.66 ? "#65584a" : "#504338";
           else if (clast < -0.75) k = "#222827";
         }
-        if (
-          paved &&
-          roadShape(a, b, mask, 0.24) &&
-          Math.sin(a * 24 + variant) * Math.cos(b * 17) > 0.62
-        ) {
-          k = chip > 0.62 ? "#514738" : "#3c3b32";
+      }
+      if (paved) {
+        const path = pathInfo(a, b, mask, variant),
+          d = path.dist,
+          width = path.width;
+        // Break up edge using low-frequency erosion, taper to standard edge
+        // section for adjacent tile continuity.
+        const taper = Math.max(0, 1 - path.along * 2);
+        const rough =
+          Math.sin(path.along * 59 + variant * 2.11) * 0.017 * taper +
+          Math.cos(a * 45 + b * 31 + variant) * 0.009 * taper;
+        if (d < width + rough + 0.025) {
+          const stone = rand(
+            variant * 173 + Math.floor(xx / 3) * 53 + Math.floor(yy / 2) * 67,
+          );
+          if (d > width + rough) k = stone > 0.45 ? "#514938" : "#393d31";
+          else {
+            // Mud packed down by frequent traffic, irregular side wheel ruts,
+            // embedded stones and one occasional scrap tread panel.
+            k = variant % 4 === 0 ? "#514338" : "#514b3b";
+            const rut = Math.abs(d - width * 0.52);
+            if (rut < 0.023 && path.along > 0.08) k = "#33382e";
+            else if (stone > 0.9) k = "#766852";
+            else if (stone < 0.12) k = "#423c32";
+            const wet = Math.sin(a * 11 + b * 9 + variant * 0.81);
+            if (wet > 0.53 && d < width * 0.58)
+              k = wet > 0.88 ? "#303c36" : "#41483a";
+            if (
+              !natural &&
+              variant % 4 === 1 &&
+              path.along > 0.13 &&
+              path.along < 0.33 &&
+              d < width * 0.9
+            ) {
+              k = Math.floor(path.along * 38) % 3 === 0 ? "#292e2c" : "#5e5b4c";
+            }
+          }
+          if (path.along >= 0.48 && d <= 0.17) k = "#514b3b"; // shared edge, exact color and width
         }
       }
       q.fillStyle = k;
@@ -906,72 +1288,6 @@ function surfacePrint(c) {
   if (surfacePrints.size > 384)
     surfacePrints.delete(surfacePrints.keys().next().value);
   return sheet;
-}
-function shoreRubble(land) {
-  for (const c of land) {
-    if (c.born !== undefined || c.site) continue;
-    edges(c, (a, b, u, v, front) => {
-      if (!front) return;
-      const key = c.x * 327 + c.y * 191 + a * 43 + v * 17 + S.art.seed;
-      const f = 0.22 + rand(key + 2) * 0.42,
-        x = a + (u - a) * f,
-        y = b + (v - b) * f;
-      const z = shoreDepth(x, y) + 2;
-      const xx = x + Math.sign(u - a) * 2,
-        yy = y + z;
-      // A sloped muddy embankment with heavy clasts at the waterline.
-      worldPoly(
-        [
-          [xx - 10, yy - 1],
-          [xx - 5, yy - 7],
-          [xx + 2, yy - 8],
-          [xx + 11, yy - 2],
-          [xx + 8, yy + 3],
-          [xx - 3, yy + 4],
-        ],
-        "#2c322a",
-        "#1b2424",
-        0.52,
-      );
-      for (let j = 0; j < 6; j++) {
-        const h = rand(key + j * 17 + 1),
-          ox = (h - 0.5) * 18,
-          oy = (rand(key + j * 37) - 0.5) * 5;
-        worldPoly(
-          [
-            [xx + ox - 1.9, yy + oy - 0.3],
-            [xx + ox - 1, yy + oy - 2.3],
-            [xx + ox + 1.4, yy + oy - 1.6],
-            [xx + ox + 2.1, yy + oy + 0.4],
-            [xx + ox - 0.8, yy + oy + 1],
-          ],
-          j % 3 === 0 ? "#5a4b3c" : j % 3 === 1 ? "#3b4037" : "#4e493d",
-          "#1c2725",
-          0.35,
-        );
-      }
-      // Battered sheet and severed rebar lie among the rubble. This permanent
-      // embankment isn't a selectable or harvestable resource.
-      p.save();
-      p.translate(xx - 1, yy - 1.2);
-      p.scale(0.58, 0.58);
-      junk(0, 0, [6, 2, 5, 3][Math.floor(rand(key + 12) * 4)]);
-      if (rand(key + 7) > 0.35)
-        junk(8, 2, [1, 5, 7, 4][Math.floor(rand(key + 21) * 4)]);
-      if (rand(key + 8) > 0.7)
-        junk(-11, 2, [4, 3, 1][Math.floor(rand(key + 98) * 3)]);
-      p.restore();
-      worldStroke(
-        [
-          [xx - 8, yy + 1],
-          [xx - 4, yy + 2.1],
-          [xx - 1, yy + 2.1],
-        ],
-        "#77857b6d",
-        0.47,
-      );
-    });
-  }
 }
 function ground(c) {
   let [x, y] = grid(c.x, c.y),
@@ -1004,6 +1320,25 @@ function ground(c) {
       0.4,
     );
   }
+  if (c.t === -1 && !c.site && !c.pile && !c.road && rand(n + 707) > 0.58) {
+    const sign = rand(n + 143) > 0.5 ? 1 : -1,
+      xx = x + sign * 7,
+      yy = y + 1;
+    p.save();
+    p.translate(xx, yy);
+    p.scale(0.35, 0.35);
+    junk(0, 0, [1, 3, 5, 6][Math.floor(rand(n + 819) * 4)]);
+    p.restore();
+    worldStroke(
+      [
+        [xx - 2, yy + 0.9],
+        [xx + 0.5, yy + 0.7],
+        [xx + 1, yy + 1.6],
+      ],
+      "#4b4538",
+      0.55,
+    );
+  }
   const wear = 1 - condition(c.integrity);
   for (let j = 0; j < Math.floor(wear * 26); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
@@ -1021,9 +1356,25 @@ function ground(c) {
     line(x - 9, y + 3, x + 9, y - 3, "#504034");
   }
   edges(c, (a, b, u, v, front) => {
-    line(a, b, u, v, "#111418");
-    line(a, b - 1, u, v - 1, "#494e48");
+    if (c.born === undefined) {
+      const m = (a + u) * 0.5,
+        n = (b + v) * 0.5;
+      worldStroke(
+        [
+          [a, b],
+          [a + (m - a) * 0.7, b + (n - b) * 0.7 - 0.3],
+          [m, n + rand(c.x * 97 + c.y * 61 + a) * 1.2],
+          [u, v],
+        ],
+        "#242e29",
+        0.7,
+      );
+    } else {
+      line(a, b, u, v, "#111418");
+      line(a, b - 1, u, v - 1, "#494e48");
+    }
     for (let j = 4; j < 16; j += 8) {
+      if (c.born === undefined && rand(n + j * 73 + a) < 0.79) continue;
       const tx = a + ((u - a) * j) / 16;
       const ty = b + ((v - b) * j) / 16;
       box(tx - 1, ty - 2, 3, 2, "#20282a");
@@ -1407,25 +1758,61 @@ function structure(c) {
 }
 function floatPos(d, paint = true) {
   let x = d.x,
-    y =
-      d.shoreX !== undefined || d.hooked
-        ? d.y
-        : wave(d) + Math.sin(t * 1.6 + d.uid) * 1.1;
-  let b = S.bots.find((b) => b.job?.uid === d.uid && b.phase === "work");
+    y = d.y + waterLevel;
+  if (d.shoreX !== undefined) {
+    const normal = dirs[d.shoreSide] ?? [1, 0];
+    const edge = coastProfiles().find(
+      (p) =>
+        p.c.x === d.shoreX &&
+        p.c.y === d.shoreY &&
+        p.normal[0] === normal[0] &&
+        p.normal[1] === normal[1],
+    );
+    if (edge) {
+      const a = edge.top[0],
+        b = edge.top.at(-1),
+        dx = b[0] - a[0],
+        dy = b[1] - a[1];
+      const f = Math.max(
+        0.07,
+        Math.min(
+          0.93,
+          ((d.x - a[0]) * dx + (d.y - a[1]) * dy) / (dx * dx + dy * dy),
+        ),
+      );
+      const j = Math.min(
+          edge.foot.length - 2,
+          Math.floor(f * (edge.foot.length - 1)),
+        ),
+        g = f * (edge.foot.length - 1) - j;
+      const u = edge.foot[j],
+        v = edge.foot[j + 1],
+        outside = edge.natural ? 2.4 : 1.1;
+      x = u[0] + (v[0] - u[0]) * g + edge.out[0] * outside;
+      y = u[1] + (v[1] - u[1]) * g + edge.out[1] * outside;
+    }
+  }
+  const b = S.bots.find((b) => b.job?.uid === d.uid && b.phase === "work");
   if (b && d.hooked) {
-    let [u, v] = grid(b.x, b.y);
-    x += (u - x) * b.time;
-    y += (v - y) * b.time;
-    if (paint) line(u, v - 4, x, y, "#81b7b5");
+    const [u, v] = grid(b.x, b.y);
+    const f = Math.max(0, Math.min(1, b.time));
+    x += (u - x) * f;
+    y += (v - y) * f;
+    if (paint)
+      worldStroke(
+        [
+          [u, v - 4],
+          [x, y],
+        ],
+        "#81b7b56b",
+        0.52,
+      );
   }
   return [Math.round(x), Math.round(y)];
 }
 function scrap(d) {
   p.save();
-  p.globalAlpha =
-    d.hooked || d.shoreX !== undefined
-      ? 1
-      : Math.max(0, Math.min(1, (radius() + 98 - Math.abs(d.x)) / 26));
+  p.globalAlpha = 1;
   drawScrap(d);
   p.restore();
 }
@@ -1462,71 +1849,80 @@ function junk(x, y, shape) {
       w,
     );
   if (variant === 0) {
-    // Hull fragment from an old workboat, partly submerged.
+    // A discarded steel compressor casing, partly ripped open. Flat
+    // heavy machinery at water contact, not a monitor riding a little boat.
     poly(
       [
-        [-7, -1],
-        [-5, 1],
-        [4, 2],
-        [7, 0],
-        [4, -3],
-        [-4, -4],
+        [-6, -4],
+        [-2, -6],
+        [5, -3.8],
+        [4, 0.2],
+        [-3, 1],
       ],
-      "#4d413a",
+      "#3c4541",
     );
     poly(
       [
-        [-6, -2],
-        [-3, -4],
-        [4, -3],
-        [6, -0.7],
-        [2, 0.2],
-        [-4, -0.2],
+        [-6, -4],
+        [-2, -6],
+        [5, -3.8],
+        [1, -1.8],
       ],
-      "#625c51",
+      "#71634f",
+    );
+    poly(
+      [
+        [-6, -4],
+        [1, -1.8],
+        [1, 1],
+        [-6, -0.9],
+      ],
+      "#4c4940",
+    );
+    poly(
+      [
+        [1, -1.8],
+        [5, -3.8],
+        [4, 0.2],
+        [1, 1],
+      ],
+      "#293735",
+    );
+    poly(
+      [
+        [-4.8, -3.3],
+        [-1.5, -2.1],
+        [-1.5, 0.1],
+        [-4.8, -1.1],
+      ],
+      "#202a29",
+    );
+    for (let j = 0; j < 3; j++)
+      stroke(
+        [
+          [-4.4 + j * 0.88, -3.0 + j * 0.31],
+          [-4.4 + j * 0.88, -1.2 + j * 0.31],
+        ],
+        "#706e5d",
+        0.4,
+      );
+    stroke(
+      [
+        [1.4, -0.45],
+        [3.4, -1.45],
+        [5.9, -1],
+      ],
+      "#6f4934",
+      1.05,
     );
     stroke(
       [
-        [-5, -2],
-        [2, -1.3],
-        [5, -2],
+        [-2.5, -5.7],
+        [-0.7, -5.2],
+        [1.8, -4.9],
       ],
-      "#746e5d",
-      0.6,
-    );
-    poly(
-      [
-        [-2, -3],
-        [2, -2.6],
-        [2, -6.4],
-        [-2, -6.8],
-      ],
-      "#6d756d",
-    );
-    poly(
-      [
-        [2, -6.4],
-        [3.3, -5.2],
-        [3.3, -2],
-        [2, -2.6],
-      ],
-      steel,
-    );
-    stroke(
-      [
-        [-1.6, -5.4],
-        [1.4, -5],
-      ],
-      "#354a53",
-      0.8,
-    );
-    stroke(
-      [
-        [0, -6.8],
-        [0.5, -9],
-      ],
-      rust,
-      0.6,
+      "#89755d",
+      0.45,
     );
   } else if (variant === 1) {
     // Damaged pressure drum with ribbed ends and protruding pipe.
@@ -1825,60 +2221,82 @@ function junk(x, y, shape) {
       );
     }
   } else {
-    // Collapsed chemical drums with bent handles and oily residue.
+    // One tall rusted industrial barrel and a dented horizontal drum,
+    // riveted seams and visibly rounded ends give a convincing silhouette.
     poly(
       [
-        [-7, 0],
-        [-4, -1],
-        [4, -1],
-        [7, 1],
-        [1, 2],
+        [-5, -5],
+        [-4.8, -7],
+        [-1.1, -7.3],
+        [0.3, -5.9],
+        [0.4, 0],
+        [-4.8, -0.35],
       ],
-      "#2b3427",
+      "#694535",
     );
-    for (const [u, v, h] of [
-      [-4, -1, 4],
-      [0.3, -1.4, 5],
-      [4, -0.5, 2.7],
-    ]) {
-      poly(
-        [
-          [u - 1.5, v - h],
-          [u + 1.4, v - h],
-          [u + 1.7, v],
-          [u - 1.6, v],
-        ],
-        "#76533b",
-      );
-      stroke(
-        [
-          [u - 1.4, v - h + 0.8],
-          [u + 1.4, v - h + 0.8],
-        ],
-        "#796952",
-        0.75,
-      );
-      stroke(
-        [
-          [u - 1.5, v - 1],
-          [u + 1.5, v - 1],
-        ],
-        "#493c32",
-        0.65,
-      );
-      stroke(
-        [
-          [u - 1.45, v - h],
-          [u, v - h - 0.55],
-          [u + 1.4, v - h],
-        ],
-        "#826c53",
-        0.45,
-      );
-    }
+    p.fillStyle = "#302725";
+    p.beginPath();
+    p.ellipse(x - 2.4, y - 6.5, 2.48, 1.08, 0, 0, Math.PI * 2);
+    p.fill();
+    p.strokeStyle = "#a27a56";
+    p.lineWidth = 0.42;
+    p.stroke();
+    poly(
+      [
+        [-4.4, -5.8],
+        [-3.8, -5.45],
+        [-3.9, -1.3],
+        [-4.45, -0.65],
+      ],
+      "#966d48",
+    );
+    stroke(
+      [
+        [-4.75, -4.7],
+        [-2.4, -4.32],
+        [0.25, -4.76],
+      ],
+      "#2e2a24",
+      0.82,
+    );
+    stroke(
+      [
+        [-4.65, -1.1],
+        [-2.3, -0.7],
+        [0.2, -1.0],
+      ],
+      "#9c7251",
+      0.56,
+    );
+    poly(
+      [
+        [0.3, -2.2],
+        [3.8, -4.5],
+        [6.3, -3.1],
+        [6.0, -0.6],
+        [2.2, 1],
+      ],
+      "#5d4031",
+    );
+    p.beginPath();
+    p.ellipse(x + 4.9, y - 2.44, 1.63, 1.65, -0.3, 0, Math.PI * 2);
+    p.fillStyle = "#2b2722";
+    p.fill();
+    p.strokeStyle = "#a07a56";
+    p.lineWidth = 0.49;
+    p.stroke();
+    stroke(
+      [
+        [0.9, -2.1],
+        [1.6, -0.72],
+        [3.2, 0.3],
+      ],
+      "#ad7952",
+      0.65,
+    );
   }
   // A few fine torn pieces near each object.
-  for (let j = 0; j < 3; j++) {
+  for (let j = 0; j < 1; j++) {
     const dx = (rand(n + j * 17) - 0.5) * 11,
       dy = rand(n + j * 31) * 1.5;
     p.fillStyle = j === 1 ? light : steel;
@@ -1951,46 +2369,35 @@ function drawScrap(d) {
       );
     }
   } else if (!d.hooked) {
-    const wave = Math.sin(t * 1.6 + d.uid) * 0.5;
-    worldStroke(
-      [
-        [x - 10, y + 1 + wave],
-        [x - 6, y + 2 + wave],
-        [x, y + 3 + wave],
-        [x + 7, y + 2 + wave],
-      ],
-      "#52818666",
-      1,
+    const velocity = d.drift
+      ? grid(d.drift.du ?? 0, d.drift.dv ?? 0)
+      : [1, 0.15];
+    const speed = Math.hypot(...velocity) || 1,
+      dx = velocity[0] / speed,
+      dy = velocity[1] / speed;
+    // A drifting object displaces water and leaves a trailing slick; the
+    // wave rocks the visible silhouette slightly, not the simulation position.
+    const bob = Math.sin(t * 1.6 + d.uid) * 0.45;
+    const pt = (u, v) => [
+      x + dx * u - dy * v,
+      y + dy * u + dx * v * 0.55 + bob,
+    ];
+    worldPoly(
+      [pt(-12, -1), pt(-4, -3), pt(4, -2), pt(5, 2), pt(-6, 3), pt(-15, 0.1)],
+      "#141f21a8",
     );
-    worldStroke(
-      [
-        [x - 12, y + 3],
-        [x - 7, y + 4.2],
-        [x - 3, y + 4.7],
-      ],
-      "#9ab9ba69",
-      0.55,
-    );
-    for (let j = 0; j < 3; j++)
-      worldStroke(
-        [
-          [x - 8 - j * 4, y + Math.sin(t + j) * 1.3],
-          [x - 11 - j * 4, y + Math.sin(t + j) * 1.3 + 0.5],
-        ],
-        "#4d777e55",
-        0.4,
-      );
+    worldStroke([pt(4, -2), pt(5, 0.3), pt(2, 2.2)], "#78958b64", 0.63);
+    worldStroke([pt(-6, -2), pt(-11, -1.1), pt(-14, -0.5)], "#6e857b45", 0.5);
   }
   // Distinguish actual recoverable heaps by unusually large heavy pieces,
   // mixed with a second smaller object at the contact point.
+
   p.save();
   p.translate(x, y);
-  p.scale(0.65, 0.65);
-  junk(-8, 2, d.shape + 4);
-  p.restore();
-  p.save();
-  p.translate(x, y);
-  p.scale(1.08, 1.08);
+  p.scale(
+    d.shoreX !== undefined ? 1.18 : 1.04,
+    d.shoreX !== undefined ? 1.18 : 1.04,
+  );
   p.filter = "brightness(.84) saturate(.82)";
   junk(0, 0, d.shape);
   p.restore();
@@ -2413,6 +2820,15 @@ function utilitySpans(land) {
 }
 // The same ordered scene is used by the painter and the alpha hit test.
 // Objects are grounded by their feet/bases, not painted in global sprite layers.
+function waterSprites(beached) {
+  return S.debris
+    .filter((d) => !d.hooked && (d.shoreX !== undefined) === beached)
+    .map((d) => {
+      const [x, y] = floatPos(d, false);
+      return { x, y, depth: y, kind: 1, d, paint: () => scrap(d) };
+    })
+    .sort((a, b) => a.depth - b.depth || a.x - b.x);
+}
 function sceneSprites() {
   const result = [];
   for (const c of S.land)
@@ -2428,7 +2844,7 @@ function sceneSprites() {
       });
     }
   for (const d of S.debris) {
-    if (d.shoreX === undefined && d.side < 0 && !d.hooked) continue;
+    if (!d.hooked) continue;
     const [x, y] = floatPos(d, false);
     result.push({ x, y, depth: y + 1, kind: 1, d, paint: () => scrap(d) });
   }
@@ -2496,22 +2912,10 @@ function draw() {
   );
   sea();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
-  S.debris
-    .filter((d) => d.shoreX === undefined && d.side < 0 && !d.hooked)
-    .forEach(scrap);
-  for (const c of land)
-    edges(c, (a, b, u, v, front) => cliff(c, a, b, u, v, true, front));
-  for (const c of land)
-    if (c.born === undefined)
-      edges(
-        c,
-        (a, b, u, v, front) => {
-          if (front) cliff(c, a, b, u, v);
-        },
-        true,
-      );
+  waterSprites(false).forEach((item) => item.paint());
+  naturalShore();
+  waterSprites(true).forEach((item) => item.paint());
   land.forEach(foundation);
-  shoreRubble(land);
   land.forEach(ground);
   land.forEach(hazardGround);
   land.forEach(castShadow);
@@ -2671,7 +3075,7 @@ function readout() {
   const roads = S.land.filter((c) => c.road && !c.site).length;
   const text = "SECTOR / " + active + (active === 1 ? " UNIT" : " UNITS");
   letters(q, text, 3, 3, "#b2c8ce");
-  letters(q, S.land.length + " PLATES / " + roads + " ROADS", 3, 12, "#8da4ae");
+  letters(q, S.land.length + " PLATES / " + roads + " PATHS", 3, 12, "#8da4ae");
   statusBox.setAttribute(
     "aria-label",
     text + " · " + S.land.length + " deck plates · " + roads + " roads",
@@ -2803,7 +3207,7 @@ function identify(e) {
     return [
       "Colony / AI " + level(),
       liveBots().length + " active / " + S.placed + " built",
-      S.land.filter((c) => c.road && !c.site).length + " road plates",
+      S.land.filter((c) => c.road && !c.site).length + " paths",
       ...(S.weather ? ["Weather / " + S.weather.phase] : []),
     ];
   }
@@ -2830,7 +3234,7 @@ function identify(e) {
                 repair: "Repairing equipment",
                 refine: "Recycling",
                 extend: "Building a deck plate",
-                pave: "Paving a road",
+                pave: "Clearing a path",
                 retreat: "Returning",
                 powerline: "Installing power cables",
                 pipeline: "Laying supply pipe",
@@ -2886,7 +3290,7 @@ function identify(e) {
       ];
     if (c.t < 0)
       return [
-        (c.road ? "Road" : "Deck") + " / " + c.x + " / " + c.y,
+        (c.road ? "Path" : "Deck") + " / " + c.x + " / " + c.y,
         "Integrity / " + percent(c.integrity),
         ...utilityInfo(c),
         ...hazardInfo(c),
@@ -2918,7 +3322,7 @@ function identify(e) {
   });
   if (c)
     return [
-      (c.road ? "Road" : "Deck") + " / " + c.x + " / " + c.y,
+      (c.road ? "Path" : "Deck") + " / " + c.x + " / " + c.y,
       route(depot, c)
         ? c.road
           ? "Fast transit"
@@ -2928,6 +3332,25 @@ function identify(e) {
       ...utilityInfo(c),
       ...hazardInfo(c),
     ];
+  if (!coastOccludes(x, y, true))
+    for (const item of waterSprites(true).reverse()) {
+      if (spriteHit(item, x, y))
+        return [
+          "Shore salvage",
+          item.d.claimed ? "Recovery planned" : "Unclaimed",
+          "Contents unknown",
+          ...hazardInfo(item.d),
+        ];
+    }
+  if (!coastOccludes(x, y))
+    for (const item of waterSprites(false).reverse())
+      if (spriteHit(item, x, y))
+        return [
+          "Drifting junk",
+          "Offshore / moving with current",
+          "Contents unknown",
+          ...hazardInfo(item.d),
+        ];
   if (wrecks.some(([u, v]) => Math.abs(x - u) < 20 && Math.abs(y - v) < 7))
     return ["Sunken wreckage", "Below the waterline", "Out of reach"];
 }

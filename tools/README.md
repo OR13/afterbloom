@@ -25,12 +25,24 @@ the review. No alternate paid model or hidden direct API fallback is used.
 The evaluation first requires the real browser regression suites to pass.
 It captures matched and natural scene states at desktop and phone viewports,
 plus a real zoomed-in inspection view (not an enlarged screenshot).
-Two independent visual reviews receive the exact same images in swapped order.
+It also records deterministic early-game frames showing real offshore debris
+positions and arrivals, backed by tests/drift.cjs trajectory and accounting
+invariants.
+Two independent visual reviews receive single labeled contact sheets assembled
+from the exact same screenshots in swapped order. The provider reported inability
+to see the previous multi-block image payload; one sheet makes the evidence
+explicit. If the reviewer still cannot see it, refuse the review and record
+the response instead of scoring unseen imagery.
 Retain both JSON reviews, screenshots, test logs, and credit observations. The
-gate requires both reviewers to prefer the candidate, no severe visible blockers,
+gate requires both reviewers to prefer the candidate, no severe visible blockers in the selected focus and no new severe blockers,
 at least 0.75 mean improvement in each order, no dimension regressing by more
 than 0.5, and focus dimensions scoring at least 7/10 with improvement of at
-least 0.5. Default focus is atmosphere, silhouette/material, terrain detail and
+least 0.5. Pre-existing unrelated defects in non-focus dimensions are recorded
+as remaining work, not falsely claimed solved. An omitted baseline blocker
+in a previously low-scoring, non-regressed non-focus dimension calls for
+explicit independent comparison of the actual screenshots and user feedback;
+it is never auto-approved. This permits an isolated
+verified improvement without waiting for unrelated art to be finished. Default focus is atmosphere, silhouette/material, terrain detail shore/ocean plausibility, and
 salvage realism; use --focus for separate bounded art passes (or set
 AFTERBLOOM_FOCUS to the whitespace-separated rubric keys when running the
 full evaluation). A failed gate

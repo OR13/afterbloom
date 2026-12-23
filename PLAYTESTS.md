@@ -190,3 +190,78 @@ buildings. The deeper art overhaul is intentionally not included in this release
 the visual reviewer returned an invalid response and no preference is claimed.
 The next art gate includes zoomed inspection, explicit severe defects, and
 separate map and salvage-quality criteria.
+
+## Offshore drift, improvised paths, and physical coastline (2026-12-23)
+
+Fresh sectors no longer receive magically beached salvage. Eight starting
+pieces begin at least four grid cells offshore. Continuous seeded drift can
+land a piece on the first accessible exposed shore face, deflect it around
+obstruction, or carry it out of the sector. A distinct persisted drift random
+stream prevents changing currents from silently perturbing the recovery recipe
+stream. Weather affects drift speed, shore arrivals remain stationary, and no
+cargo is assigned or credited before actual sorting. The finite trajectory
+fixture tracks every tick and checks water-only motion, bounded displacement,
+unique faces, conserved load count, escape and exact save/resume.
+
+Across six fixed seeds, first landfall occurred at 3.95–7.68 simulated seconds;
+38 of 48 starting loads landed and 10 escaped. The maximum observed per-tick
+movement was 0.471 world pixels. New terrain starts with connected, varied
+footpaths, not an axis-aligned road grid; existing saved roads remain intact.
+The road continuity regression checks all 16 adjacency masks and adjoining
+machine entrances.
+
+Eight independent 3,600-second (or genuine ending) natural sectors: six survived,
+one stranded at 2,002 seconds, one went extinct at 2,670 seconds. Four sectors
+(1, 3, 11, 19) reached all advanced industries, all eight produced replacements,
+and the dedicated occupancy replay measured zero building-crossing samples,
+planned solid cells or diagonal shortcuts. Exact ingredient accounting,
+infrastructure, weather, wear, migration, drift and progression passed.
+These observations are finite regression checks, not guarantees of survival.
+
+The first multi-image Kimi review explicitly reported missing visual inputs;
+no scores from that review are accepted. The subsequent review harness arranges
+the owner reference and actual overview/close-up/phone screenshots into one
+labeled, locally saved comparison sheet per ordering. Such sheets are evidence
+only and never shipped with the game.
+
+The shoreline render now uses shared natural-edge corner endpoints, a
+continuous sloping wet rock toe, three staggered overlapping basalt strata, embedded talus, and a common water plane
+for old land and reclaimed piers. Floating and beached scrap uses that same
+plane; the projection does not mutate simulation coordinates, and the
+picker respects opaque ground, visible rock and pier occlusion. The ocean
+overlay is cached at eight updates per second while robots, input, and
+main sprites use the normal animation loop. Dedicated visual checks at
+1440, 390, and 320 pixel widths, including same-corner equality, legal
+front/back overlap, beached/offshore inspection, input/zoom, and blank-water
+dismissal, passed. Play, save/reload, and restart checks also passed.
+
+On the local Mac in a short headless Chrome run with seed 11 at age 1200,
+the final frozen render produced 112 desktop frames and 114 phone-viewport
+frames over two seconds (approximately 56 and 57 FPS respectively), with
+16.7ms median frame intervals. This is not a physical handset benchmark.
+
+The 17:32 local comparison favored the first continuous-coast pass but rejected smooth cliff facets and sparse surf (shore score 5 versus baseline 3). A second bounded pass replaces those surfaces with overlapping basalt forms, visible breaking foam and grounded industrial salvage, with darker repaired roofs. The exact final style revision is five; design regression checks 150 unique silhouettes/names and all 36 floor types in both renderers.
+
+The last narrow surf pass quantizes the open-water palette and adds small, broken crest marks along actual seaward boulder edges, visible even in calm weather. Final play and visual regressions all passed; the final short desktop and phone-viewport frame checks both measured 16.8ms p95.
+
+### Bounded shoreline release decision
+
+Two valid order-swapped Kimi K3.1 Pro comparisons of the exact final game
+captures (seed 1, 1,800 seconds, same 50 tiles / 4 units / 13 commissions,
+desktop, phone and shore-focused close-up) chose the candidate in both orders.
+Shore plausibility rose from 2 to 7 and 4 to 7 respectively; mean deltas were
++1.50 and +0.875 over eight dimensions. Neither review retained a severe
+shoreline or depth blocker. Both found remaining generic building massing and
+salvage detail; the rubric also requested independent comparison of the
+weathering and phone-readability blocker categories that were not consistently
+listed for the baseline. The actual baseline close-up already has roof rust
+speckles and scattered debris marks; the candidate adds specific repaired
+roofs, pipes and grounded scrap, while both phone overview screenshots remain
+dense at this scale. No new serious blocker is evident and neither dimension
+regressed in either order. These are remaining art goals, not claims of
+reference-quality graphics.
+
+Publish this verified shoreline and physical drift improvement under the
+owner's standing request for incremental releases. Continue iterating on
+larger interconnected refinery masses, convincing salvage clusters, localized
+material wear and phone-scale legibility. The model review is evidence only.

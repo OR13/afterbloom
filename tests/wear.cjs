@@ -68,6 +68,7 @@ const assert = require("node:assert/strict");
       S.timer = 100;
       S.stock = [5, 5, 0];
       let old = S.bots[0];
+      beachDebris(S.debris[0]);
       old.health = 0.000001;
       old.job = { kind: "haul", uid: S.debris[0].uid };
       old.path = [];

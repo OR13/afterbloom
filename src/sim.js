@@ -235,7 +235,7 @@ function hazardRoll() {
   return S.hazardSeed / 4294967296;
 }
 function initDebrisHazard(d) {
-  d.washedAt ??= S.age;
+  if (Number.isInteger(d.shoreX)) d.washedAt ??= S.age;
   d.fire = hazard(d.fire);
   d.heat = hazard(d.heat);
   d.fuel = condition(d.fuel);
@@ -614,6 +614,14 @@ function migrateWear() {
     }
   }
   migrateOccupancy();
+  // Modern drifting saves retain their exact current and position; historic
+  // floating records had no trajectory and can be grounded once on migration.
+  for (const d of S.debris ?? []) {
+    if (!Number.isInteger(d.shoreX) && !d.drift) beachDebris(d);
+  }
+  S.driftLanded ??= 0;
+  S.driftSpawned ??= 0;
+  S.driftSeed ??= ((S.art?.seed ?? S.seed) ^ 0xcd61a7f3) >>> 0;
 }
 const id = (x, y) => x + "," + y;
 const dirs = [
@@ -841,13 +849,41 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   }
 
   migrateWear();
+  // New camps have short paths worn by the crew, not a geometric road grid.
+  // Keep relay service access while allowing routes to meander with the coast.
+  let roadSeed = (seed ^ 0x312a5d37) >>> 0;
+  const roadRand = () =>
+    (roadSeed = (Math.imul(roadSeed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (const c of S.land) c.road = false;
+  const trails = S.land.filter(
+    (c) => c.t === -1 && adjacent(c).some(([x, y]) => deck(x, y)?.t === 0),
+  );
+  const trail = trails[Math.floor(roadRand() * trails.length)];
+  if (trail) trail.road = true;
+  for (let i = 0; i < Math.min(8, Math.floor(S.land.length / 5)); i++) {
+    const options = S.land.filter(
+      (c) =>
+        c.t === -1 && !c.road && adjacent(c).some(([x, y]) => deck(x, y)?.road),
+    );
+    if (!options.length) break;
+    const chosen = options
+      .map((c) => ({
+        c,
+        rank:
+          roadRand() * 4 -
+          adjacent(c).filter(([x, y]) => deck(x, y)?.road).length * 0.55,
+      }))
+      .sort((a, z) => z.rank - a.rank)[0].c;
+    chosen.road = true;
+  }
+  invalidateRoutes();
   for (const c of S.land) {
     if (c.t === -1 && !c.road && shoreExposure(c) > 0)
       c.weeds = 0.08 + hazardRoll() * 0.17;
     if (shoreExposure(c) > 0) c.contamination = hazardRoll() * 0.07;
   }
   beginDesigns(seed);
-  for (let i = 0; i < 6; i++) spawn();
+  for (let i = 0; i < 8; i++) spawn();
 }
 function save() {
   try {
@@ -901,19 +937,182 @@ function beachDebris(d) {
   d.side = Math.sign(v) || 1;
   d.v = 0;
   d.gap = 0;
+  delete d.drift;
+  d.washedAt ??= S.age;
   return true;
 }
+function driftBounds() {
+  return {
+    minX: Math.min(...S.land.map((c) => c.x)),
+    maxX: Math.max(...S.land.map((c) => c.x)),
+    minY: Math.min(...S.land.map((c) => c.y)),
+    maxY: Math.max(...S.land.map((c) => c.y)),
+  };
+}
+function driftRoll() {
+  S.driftSeed = (Math.imul(S.driftSeed, 1664525) + 1013904223) >>> 0;
+  return S.driftSeed / 4294967296;
+}
+function currentHeading() {
+  // Prevailing current shifts with the tide; existing floating debris keeps
+  // its physical heading, while rain and storm accelerate drift.
+  return (Math.floor(S.age / 45) + ((S.art?.seed ?? S.seed) >>> 30)) % 4;
+}
+function setDriftPosition(d) {
+  [d.x, d.y] = grid(d.drift.u, d.drift.v);
+  d.side = Math.sign(d.drift.du + d.drift.dv) || 1;
+}
 function spawn() {
-  if (S.debris.length >= Math.min(24, shoreFaces().length)) return false;
+  // Congested shores still see offshore traffic; cap only the floating
+  // population, while one-piece-per-face naturally bounds grounded waste.
+  if (S.debris.filter((d) => d.drift).length >= 16) return false;
+  const preferred = currentHeading();
+  const freeFaces = shoreFaces().filter(({ c, side }) => {
+    if (
+      !traversable(c) ||
+      S.debris.some(
+        (d) => d.shoreX === c.x && d.shoreY === c.y && d.shoreSide === side,
+      )
+    )
+      return false;
+    const heading = (side + 2) % 4,
+      [du, dv] = dirs[heading],
+      axis = du ? "x" : "y",
+      across = du ? "y" : "x",
+      direction = du || dv;
+    return (
+      !S.land.some(
+        (n) => n[across] === c[across] && (n[axis] - c[axis]) * direction < 0,
+      ) &&
+      !S.debris.some(
+        (d) =>
+          d.drift?.du === du &&
+          d.drift?.dv === dv &&
+          Math.abs(d.drift.lane - c[across]) < 0.5,
+      )
+    );
+  });
+  const bypass =
+    driftRoll() < 0.18 ||
+    !freeFaces.length ||
+    S.debris.filter((d) => !d.drift).length >= 24;
+  const favored = freeFaces.filter(({ side }) => side === (preferred + 2) % 4);
+  const options = favored.length && driftRoll() < 0.72 ? favored : freeFaces;
+  const face = bypass
+    ? null
+    : options[Math.floor(driftRoll() * options.length)];
+  const heading = face ? (face.side + 2) % 4 : preferred;
+  const [du, dv] = dirs[heading];
+  const axis = du ? "x" : "y",
+    across = du ? "y" : "x",
+    direction = du || dv;
+  const bounds = driftBounds(),
+    low = axis === "x" ? bounds.minX : bounds.minY,
+    high = axis === "x" ? bounds.maxX : bounds.maxY,
+    crossLow = across === "x" ? bounds.minX : bounds.minY,
+    crossHigh = across === "x" ? bounds.maxX : bounds.maxY;
+  const lane =
+    face?.c[across] ??
+    (driftRoll() < 0.5
+      ? crossLow - 1.5 - driftRoll() * 1.5
+      : crossHigh + 1.5 + driftRoll() * 1.5);
+  const position =
+    (direction > 0 ? low : high) - direction * (4 + driftRoll() * 3);
   const d = {
     uid: ++S.serial,
-    shape: Math.floor(roll() * 10000),
+    shape: Math.floor(driftRoll() * 10000),
     claimed: false,
+    drift: {
+      u: du ? position : lane,
+      v: du ? lane : position,
+      du,
+      dv,
+      lane,
+      speed: 0.68 + driftRoll() * 0.34,
+      phase: driftRoll() * Math.PI * 2,
+      born: S.age,
+    },
   };
-  if (!beachDebris(d)) return false;
+  const offset =
+    (0.11 + (S.weather?.severity ?? 0.1) * 0.1) * Math.sin(d.drift.phase);
+  if (du) d.drift.v += offset;
+  else d.drift.u += offset;
+  setDriftPosition(d);
   initDebrisHazard(d);
   S.debris.push(d);
+  S.driftSpawned++;
   return true;
+}
+function advanceDrift(dt) {
+  if (!S.debris.some((d) => d.drift)) return;
+  const bounds = driftBounds(),
+    weather = S.weather?.severity ?? 0.1;
+  // A modest cross-current oscillation within the floating lane, visible
+  // against the rolling ocean, does not allow a piece to cross land.
+  const occupied = new Set(
+    S.debris
+      .filter((d) => Number.isInteger(d.shoreX))
+      .map((d) => id(d.shoreX, d.shoreY) + "," + d.shoreSide),
+  );
+  for (const d of S.debris) {
+    const f = d.drift;
+    if (!f) continue;
+    const distance =
+      f.speed *
+      (0.86 + weather * 0.64 + 0.12 * Math.sin(S.age * 0.12 + f.phase)) *
+      dt;
+    const lateral =
+      f.lane +
+      (0.11 + weather * 0.1) * Math.sin((S.age - f.born) * 0.47 + f.phase);
+    const u = f.du ? f.u + f.du * distance : lateral,
+      v = f.dv ? f.v + f.dv * distance : lateral;
+    const cx = Math.round(u + f.du * 0.15),
+      cy = Math.round(v + f.dv * 0.15);
+    const c = deck(cx, cy);
+    if (c) {
+      const side = dirs.findIndex(([x, y]) => x === -f.du && y === -f.dv);
+      const faceKey = id(cx, cy) + "," + side;
+      const clear =
+        traversable(c) && !deck(cx - f.du, cy - f.dv) && !occupied.has(faceKey);
+      if (clear) {
+        // Stop on the first actual contact at the outside lip of a valid face.
+        // Only the primary coordinate is clamped, by at most one simulation step.
+        f.u = f.du ? cx - f.du * 0.65 : u;
+        f.v = f.dv ? cy - f.dv * 0.65 : v;
+        setDriftPosition(d);
+        d.shoreX = cx;
+        d.shoreY = cy;
+        d.shoreSide = side;
+        d.washedAt = S.age;
+        d.v = 0;
+        d.gap = 0;
+        delete d.drift;
+        occupied.add(faceKey);
+        S.driftLanded++;
+      } else {
+        // Heavy, occupied or ruined shore faces deflect flotsam back into
+        // open water. No path through the foundation and no free cargo.
+        f.du = -f.du;
+        f.dv = -f.dv;
+        setDriftPosition(d);
+      }
+      continue;
+    }
+    f.u = u;
+    f.v = v;
+    setDriftPosition(d);
+    if (
+      (f.du > 0 && u > bounds.maxX + 7) ||
+      (f.du < 0 && u < bounds.minX - 7) ||
+      (f.dv > 0 && v > bounds.maxY + 7) ||
+      (f.dv < 0 && v < bounds.minY - 7) ||
+      S.age - f.born > 105
+    ) {
+      d.escaped = true;
+      S.escaped++;
+    }
+  }
+  S.debris = S.debris.filter((d) => !d.escaped);
 }
 function wave(d) {
   return d.y ?? 0;
@@ -1536,14 +1735,14 @@ function manifest(b) {
     kind = "Compacted scrap";
     stages = [8];
     out = [[0, 1 + Math.floor(roll() * 2)]];
-  } else if (r < 0.33) {
+  } else if (r < 0.33 && (online(9) || r < 0.27)) {
     kind = "Fused polymer";
     stages = [9];
     out = [
       [1, 1],
       [2, 1],
     ];
-  } else if (r < 0.43 && (online(8) || online(9))) {
+  } else if (r >= 0.33 && r < 0.43 && (online(8) || online(9))) {
     kind = "Mixed laminate";
     stages = n < 0.5 ? [8, 9] : [9, 8];
     out = [
@@ -2201,10 +2400,11 @@ function update(dt) {
     finish("extinct");
     return;
   }
+  advanceDrift(dt);
   S.timer -= dt;
   if (S.timer <= 0) {
     spawn();
-    S.timer = 5 + roll() * 4;
+    S.timer = 3.5 + driftRoll() * 2.5;
   }
   for (let b of [...S.bots]) {
     if (!S.ended) stepBot(b, dt);

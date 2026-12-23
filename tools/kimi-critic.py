@@ -12,6 +12,7 @@ import json
 import mimetypes
 import pathlib
 import queue
+import re
 import subprocess
 import tempfile
 import threading
@@ -46,6 +47,10 @@ masses, localized corrosion, broken concrete, corrugated steel, pipes that join,
 grounded scavenged garbage (discarded CRTs, drums, tires, twisted metal), black
 stormy water, purposeful localized light. Detailed surfaces should read as
 constructed objects, not random speckles; shadows and perspective must agree.
+The user specifically rejects the ocean/tile seam: natural rock must physically meet the sea at its toe, new pilings meet the same waterline, foam breaks along the actual shore, not disconnected oval islands or green quadrilaterals. The user also wants credible rough ocean, offshore objects in transit, and
+irregular worn paths built from scrap rather than a tidy uniform road grid.
+Judge the visible shoreline/water and terrain paths, but actual debris motion
+is separately verified by deterministic gameplay tests.
 Dark atmosphere must retain legibility and the ability to inspect objects.
 Do not mistake a different zoom level for detail or a darker filter for art.
 The isometric perspective is intentional. Zoomed views show the same actual
@@ -65,7 +70,7 @@ both labels including what can be seen in the overview and close-up.
 Return only JSON with keys scores (object keyed by A and optionally B, each
 having precisely these eight numeric rubric keys), winner ('A','B' or 'TIE';
 A for single image), blockers (object with each label mapped to an array of
-specific severe visible defects, empty only if none), evidence (short array of
+specific severe visible defects as objects {"dimension":"one of the eight exact rubric keys","description":"concrete visible defect"}, empty only if none), evidence (short array of
 strings), improvements (three or fewer concrete strings). Use the top-level shape {"scores":{"A":{...},"B":{...}},"winner":"B","blockers":{"A":[],"B":[]},"evidence":[],"improvements":[]} for two labels. Fill all eight exact rubric keys per label; never put scores in a list or rename labels. No tools, shell, file reads, web browsing, or edits; use only the images in this exact message."""
 def image(path):
     data = pathlib.Path(path).read_bytes()
@@ -75,6 +80,27 @@ def image(path):
     if mime not in ("image/png", "image/jpeg", "image/webp"):
         raise ValueError("expected PNG, JPEG or WebP")
     return {"type": "image", "data": base64.b64encode(data).decode(), "mimeType": mime}
+
+def decode_review(response):
+    """ACP may restart a streamed answer; accept only one complete final JSON.
+    Never synthesize scores or repair an incomplete final object."""
+    try:
+        return json.loads(response), False
+    except json.JSONDecodeError as error:
+        starts=[m.start() for m in re.finditer(r'\{\s*"scores"\s*:',response)]
+        complete=[]
+        decoder=json.JSONDecoder()
+        for start in starts:
+            try:
+                obj, end=decoder.raw_decode(response[start:])
+            except json.JSONDecodeError:
+                continue
+            complete.append((start,end,obj))
+        if len(complete)==1:
+            start,end,obj=complete[0]
+            if starts and starts[0]==0 and start>0 and not response[start+end:].strip():
+                return obj, True
+        raise error
 
 class ACP:
     def __init__(self, directory, deadline):
@@ -138,6 +164,7 @@ def main():
     parser.add_argument("--b-phone",type=pathlib.Path)
     parser.add_argument("--a-detail",type=pathlib.Path)
     parser.add_argument("--b-detail",type=pathlib.Path)
+    parser.add_argument("--sheet",type=pathlib.Path,help="Single labeled composite containing reference and actual game captures")
     parser.add_argument("--output",required=True,type=pathlib.Path)
     parser.add_argument("--timeout",type=int,default=150)
     a=parser.parse_args()
@@ -164,14 +191,17 @@ def main():
                     if next(o for o in session["configOptions"] if o["id"]==key)["currentValue"]!=wanted:
                         raise RuntimeError(f"ACP failed to set {key}")
             prompt=[{"type":"text","text":RUBRIC}]
-            if a.reference:
-                prompt += [{"type":"text","text":"Visual style reference (not a game capture):"},image(a.reference)]
-            prompt += [{"type":"text","text":"Game screenshot A:"},image(a.a)]
-            if a.a_phone: prompt += [{"type":"text","text":"Same A game scene at phone viewport:"},image(a.a_phone)]
-            if a.a_detail: prompt += [{"type":"text","text":"Actual A zoomed inspection view:"},image(a.a_detail)]
-            if a.b: prompt += [{"type":"text","text":"Game screenshot B:"},image(a.b)]
-            if a.b_phone: prompt += [{"type":"text","text":"Same B game scene at phone viewport:"},image(a.b_phone)]
-            if a.b_detail: prompt += [{"type":"text","text":"Actual B zoomed inspection view:"},image(a.b_detail)]
+            if a.sheet:
+                prompt += [{"type":"text","text":"One contact sheet follows. If present, the top panel is the owner art reference (not a game capture). The game evidence: column A and column B, each overview, zoomed inspection and phone screenshot. Read the labels embedded in this image. If you cannot see it, return {\"error\":\"image unavailable\"}; never invent scores."},image(a.sheet)]
+            else:
+                if a.reference:
+                    prompt += [{"type":"text","text":"Visual style reference (not a game capture):"},image(a.reference)]
+                prompt += [{"type":"text","text":"Game screenshot A:"},image(a.a)]
+                if a.a_phone: prompt += [{"type":"text","text":"Same A game scene at phone viewport:"},image(a.a_phone)]
+                if a.a_detail: prompt += [{"type":"text","text":"Actual A zoomed inspection view:"},image(a.a_detail)]
+                if a.b: prompt += [{"type":"text","text":"Game screenshot B:"},image(a.b)]
+                if a.b_phone: prompt += [{"type":"text","text":"Same B game scene at phone viewport:"},image(a.b_phone)]
+                if a.b_detail: prompt += [{"type":"text","text":"Actual B zoomed inspection view:"},image(a.b_detail)]
             result=wire.call("session/prompt",{"sessionId":sid,"prompt":prompt})
             response="".join(wire.chunks).strip()
             record={"model":MODEL,"session":sid,"stopReason":result.get("stopReason"),"forbidden":wire.forbidden}
@@ -182,10 +212,11 @@ def main():
             # It contains only reviewer output, not reference bytes or credentials.
             failure=a.output.with_suffix(".unvalidated.json")
             failure.write_text(json.dumps({**record,"response":response},indent=2)+"\n")
-            record["review"]=json.loads(response)
+            record["review"],record["stream_restarted"]=decode_review(response)
             review=record["review"]
             labels=["A","B"] if a.b else ["A"]
             keys={"atmosphere","industrial_silhouettes","material_weathering","shore_ocean_plausibility","compositional_depth","readability_at_phone_zoom","terrain_detail","salvage_realism"}
+            if "error" in review: raise ValueError(f"Reviewer could not inspect evidence: {review['error']}")
             if review.get("winner") not in (*labels,"TIE") or not all(k in review.get("scores",{}) for k in labels):
                 raise ValueError("review response missing expected scores/winner")
             for k in labels:
@@ -195,12 +226,13 @@ def main():
                 if normalized!=keys or len(vals)!=8 or not all(isinstance(v,(float,int)) and 0<=v<=10 for v in vals):
                     raise ValueError("invalid rubric values")
             blockers=review.get("blockers")
-            if not isinstance(blockers,dict) or set(blockers)!=set(labels) or any(not isinstance(v,list) or not all(isinstance(x,str) for x in v) for v in blockers.values()):
+            if not isinstance(blockers,dict) or set(blockers)!=set(labels) or any(not isinstance(v,list) or not all(isinstance(x,dict) and set(x)=={"dimension","description"} and x["dimension"] in keys and isinstance(x["description"],str) for x in v) for v in blockers.values()):
                 raise ValueError("review must identify severe defects per label")
             if result.get("stopReason")!="end_turn":
                 raise ValueError("review did not finish normally")
             a.output.write_text(json.dumps(record,indent=2)+"\n")
-            failure.unlink()
+            if not record["stream_restarted"]:
+                failure.unlink()
             print(json.dumps(record,indent=2))
         finally:wire.close()
 if __name__=="__main__":main()

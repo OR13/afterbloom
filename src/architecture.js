@@ -288,6 +288,54 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       );
   }
   function roof(u, v, z, a, b) {
+    // Large old roofs retain one service hatch, welded repair patches and
+    // an overlapping soot-dark corrugated replacement sheet.
+    if (a > 5 && b > 5) {
+      const phase = patina(u, v, z),
+        x = u + a * (0.19 + 0.12 * phase),
+        y = v + b * (0.18 + 0.1 * phase);
+      const A = Math.min(a * 0.47, 4.5),
+        B = Math.min(b * 0.45, 4.6);
+      poly(
+        [
+          [x, y, z + 0.08],
+          [x + A, y + 0.1, z + 0.08],
+          [x + A - 0.22, y + B, z + 0.08],
+          [x + 0.08, y + B - 0.22, z + 0.08],
+        ],
+        "#2c3434",
+        "#1d2627",
+        0.55,
+      );
+      for (let j = 0.35; j < A - 0.18; j += 0.72)
+        wire(
+          [
+            [x + j, y + 0.25, z + 0.1],
+            [x + j, y + B - 0.32, z + 0.1],
+          ],
+          j % 2 ? "#485251" : "#242e2e",
+          0.34,
+        );
+      poly(
+        [
+          [u + a * 0.68, v + b * 0.62, z + 0.12],
+          [u + a * 0.86, v + b * 0.62, z + 0.12],
+          [u + a * 0.86, v + b * 0.85, z + 0.12],
+          [u + a * 0.68, v + b * 0.85, z + 0.12],
+        ],
+        "#494a40",
+        "#273230",
+        0.42,
+      );
+      wire(
+        [
+          [u + a * 0.68, v + b * 0.62, z + 0.2],
+          [u + a * 0.86, v + b * 0.62, z + 0.2],
+        ],
+        "#80755e",
+        0.36,
+      );
+    }
     // Seams, bolt heads, slotted drainway; not decorative random pixels.
     for (let i = 2; i < a; i += 3.7)
       wire(

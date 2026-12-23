@@ -45,7 +45,7 @@ const shots=process.argv[3];
        if((i+1)%36000===0)states.push([Math.round(S.age),S.placed,liveBots().length,S.picked,S.fireStarts,S.suppressed,S.growthCleared,S.decontaminated]);
      }
      fit();t=S.age;draw();readout();inspect();
-     return {seed,age:Math.round(S.age),ended:S.endReason??null,initial,tiles:S.land.length,bots:liveBots().length,firstBot,first,built:S.placed,picked:S.picked,stock:S.stock,heaps:S.blocked-S.cleared,storms:S.storms,stormDamage:Math.round(S.stormDamage*100)/100,fire:S.fireStarts,suppressed:S.suppressed,burned:S.burned,maxFire,weeds:S.growthCleared,cont:S.decontaminated,maxWeeds:Math.round(maxWeeds*100)/100,maxCont:Math.round(maxCont*100)/100,lowest:Math.round(lowest*100)/100,deaths,utilityRepairs:S.utilityRepairs,jobs:[...jobs].sort(),states,valid};
+     return {seed,age:Math.round(S.age),ended:S.endReason??null,initial,tiles:S.land.length,bots:liveBots().length,firstBot,first,built:S.placed,picked:S.picked,driftSpawned:S.driftSpawned??0,driftLanded:S.driftLanded??0,drifting:S.debris.filter(d=>d.drift).length,escaped:S.escaped??0,stock:S.stock,heaps:S.blocked-S.cleared,storms:S.storms,stormDamage:Math.round(S.stormDamage*100)/100,fire:S.fireStarts,suppressed:S.suppressed,burned:S.burned,maxFire,weeds:S.growthCleared,cont:S.decontaminated,maxWeeds:Math.round(maxWeeds*100)/100,maxCont:Math.round(maxCont*100)/100,lowest:Math.round(lowest*100)/100,deaths,utilityRepairs:S.utilityRepairs,jobs:[...jobs].sort(),states,valid};
    },{seed,seconds});
    rows.push(row); console.log(JSON.stringify(row));
    if(shots)await p.screenshot({path:path.join(shots,`survival-${seed}.png`)});

@@ -121,8 +121,55 @@ const assert = require("node:assert/strict");
       const fixture = await p.evaluate(() => {
         // Freeze only the isolated test scenario; position and render the
         // synthetic interaction fixtures using the normal game painter.
+        // Offshore debris takes actual time to arrive. Let real simulation
+        // reach first beaching before freezing the interaction fixture.
+        for (
+          let i = 0;
+          i < 1200 &&
+          S.debris.filter((d) => d.shoreX !== undefined).length < 2 &&
+          !S.ended;
+          i++
+        )
+          update(0.025);
         update = () => {};
+        t = S.age;
         const picks = [];
+        // Shared contour vertices must map to the same physical shoreline
+        // toe; otherwise disconnected fake islands or seams would recur.
+        const endpoints = new Map();
+        let checkedEdges = 0,
+          joins = 0;
+        for (const profile of coastProfiles().filter((p) => p.natural)) {
+          for (const i of [0, profile.top.length - 1]) {
+            const id = profile.top[i].join(","),
+              toe = profile.foot[i].join(",");
+            if (endpoints.has(id)) {
+              if (endpoints.get(id) !== toe)
+                throw Error("natural shoreline corner seam");
+              joins++;
+            }
+            endpoints.set(id, toe);
+          }
+          if (profile.top.length !== profile.foot.length)
+            throw Error("inconsistent shoreline");
+          checkedEdges++;
+        }
+        if (checkedEdges < 4 || joins < 4)
+          throw Error("no continuous natural shore");
+        for (const d of S.debris.filter((d) => d.drift)) {
+          const x = d.x,
+            y = d.y,
+            [u, v] = floatPos(d, false);
+          if (
+            u !== Math.round(x) ||
+            v !== Math.round(y + waterLevel) ||
+            d.x !== x ||
+            d.y !== y
+          )
+            throw Error(
+              "offshore visual elevation must not mutate simulated drift",
+            );
+        }
         const at = (x, y) => ({
           x: Math.round(((X + x) * innerWidth) / w),
           y: Math.round(((Y + y) * innerHeight) / h),
@@ -139,8 +186,13 @@ const assert = require("node:assert/strict");
                 point.y > innerHeight - 3
               )
                 continue;
-              const label = identify(point);
-              if (label && match(label))
+              const label = identify(point),
+                near = identify({
+                  ...point,
+                  x: point.x + 0.3,
+                  y: point.y + 0.3,
+                });
+              if (label && near && match(label) && match(near))
                 return { x: point.x, y: point.y, label: label[0] };
             }
         };
@@ -162,7 +214,7 @@ const assert = require("node:assert/strict");
               y: ((Y + y + dy) * innerHeight) / h,
               target: screenMap,
             });
-            if (hit?.[0] === "Road / " + c.x + " / " + c.y) {
+            if (hit?.[0] === "Path / " + c.x + " / " + c.y) {
               label = hit;
               break;
             }
@@ -204,28 +256,25 @@ const assert = require("node:assert/strict");
             }
           utilityLabels.push(hit?.join(" · "));
         }
-        const salvage = S.debris.find((d) => d.shoreX !== undefined);
-        let shoreLabel;
-        if (salvage) {
-          const [x, y] = floatPos(salvage, false);
-          for (let dy = -6; dy <= 4 && !shoreLabel; dy++)
-            for (let dx = -7; dx <= 7; dx++) {
-              const hit = identify({
-                x: ((X + x + dx) * innerWidth) / w,
-                y: ((Y + y + dy) * innerHeight) / h,
-                target: screenMap,
-              });
-              if (hit?.[0] === "Shore salvage") {
-                shoreLabel = hit.join(" · ");
-                break;
-              }
-            }
+        let salvage, shoreLabel;
+        for (const d of S.debris.filter((d) => d.shoreX !== undefined)) {
+          const [x, y] = floatPos(d, false);
+          const hit = find((l) => l[0] === "Shore salvage", x, y, -9, 9, -9, 7);
+          if (hit) {
+            salvage = d;
+            shoreLabel = identify({
+              x: hit.x,
+              y: hit.y,
+              target: screenMap,
+            }).join(" · ");
+            break;
+          }
         }
         // Choose a visible specimen after all synthetic buildings exist.
-        const gen = cells[0],
+        const gen = cells[1],
           [gx, gy] = grid(gen.x, gen.y);
         const genPick = find(
-          (l) => l[0].startsWith(plans[14][0] + " / "),
+          (l) => l[0].startsWith(plans[15][0] + " / "),
           gx,
           gy,
           -18,
@@ -249,6 +298,24 @@ const assert = require("node:assert/strict");
           );
           if (dPick) picks.push(dPick);
         }
+        // A visible offshore drifter must remain inspectable, but it is not
+        // interchangeable with recoverable shore salvage.
+        let driftPick = null;
+        for (const d of S.debris.filter((d) => d.drift)) {
+          const [x, y] = floatPos(d, false);
+          driftPick = find(
+            (l) =>
+              l[0] === "Drifting junk" && l.some((v) => v.includes("current")),
+            x,
+            y,
+            -9,
+            9,
+            -10,
+            5,
+          );
+          if (driftPick) break;
+        }
+        if (driftPick) picks.push(driftPick);
         let hazardPick = null;
         for (const c of S.land.filter(
           (c) => c.road && c.t < 0 && !c.site && !c.pile,
@@ -260,7 +327,7 @@ const assert = require("node:assert/strict");
           const [x, y] = grid(c.x, c.y);
           hazardPick = find(
             (l) =>
-              l[0] === "Road / " + c.x + " / " + c.y &&
+              l[0] === "Path / " + c.x + " / " + c.y &&
               l.some((x) => x.startsWith("Fire /")) &&
               l.some((x) => x.startsWith("Growth /")) &&
               l.some((x) => x.startsWith("Pollution /")),
@@ -278,9 +345,11 @@ const assert = require("node:assert/strict");
         // Put a real robot behind a structure and verify overlap with the
         // sprite alpha masks. An obscured robot must not take the hit.
         const bot = S.bots[0];
+        bot.path = [];
+        bot.phase = "idle";
         let overlap = null,
           frontPick = null;
-        for (const c of cells.slice(0, 4)) {
+        for (const c of cells.slice(1, 4)) {
           const [x, y] = grid(c.x, c.y);
           const candidates = S.land.filter(
             (k) =>
@@ -338,13 +407,14 @@ const assert = require("node:assert/strict");
           utilityLabels,
           shoreLabel,
           picks,
+          driftPick,
           overlap,
           frontPick,
         };
       });
       assert.equal(fixture.renders, 8);
       assert.ok(
-        fixture.label?.[0].startsWith("Road / "),
+        fixture.label?.[0].startsWith("Path / "),
         "visible road is inspectable",
       );
       assert.equal(fixture.utilityLabels.length, 4);
@@ -359,7 +429,11 @@ const assert = require("node:assert/strict");
         fixture.shoreLabel ?? "",
         /Shore salvage.*Contents unknown/i,
       );
-      assert.equal(fixture.picks.length, 3, JSON.stringify(fixture.picks));
+      assert.equal(
+        fixture.picks.length,
+        fixture.driftPick ? 4 : 3,
+        JSON.stringify(fixture.picks),
+      );
       assert.ok(
         fixture.overlap && fixture.frontPick,
         "both depth overlap cases",
@@ -367,17 +441,40 @@ const assert = require("node:assert/strict");
       const inspectPoint = async (point) => {
         if (mobile) await p.touchscreen.tap(point.x, point.y);
         else await p.mouse.move(point.x, point.y);
-        await p.waitForFunction(
-          (label) =>
-            !document.getElementById("info").hidden &&
-            document
-              .getElementById("info")
-              .getAttribute("aria-label")
-              ?.startsWith(label),
-          point.label,
-        );
+        try {
+          await p.waitForFunction(
+            (label) =>
+              !document.getElementById("info").hidden &&
+              document
+                .getElementById("info")
+                .getAttribute("aria-label")
+                ?.startsWith(label),
+            point.label,
+            { timeout: 4000 },
+          );
+        } catch (err) {
+          throw Error(
+            JSON.stringify({
+              point,
+              viewport,
+              observed: await p.locator("#info").getAttribute("aria-label"),
+              visible: await p.locator("#info").isVisible(),
+            }),
+          );
+        }
       };
       for (const point of fixture.picks) await inspectPoint(point);
+      const blank = await p.evaluate(() => {
+        for (let y = 80; y < innerHeight - 60; y += 24)
+          for (let x = 16; x < innerWidth - 16; x += 24) {
+            if (!identify({ x, y, target: screenMap })) return { x, y };
+          }
+      });
+      assert.ok(blank, "blank water exists");
+      if (mobile) await p.touchscreen.tap(blank.x, blank.y);
+      else await p.mouse.move(blank.x, blank.y);
+      await p.waitForFunction(() => document.getElementById("info").hidden);
+
       for (const point of [fixture.overlap, fixture.frontPick]) {
         await p.evaluate(({ x0, y0 }) => {
           S.bots[0].x = x0;

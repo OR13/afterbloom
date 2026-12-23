@@ -29,7 +29,23 @@ const assert = require("node:assert/strict");
     assert.ok(await p.locator("#zoom-out").isVisible());
     await p.evaluate(() => {
       start(19);
+      // Inspect material after actual tide arrival so pointer coordinates
+      // cannot change between identify() and the physical hover event.
+      for (
+        let i = 0;
+        i < 4800 && !S.debris.some((d) => Number.isInteger(d.shoreX));
+        i++
+      ) {
+        S.age += 0.025;
+        advanceDrift(0.025);
+      }
       S.bots[0].time = 20;
+      // Freeze the first isolated fixture for deterministic physical pointer
+      // events; restore actual updates before the simulation regression.
+      window.fixtureUpdate = update;
+      update = () => {};
+      fit();
+      manualScale = Math.min(innerWidth / w, 3.0);
       fit();
       t = S.age;
       draw();
@@ -43,8 +59,12 @@ const assert = require("node:assert/strict");
         const candidates =
           id === "heap"
             ? S.land.filter((c) => c.pile).map((c) => grid(c.x, c.y))
-            : id === "debris"
-              ? S.debris.map((d) => floatPos(d, false))
+            : id === "debris" || id === "drift"
+              ? S.debris
+                  .filter((d) =>
+                    id === "drift" ? d.drift : Number.isInteger(d.shoreX),
+                  )
+                  .map((d) => floatPos(d, false))
               : id === "unit"
                 ? [grid(S.bots[0].x, S.bots[0].y)]
                 : [[0, 0]];
@@ -53,8 +73,12 @@ const assert = require("node:assert/strict");
             ? (l) =>
                 l?.includes("Path blocked") &&
                 l.some((s) => s.startsWith("Needs /"))
-            : id === "debris"
-              ? (l) => l?.includes("Contents unknown")
+            : id === "debris" || id === "drift"
+              ? (l) =>
+                  l?.includes("Contents unknown") &&
+                  (id === "drift"
+                    ? l[0] === "Drifting junk"
+                    : l[0] === "Shore salvage")
               : id === "unit"
                 ? (l) => l?.[0]?.startsWith("Unit 01")
                 : (l) => l?.[0]?.startsWith("Relay /");
@@ -74,13 +98,17 @@ const assert = require("node:assert/strict");
             [0, -16],
           ]) {
             const e = {
-              x: ((X + x + dx) * innerWidth) / w,
-              y: ((Y + y + dy) * innerHeight) / h,
+              x: Math.round(((X + x + dx) * innerWidth) / w),
+              y: Math.round(((Y + y + dy) * innerHeight) / h),
               target: screenMap,
             };
             if (e.x < 0 || e.y < 0 || e.x >= innerWidth || e.y >= innerHeight)
               continue;
-            if (wanted(identify(e))) return [e.x, e.y];
+            if (
+              wanted(identify(e)) &&
+              wanted(identify({ ...e, x: e.x + 0.35, y: e.y + 0.35 }))
+            )
+              return [e.x, e.y];
           }
         }
         throw Error("No visible inspectable " + id + " at fixture camera");
@@ -100,7 +128,8 @@ const assert = require("node:assert/strict");
       assert.match(await tooltip.getAttribute("aria-label"), text);
       assert.ok(await tooltip.isVisible());
     };
-    await hover("debris", /Contents unknown/);
+    await hover("drift", /Drifting junk.*Contents unknown/);
+    await hover("debris", /Shore salvage.*Contents unknown/);
     await shot("trash");
     await hover("unit", /Unit 01/);
     await hover("relay", /Relay/);
@@ -116,6 +145,8 @@ const assert = require("node:assert/strict");
     );
     await p.mouse.move(3, 3);
     await p.evaluate(() => {
+      update = window.fixtureUpdate;
+      delete window.fixtureUpdate;
       start(7);
       S.debris = [];
       S.timer = 100;

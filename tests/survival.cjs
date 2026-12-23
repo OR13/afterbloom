@@ -73,6 +73,7 @@ const { pathToFileURL } = require("node:url");
       S.weather = { phase: "calm", severity: 0.1, until: 1000, cycle: 0 };
       const scrap = S.debris[0],
         original = S.debris.length;
+      check(beachDebris(scrap), "fixture starts with stranded dry trash");
       scrap.fire = 0.95;
       scrap.fuel = 0.035;
       for (let i = 1; i <= 10; i++) hazardStep(i);
@@ -166,6 +167,7 @@ const { pathToFileURL } = require("node:url");
       );
 
       start(12);
+      for (const d of S.debris) beachDebris(d);
       const hauler = S.bots[0];
       intercept(hauler);
       const claimed = S.debris.find((d) => d.uid === hauler.job.uid);

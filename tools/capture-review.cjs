@@ -55,7 +55,9 @@ const seconds=Number(process.env.AFTERBLOOM_SECONDS||900);
       await p.setViewportSize({width:1200,height:850});
       await p.evaluate(()=>{
         cameraX=cameraY=0;manualScale=null;zoom=1;fit();
-        manualScale=7;fit();t=S.age;draw();readout();inspect();
+        // Lower the inspection camera toward the visible coast so actual
+        // water/cliff contact and nearby salvage remain in the frame.
+        cameraY += 14;manualScale=6.2;fit();t=S.age;draw();readout();inspect();
       });
       await p.screenshot({path:path.resolve(out,`${label}-detail.png`)});
       assert.deepEqual(errors,[]);

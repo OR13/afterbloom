@@ -24,6 +24,11 @@ const { pathToFileURL } = require("node:url");
         S.land.length >= 34 && S.land.every((c) => route(depot, c)),
         "larger initial island must be connected",
       );
+      // Resolve the real incoming tide without advancing the crew or wear.
+      for (let i = 0; i < 4800 && S.debris.some((d) => d.drift); i++) {
+        S.age += 0.025;
+        advanceDrift(0.025);
+      }
       check(
         S.debris.length >= 4 &&
           S.debris.every((d) => {
@@ -35,7 +40,7 @@ const { pathToFileURL } = require("node:url");
               Number.isFinite(wave(d))
             );
           }),
-        "initial salvage is at exposed shoreline",
+        "initial drift reaches exposed shoreline",
       );
       const inlet = S.land.find(
         (c) => adjacent(c).filter(([x, y]) => !deck(x, y)).length === 1,
