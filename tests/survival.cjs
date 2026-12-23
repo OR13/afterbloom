@@ -6,6 +6,10 @@ const { pathToFileURL } = require("node:url");
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    // This is a deterministic simulation fixture. Suppress automatic browser
+    // frame ticks before loading and reloading so hazards cannot legitimately
+    // advance between storing a snapshot and asserting exact restoration.
+    await p.addInitScript(() => { window.requestAnimationFrame = () => 0; });
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     await p.goto(

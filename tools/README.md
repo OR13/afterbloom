@@ -22,7 +22,9 @@ output, low effort and a deadline. It receives only the labeled images and the
 rubric. All tools/permissions are denied; a reviewer requesting one invalidates
 the review. No alternate paid model or hidden direct API fallback is used.
 
-The evaluation first requires the real browser regression suites to pass.
+The evaluation first requires the real browser regression suites to pass,
+including the actual seeded sea/fog animation, offshore fade, camera
+invariance and non-mutating simulation atmosphere check.
 It captures matched and natural scene states at desktop and phone viewports,
 plus a real zoomed-in inspection view (not an enlarged screenshot).
 It also records deterministic early-game frames showing real offshore debris

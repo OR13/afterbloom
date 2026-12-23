@@ -56,7 +56,19 @@ function ring(x, y, r, k) {
 }
 // Cached world-space water blocks prevent expensive pixel generation during pan/zoom.
 const waterSize = 96,
-  waterDensity = 2;
+  waterDensity = 1;
+// Each swatch is a water face, not a blurred sample of a noise texture.
+// Little cold shards sit on near-black troughs as in the first island.
+const tideInk = [
+  [3, 8, 12],
+  [5, 12, 17],
+  [7, 16, 22],
+  [10, 22, 28],
+  [15, 29, 35],
+  [20, 37, 42],
+  [29, 47, 50],
+  [41, 59, 60],
+];
 function waterTile(tx, ty) {
   const id = tx + "," + ty;
   if (waterChunks.has(id)) {
@@ -75,63 +87,35 @@ function waterTile(tx, ty) {
       const u = x / waterDensity + tx * waterSize,
         v = y / waterDensity + ty * waterSize,
         i = (y * pixels + x) * 4;
-      // A broad wind-driven height field, with a second crossed swell
-      // and broken capillary facets. Lighting is the slope of the surface,
-      // not uniform drawn stripes. Every sample is in world space.
-      const cross = u * 0.97 - v * 0.24 + Math.sin(v * 0.084) * 2.7;
-      const along =
-        u * 0.24 +
-        v * 0.97 +
-        Math.sin(u * 0.029 + v * 0.033) * 5.4 +
-        Math.sin(u * 0.11 - v * 0.055) * 1.4;
-      const big = Math.sin(
-        along * 0.094 +
-          Math.sin(cross * 0.041) * 1.7 +
-          Math.sin(cross * 0.013 + along * 0.021) * 1.8,
+      const seed = (S.art.seed % 8191) * 0.017;
+      const ridge = Math.sin(
+        v * 0.71 +
+          Math.sin(u * 0.089 + seed) * 1.02 +
+          Math.sin(u * 0.045 + v * 0.19) * 1.52,
       );
-      const mid = Math.sin(
-        along * 0.255 + Math.sin(cross * 0.074 + along * 0.021) * 2.3,
-      );
-      const fine = Math.sin(along * 0.79 + Math.sin(cross * 0.29) * 1.4);
-      const fleck = Math.sin(
-        cross * 0.69 + along * 0.26 + Math.sin(cross * 0.17 - along * 0.25) * 2,
-      );
-      const turbulence =
-        Math.sin(u * 0.019 + v * 0.033) + Math.sin(u * 0.057 - v * 0.019);
-      const basin =
-        Math.sin(u * 0.006 + v * 0.008) * Math.cos(v * 0.009 - u * 0.004);
-      const ridge = Math.max(0, big * 0.58 + mid * 0.32 + fine * 0.1);
-      const sheltered = 0.56 + 0.24 * turbulence;
-      // Dark trough, cold pewter facet, slight algae in sheltered bands.
-      let lum = Math.max(
+      const swell = Math.cos(v * 0.152 + Math.sin(u * 0.036 - seed) * 2.8);
+      // The horizontal brush changes length within a row; neighboring
+      // strokes share a plane, with broken tips instead of sine outlines.
+      const brush = rand(Math.floor((u + (v % 7)) / 4) * 47 + v * 311 + seed);
+      const basin = Math.sin(v * 0.041 + Math.sin(u * 0.018) * 1.6 - seed);
+      let band = Math.max(
         0,
-        0.15 +
-          basin * 0.075 +
-          big * 0.04 +
-          mid * 0.038 +
-          fine * 0.026 +
-          ridge * ridge * 0.095 +
-          Math.max(0, fine + fleck - 0.72) * 0.064,
+        Math.min(
+          7,
+          Math.floor(
+            1.76 +
+              ridge * 1.08 +
+              swell * 0.67 +
+              basin * 0.42 +
+              brush * 1.05 +
+              (ridge > 0.78 && swell > 0.05 && brush > 0.55 ? 1.45 : 0),
+          ),
+        ),
       );
-      const crest = fine * 0.57 + mid * 0.27 + fleck * 0.16,
-        cap = crest > 0.69 && ridge > 0.28 && turbulence > 0.21;
-      // Grain and tiny elongated cold crest highlights remain quantized to
-      // intentional half-world-pixel facets at zoom; not smooth blur.
-      const speck = rand(
-        Math.floor(cross * 1.25) * 397 +
-          Math.floor(along * 2.1) * 83 +
-          S.art.seed,
-      );
-      if (cap) lum += 0.065 + Math.max(0, speck - 0.64) * 0.1;
-      else if (crest < -0.6) lum -= 0.024;
-      // Quantize to a restrained palette: slope faces terminate as
-      // clearly stepped pixels instead of cloudy continuous shading.
-      const band = Math.floor(Math.max(0, lum) * 19);
-      lum = (band + (cap && speck > 0.63 ? 1 : 0)) / 19;
-      const green = Math.floor(Math.max(0, sheltered) * 4) / 8;
-      im.data[i] = Math.floor(5 + lum * 53 + green * 2);
-      im.data[i + 1] = Math.floor(10 + lum * 80 + green * 7);
-      im.data[i + 2] = Math.floor(12 + lum * 78 + green * 3);
+      const color = tideInk[band];
+      im.data[i] = color[0];
+      im.data[i + 1] = color[1];
+      im.data[i + 2] = color[2];
       im.data[i + 3] = 255;
     }
   q.putImageData(im, 0, 0);
@@ -139,6 +123,178 @@ function waterTile(tx, ty) {
   if (waterChunks.size > 144)
     waterChunks.delete(waterChunks.keys().next().value);
   return canvas;
+}
+// The fog belongs to the island, not to the display: surveying the open
+// sea doesn't move a bright circle with the camera. Distances are cached on
+// a small anisotropic raster and grow with the actual reclaimed land.
+let offshoreInk,
+  seaInkAlpha,
+  mistAtlas,
+  mistSeed,
+  mistShreds,
+  windEdges = [];
+function makeSeaFalloff(coords) {
+  const step = 3,
+    nx = Math.ceil(w / step) + 1,
+    ny = Math.ceil(h / step) + 1;
+  offshoreInk ??= document.createElement("canvas");
+  offshoreInk.width = nx;
+  offshoreInk.height = ny;
+  const q = offshoreInk.getContext("2d"),
+    im = q.createImageData(nx, ny);
+  // Include off-camera land. Cropping the distance field to the viewport
+  // would cause the coast to jump to black when panned just off screen.
+  const reach = 110,
+    padX = Math.ceil(reach / step),
+    padY = Math.ceil(reach / (step * 1.55));
+  const nw = nx + 2 * padX,
+    nh = ny + 2 * padY,
+    field = new Float32Array(nw * nh);
+  field.fill(reach);
+  for (const [x, y] of coords) {
+    const a = Math.round((x + X) / step) + padX,
+      b = Math.round((y + waterLevel + Y) / step) + padY;
+    if (a >= 0 && a < nw && b >= 0 && b < nh) field[b * nw + a] = 0;
+  }
+  // Linear-time chamfer transform; cost does not multiply by island size.
+  const dx = step,
+    dy = step * 1.55,
+    diag = Math.hypot(dx, dy);
+  for (const dir of [1, -1]) {
+    for (let b = dir === 1 ? 1 : nh - 2; b >= 1 && b < nh - 1; b += dir)
+      for (let a = dir === 1 ? 1 : nw - 2; a >= 1 && a < nw - 1; a += dir) {
+        const i = b * nw + a,
+          j = i - dir * nw;
+        field[i] = Math.min(
+          field[i],
+          field[i - dir] + dx,
+          field[j] + dy,
+          field[j - 1] + diag,
+          field[j + 1] + diag,
+        );
+      }
+  }
+  for (let y = 0; y < ny; y++)
+    for (let x = 0; x < nx; x++) {
+      const u = x * step - X,
+        v = y * step - Y,
+        i = 4 * (y * nx + x);
+      const d = field[(y + padY) * nw + x + padX],
+        irregular =
+          4 * Math.sin(u * 0.054 + v * 0.062) +
+          3 * Math.cos(v * 0.13 - u * 0.021);
+      const z = Math.min(1, Math.max(0, (d - 12 + irregular) / 88));
+      const darkness = z * z * (3 - 2 * z);
+      im.data[i] = 1;
+      im.data[i + 1] = 2;
+      im.data[i + 2] = 4;
+      im.data[i + 3] = Math.round(222 * darkness);
+    }
+  q.putImageData(im, 0, 0);
+  seaInkAlpha = im.data;
+  // These low shreds form at the exposed outer edges of the actual map.
+  // The land and units are drawn in front; they cannot obscure a salvage pick.
+  windEdges = [
+    [-1, -0.6],
+    [1, -0.4],
+    [-0.55, 1],
+  ].map(([dx, dy]) =>
+    coords.reduce((best, point) =>
+      point[0] * dx + point[1] * dy > best[0] * dx + best[1] * dy
+        ? point
+        : best,
+    ),
+  );
+}
+function fogAtlas() {
+  if (mistAtlas && mistSeed === S.art.seed) return mistAtlas;
+  mistSeed = S.art.seed;
+  mistAtlas = document.createElement("canvas");
+  const mw = 192,
+    mh = 96;
+  mistAtlas.width = mw;
+  mistAtlas.height = mh;
+  const q = mistAtlas.getContext("2d"),
+    im = q.createImageData(mw, mh);
+  // Periodic seeded value noise, sampled in long wind-sheared cells. The
+  // upper lip catches cold light; the body is sooty. No fullscreen blur.
+  function octave(x, y, n, m, salt) {
+    x = ((((x % mw) + mw) % mw) * n) / mw;
+    y = ((((y % mh) + mh) % mh) * m) / mh;
+    const a = Math.floor(x),
+      b = Math.floor(y);
+    let fx = x - a,
+      fy = y - b;
+    fx = fx * fx * (3 - 2 * fx);
+    fy = fy * fy * (3 - 2 * fy);
+    const v = (i, j) =>
+      rand((i % n) * 389 + (j % m) * 83 + salt + (mistSeed % 999983));
+    const c = v(a, b) * (1 - fx) + v(a + 1, b) * fx,
+      d = v(a, b + 1) * (1 - fx) + v(a + 1, b + 1) * fx;
+    return c + (d - c) * fy;
+  }
+  for (let y = 0; y < mh; y++)
+    for (let x = 0; x < mw; x++) {
+      const i = 4 * (y * mw + x),
+        k =
+          octave(x, y, 3, 7, 17) * 0.6 +
+          octave(x, y, 8, 18, 37) * 0.28 +
+          octave(x, y, 19, 29, 113) * 0.12;
+      const edge = Math.max(0, 1 - Math.abs(k - 0.49) / 0.095),
+        body = Math.max(0, Math.min(1, (k - 0.39) * 3.8));
+      const warm = k > 0.58 ? 0 : 1;
+      im.data[i] = 3 + Math.round(edge * 10) * warm;
+      im.data[i + 1] = 7 + Math.round(edge * 19) * warm;
+      im.data[i + 2] = 10 + Math.round(edge * 21) * warm;
+      im.data[i + 3] =
+        Math.round(((body * 0.64 + edge * 0.23) * 255) / 12) * 12;
+    }
+  q.putImageData(im, 0, 0);
+  // Paint salt spray as a few drifting, torn shelves of pixels. The template
+  // is small and seed-specific; no filter, readback or noise loop per frame.
+  mistShreds = Array.from({ length: 3 }, (_, j) => {
+    const tile = document.createElement("canvas");
+    tile.width = 82;
+    tile.height = 14;
+    const g = tile.getContext("2d"),
+      a = g.createImageData(82, 14);
+    for (let y = 0; y < 14; y++)
+      for (let x = 0; x < 82; x++) {
+        const d = (y * 82 + x) * 4,
+          v = x / 81,
+          envelope = Math.sin(v * Math.PI) ** 0.8;
+        const n =
+          octave(x * 2 + j * 29, y * 2, 7, 15, 209) * 0.65 +
+          octave(x * 3, y * 3 + j * 97, 19, 29, 21) * 0.35;
+        const arc = 7 - 2 * Math.sin(v * 5 + j) + 1.1 * Math.cos(v * 13);
+        const span = (1.4 + 3 * envelope) * (0.5 + n);
+        const den =
+          Math.max(0, 1 - Math.abs(y - arc) / span) *
+          envelope *
+          Math.max(0, n - 0.25);
+        a.data[d] = 59;
+        a.data[d + 1] = 79;
+        a.data[d + 2] = 84;
+        a.data[d + 3] = Math.round((den * 158) / 9) * 9;
+      }
+    g.putImageData(a, 0, 0);
+    return tile;
+  });
+  return mistAtlas;
+}
+function driftMist() {
+  const atlas = fogAtlas(),
+    ww = atlas.width,
+    hh = atlas.height;
+  const adv = Math.floor(t * (1 + weatherSeverity() * 2.5));
+  const ox = -(adv % ww),
+    oy = Math.floor(adv * 0.09) % hh;
+  p.save();
+  p.globalAlpha = 0.65 + weatherSeverity() * 0.27;
+  for (let y = Math.floor((-Y - oy) / hh) * hh + oy; y < h - Y; y += hh)
+    for (let x = Math.floor((-X - ox) / ww) * ww + ox; x < w - X; x += ww)
+      p.drawImage(atlas, x, y, ww, hh);
+  p.restore();
 }
 function fit() {
   const limit = radius() + 80;
@@ -167,7 +323,10 @@ function fit() {
   h = Math.round(innerHeight / scale);
   renderDensity = Math.max(
     1,
-    Math.min(scale >= 5 ? 3 : 2, Math.floor(Math.sqrt(2000000 / (w * h)))),
+    Math.min(
+      scale >= 5 ? 2 : scale > 2.8 ? 1 : 2,
+      Math.floor(Math.sqrt(2000000 / (w * h))),
+    ),
   );
   if (screenMap.width !== w * renderDensity)
     screenMap.width = w * renderDensity;
@@ -226,6 +385,7 @@ function fit() {
     q.fillStyle = "#0a0e11";
     q.fillRect(x - 4, y - 5, 6, 2);
   }
+  makeSeaFalloff(coords);
   p.imageSmoothingEnabled = false;
 }
 function lamp(x, y, color, r) {
@@ -279,75 +439,59 @@ function sea() {
 }
 function paintSeaMotion() {
   const severity = weatherSeverity(),
-    drift = t * (1.7 + severity * 2.4);
-  // Fresnel-like ribbons follow one directional moving swell field. The
-  // cross section has a shadowed trough, wider moving midtone face and
-  // broken sharp lead facets; not an outline or repeated sine-line.
-  const pitch = 11 + severity * 5;
-  const min = -Y - h * 0.24 - 40,
-    max = h - Y + h * 0.24 + 40;
-  const minX = Math.floor((-X - 36) / 29) * 29,
-    maxX = w - X + 29;
+    seed = S.art.seed % 104729;
+  // Broken, horizontal glints slip along each wave face. Render in
+  // world cells so pan/zoom never reseed the storm under the pointer.
+  const step = 16;
   for (
-    let row = Math.floor((min - drift) / pitch);
-    row < Math.ceil((max - drift) / pitch);
-    row++
-  ) {
-    const base = row * pitch + drift + Math.sin(row * 1.17) * 2.7;
-    for (let gx = minX; gx < maxX; gx += 29) {
-      const key = row * 1393 + gx * 113 + S.art.seed;
-      // Keep gaps and broad crossing swells, not evenly spaced parallel strokes.
-      const f = rand(key + 2);
-      if (f < 0.31) continue;
-      const cx = gx + rand(key + 1) * 16,
-        len = 8 + rand(key + 3) * 23;
-      const crest = [],
-        trough = [],
-        face = [];
-      const phase = base * 0.038 + rand(row + S.art.seed) * 3.4;
-      for (let i = 0; i <= 9; i++) {
-        const s = i / 9,
-          u = cx + len * s;
-        const cy =
-          base -
-          0.24 * u +
-          Math.sin(u * 0.039 + phase) * (2.6 + severity * 3) +
-          Math.sin(u * 0.082 + row) * 1.6 +
-          Math.sin(u * 0.19 + row * 0.72) * 0.7;
-        crest.push([u, cy]);
-        const thickness =
-          (0.65 + severity * 1.05) *
-            Math.sin(Math.PI * s) *
-            (0.65 + rand(key + i * 83) * 0.6) +
-          0.16;
-        trough.push([u + 0.3, cy - thickness * 0.86]);
-        face.push([u - 0.25, cy + thickness * 1.7]);
-      }
-      worldPoly(
-        [...trough, ...crest.slice().reverse()],
-        "rgba(3,12,15," + (0.12 + 0.11 * f) + ")",
+    let iy = Math.floor((-Y - 10) / step);
+    iy <= Math.ceil((h - Y) / step);
+    iy++
+  )
+    for (
+      let ix = Math.floor((-X - 12) / step);
+      ix <= Math.ceil((w - X) / step);
+      ix++
+    ) {
+      const k = ix * 193 + iy * 997 + seed,
+        v = rand(k) * 7;
+      const f = Math.sin(t * (0.8 + severity * 0.6) + v * 4);
+      const x = Math.floor(
+        ix * step + rand(k + 23) * 13 + Math.sin(t * 0.4 + v) * 2,
       );
-      worldPoly(
-        [...crest, ...face.slice().reverse()],
-        "rgba(67,91,88," + (0.08 + 0.1 * f + 0.08 * severity) + ")",
-      );
-      // Within a windy crest, individual narrow side-lit facets (subtle at calm).
-      for (let i = 1; i < 8; i++) {
-        const r = rand(key + i * 51);
-        if (r < 0.83 - severity * 0.24) continue;
-        const [x, y] = crest[i],
-          [u, v] = crest[i + 1];
-        worldStroke(
-          [
-            [x, y],
-            [x + (u - x) * (0.32 + 0.37 * r), y + (v - y) * (0.32 + 0.37 * r)],
-          ],
-          "rgba(131,154,141," + (0.16 + 0.27 * severity) + ")",
-          0.48 + severity * 0.28,
-        );
+      const y = Math.floor(iy * step + rand(k + 97) * 16);
+      if (f > 0.12) {
+        const len = 1 + Math.floor(rand(k + 43) * 5);
+        box(x, y, len, 1, f > 0.83 ? "#77918b72" : "#516f704b");
+        if (f > 0.65) box(x - 2, y + 1, 2, 1, "#4f777a54");
+      } else if (f < -0.65 && rand(k + 74) < 0.12 + severity * 0.25) {
+        const r = 1 + Math.floor((1 - f) * 1.5 + Math.sin(t * 2 + v) * 1.1);
+        box(x - r, y, 1, 1, "#73888754");
+        box(x + r, y, 1, 1, "#73888754");
+        box(x - 1, y + 1, 2, 1, "#728b8a38");
       }
     }
+  driftMist();
+  for (let i = 0; i < windEdges.length; i++) {
+    const [x, y] = windEdges[i],
+      phase = t * 0.13 + i * 2.9;
+    const off = (i === 1 ? 26 : -23) + 9 * Math.sin(phase * 0.63);
+    p.save();
+    p.globalAlpha = (0.29 + 0.58 * severity) * (0.83 + 0.17 * Math.sin(phase));
+    p.drawImage(
+      mistShreds[i],
+      Math.round(x + off - 41),
+      Math.round(y + waterLevel - 5 + 2 * Math.cos(phase)),
+    );
+    p.restore();
   }
+  p.drawImage(
+    offshoreInk,
+    -X,
+    -Y,
+    offshoreInk.width * 3,
+    offshoreInk.height * 3,
+  );
   // Pools of dirty water sit at leaking shore and are swept downcurrent.
   // Draw translucent irregular patches only from real coastal pollution.
   for (const c of S.land) {
@@ -1674,8 +1818,10 @@ function structure(c) {
       (network?.needsPower && network.powered) ||
       (network?.generation ?? 0) > 0;
     const wet = network?.needsPipe && network.piped;
-    const color = wet ? "#9eae69" : powerActive ? "#80b9bf" : "#e1a867";
-    halo(sx, sy, 3.8, color + "49");
+    const color = wet ? "#c6c782" : powerActive ? "#8ed9dc" : "#ffc07b";
+    halo(sx, sy, 7, color + "66");
+    box(sx - 1, sy, 2.3, 1.05, color);
+    box(sx, sy, 0.72, 0.7, "#fff0cf");
     worldPoly(
       [
         [sx - 0.25, sy + 0.2],
@@ -1683,10 +1829,15 @@ function structure(c) {
         [sx + 5.3, sy + 8.2],
         [sx - 0.7, sy + 8.2],
       ],
-      powerActive ? "#9ab7b215" : "#e5be7713",
+      powerActive ? "#a9d8d12b" : "#eeb66c32",
     );
 
-    box(sx - 0.4, sy - 0.35, 0.85, 0.65, color);
+    // Puddles break the same lamp into short horizontal pixel glints.
+    for (let j = 0; j < 4; j++) {
+      const xx = sx + 0.75 + j * 0.48 + Math.sin(j * 3 + c.x) * 0.75,
+        yy = sy + 3.5 + j * 1.4;
+      box(xx, yy, 1 + (j % 2), 0.53, color + (j < 2 ? "a8" : "6d"));
+    }
     // The practical lamp projects a short pool onto the entry threshold.
     worldStroke(
       [
@@ -2925,23 +3076,39 @@ function draw() {
     item.paint();
     if (item.kind === 0) hazardFire(item.c);
   });
-  const rain = weatherSeverity();
-  for (
-    let i = 0;
-    i < ((w * h) / 760) * (rain < 0.2 ? 0.07 : 0.42 + rain * 1.7);
-    i++
-  ) {
-    let x = ((rand(i) * w + w - ((t * 22) % w)) % w) - X,
-      y = ((rand(i * 17 + 37) * h + t * 87) % h) - Y;
-    worldStroke(
-      [
-        [x, y],
-        [x - 1.2 - rain * 2.7, y + 3.5 + rain * 5],
-      ],
-      rain > 0.65 ? "#a5b5a62e" : "#8da39c24",
-      0.35,
+  const rain = weatherSeverity(),
+    seed = S.art.seed % 104729;
+  // Keep a drizzle in fair weather. Two depths, speeds and staggered
+  // pixel steps, never a translucent vector line over the whole screen.
+  const visible = Math.min(280, (w * h) / 285) * (0.31 + rain * 0.98),
+    phase = t * 8;
+  for (let i = 0; i < visible; i++) {
+    const near = i % 4 === 0,
+      j = i + seed;
+    const wrap = (n, m) => ((n % m) + m) % m;
+    const x = Math.floor(
+      wrap(rand(j) * w - phase * (near ? 3.8 : 2.1) - cameraX * 0.22, w) - X,
     );
+    const y = Math.floor(
+      wrap(rand(j + 917) * h + phase * (near ? 9.4 : 6.2) - cameraY * 0.22, h) -
+        Y,
+    );
+    const qx = Math.min(
+      offshoreInk.width - 1,
+      Math.max(0, Math.floor((x + X) / 3)),
+    );
+    const qy = Math.min(
+      offshoreInk.height - 1,
+      Math.max(0, Math.floor((y + Y) / 3)),
+    );
+    p.globalAlpha =
+      1 - seaInkAlpha[(qy * offshoreInk.width + qx) * 4 + 3] / 510;
+    const ink = near ? (rain > 0.55 ? "#acc7c254" : "#90aeb248") : "#85a2a52c";
+    box(x, y, near ? 0.65 : 0.5, near ? 2 : 1, ink);
+    box(x - 1, y + (near ? 2 : 1), near ? 0.7 : 0.5, near ? 2 : 1, ink);
+    if (near && rain > 0.48) box(x - 2, y + 4, 0.7, 2, "#a2bab657");
   }
+  p.globalAlpha = 1;
 }
 const font = {
   A: "25755",

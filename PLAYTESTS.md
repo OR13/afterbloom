@@ -265,3 +265,47 @@ Publish this verified shoreline and physical drift improvement under the
 owner's standing request for incremental releases. Continue iterating on
 larger interconnected refinery masses, convincing salvage clusters, localized
 material wear and phone-scale legibility. The model review is evidence only.
+
+## Astra atmospheric pixel-art pass (2026-12-23)
+
+Owner feedback after the shoreline release: restore the original ocean/rain
+character, darker fog and near-black fade around the island, more deliberate
+pixel art and atmosphere, while retaining procedural autonomous gameplay. The
+owner specifically requested Astra for this pass. The account rejected GPT-6.3
+Astra; GPT-6.2 Astra implemented the change successfully in an isolated
+worktree. No metered Ollama model review was used for this owner's model choice;
+the independent release review compares actual screenshots and tests. There
+are no underlying simulation/architecture/save-schema changes.
+
+The earlier industrial game's actual captures show short horizontal scumbled
+water marks, sparse slanted pixel rain and concentrated amber/cyan light.
+The candidate uses seeded dark stepped water facets, animated broken glints
+and pixel drizzle, world-space seeded mist around the actual terrain, and
+island-distance falloff to near-black. The new atmosphere separates the
+coast and real offshore junk from the empty sea rather than reverting the
+verified shoreline/drift or adding an artificial screen overlay which hides
+the colony. Operating fixtures retain their truthful power/utility state and
+cast small wet pixel glints. The camera and picker use the same actual gameplay
+geometry; sea/fog compositing does not mutate simulation state.
+
+Actual matched seed 1 at age 1800 (storm, 47 tiles, four units, 12 commissions,
+120 recovered loads) was captured on desktop, phone and zoom. Independent
+inspection found an unmistakably darker outer ocean, visibly stepped rainfall
+and practical glows, with the shore, salvage, layout and robot positions still
+present. A diagnostic Rec.709 luminance sample of the exact 1200×850 screenshot
+shows outer region median 20.2→4.4 (out of 255), center median 45.9→47.2,
+center 90th percentile 79.1→80.4. At 390×844 the outer median 21.7→3.7 and the
+center 90th percentile 70.1→71.0. These are finite screenshot checks, not
+a visual-quality score. The focused atmosphere suite verifies foreground/
+offshore contrast, stable world-space fade under pan, actual animated sea,
+seeded fog repeatability, and byte-exact unchanged simulation state.
+Existing play, collision, migration, drift, economy and design tests protect
+the self-playing world.
+
+On the local Mac's headless browser, exact frozen art produced 112 desktop and
+115 phone-viewport requestAnimationFrame callbacks over two seconds (56 and
+57.5/s), p95 16.7 and 16.8ms. This measures browser animation cadence, not the
+actual painting rate (the game intentionally caps painting at roughly 30).
+No physical handset benchmark was performed.
+
+The hazard persistence test now pauses automatic frame scheduling during its manually stepped fixture and exact save/reload comparison. A concurrent run had let one legitimate hazard tick occur between restoration and the assertion; the deterministic version passes both prior production and current candidate, while natural and live interaction checks still exercise running simulation.
