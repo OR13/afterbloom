@@ -82,7 +82,12 @@ function designTile(c) {
     serial = ++a.serial,
     pick = stream(a.seed ^ Math.imul(serial, 0x85ebca6b));
   if (c.t < 0) {
-    c.look = { deck: unused(pick, 16, a.decks), tone: pick(3) };
+    if (a.decks.length < 16) {
+      c.look = { deck: unused(pick, 16, a.decks), tone: pick(3) };
+    } else {
+      // Coordinates and a persistent serial make new plates distinctive without a finite deck pool.
+      c.look = { deck: 16 + serial, tone: pick(3) };
+    }
     return;
   }
   // Check the rendered outline, not merely the recipe. Keep retired outlines too.
@@ -123,8 +128,10 @@ function renderDesign(type, seed, theme) {
   canvas.height = 80;
   const q = canvas.getContext("2d", { willReadFrequently: true });
   q.imageSmoothingEnabled = false;
-  const width = 42 + pick(22),
-    height = [17, 9, 13, 7, 11, 12, 17, 27, 8, 7][type] + pick(8);
+  const width = 30 + pick(15),
+    height =
+      ([17, 9, 13, 7, 11, 12, 17, 25, 8, 7, 13, 18, 15, 28][type] ?? 13) +
+      pick(8);
   const shell = tile(form, pick(8192) / 1024);
   q.drawImage(
     shell,
@@ -279,6 +286,53 @@ function renderDesign(type, seed, theme) {
       if (acid) pole(x + 5, 8, 2);
       else for (let j = -5; j < 6; j += 3) rect(x + j, y - 3, 1, 4, dark);
     }
+  }
+  // Distinct material-processing silhouettes, not color swaps of old buildings.
+  if (type === 10) {
+    // Gridded sorting glass under sloped canopy.
+    rect(x - 9, y - 7, 18, 9, dark);
+    for (let i = -8; i < 9; i += 4) {
+      rect(x + i, y - 6, 3, 7, "#49767c");
+      rect(x + i, y - 6, 2, 1, "#94c7bc");
+    }
+    stroke(x - 11, y - 9, x + 10, y - 9, metal[3]);
+    pole(x + 10, 11, 2);
+  } else if (type === 11) {
+    // Alloy works: refractory pressure vessels linked by feedstock piping.
+    for (let i of [-7, 4]) {
+      const h = 9 + pick(8);
+      rect(x + i, y - h, 6, h + 2, dark);
+      rect(x + i + 1, y - h + 1, 4, h, metal[2]);
+      rect(x + i + 1, y - h, 4, 2, metal[3]);
+      rect(x + i + 2, y - h + 4, 2, 4, "#d8793b");
+    }
+    stroke(x - 5, y - 2, x + 6, y - 2, metal[3]);
+    pole(x + 9, 14 + pick(4), 3);
+  } else if (type === 12) {
+    // Circuit press: clean-room fabrication conduit and rastered indicator wall.
+    rect(x - 9, y - 8, 18, 9, metal[1]);
+    rect(x - 8, y - 7, 16, 2, "#91a99f");
+    for (let i = -7; i <= 6; i += 3) {
+      rect(x + i, y - 4, 2, 3, dark);
+      rect(x + i, y - 4, 1, 1, i % 2 ? "#64aaa2" : "#bd925b");
+    }
+    pole(x - 9, 10, 3);
+    stroke(x - 7, y - 10, x + 9, y - 10, metal[2]);
+  } else if (type === 13) {
+    // A tide-gauge tower has a tall instrument column and two angled sensor heads.
+    pole(x - 2, 13 + pick(11), 5);
+    stroke(x - 14, y - 10, x + 13, y - 17, metal[3]);
+    rect(x - 14, y - 11, 5, 2, "#6cb6b0");
+    rect(x + 10, y - 18, 5, 2, "#bba075");
+    rect(x - 4, y - 7, 9, 3, metal[1]);
+  }
+  // Narrow panel joints, access door, and bolts grounded on opaque facade pixels.
+  // Keep enough procedural wear rather than adding arbitrary luminous decorations.
+  for (let u = 14; u <= 50; u += 7) {
+    let v = 61;
+    if (!d[(v * 64 + u) * 4 + 3] || !d[((v - 4) * 64 + u) * 4 + 3]) continue;
+    rect(u, v - 4, 1, 6, metal[0]);
+    rect(u + 1, v - 4, 1, 1, metal[3]);
   }
   let slit = 2 + pick(4);
   rect(29, 62, slit + 2, 3, dark);

@@ -2,14 +2,27 @@
 const $ = (id) => document.getElementById(id),
   screenMap = $("ocean"),
   p = screenMap.getContext("2d");
-const iron = ["#ebae68", "#73e1f6", "#cff840"];
+const cargoPaint = [
+  "#ebae68",
+  "#73e1f6",
+  "#a9ae52",
+  "#b1c6bd",
+  "#9b9493",
+  "#a7bb78",
+];
 let w,
   h,
   X,
   Y,
   ocean,
+  waterSeed = null,
+  waterChunks = new Map(),
   wrecks = [],
   zoom = 1,
+  cameraX = 0,
+  cameraY = 0,
+  cameraFrame = 0,
+  manualScale = null,
   t = 0,
   last = 0,
   frame = 0;
@@ -38,50 +51,110 @@ function ring(x, y, r, k) {
     box(x + r * Math.cos(a), y + r * 0.45 * Math.sin(a), 1, 1, k);
   }
 }
-function fit() {
-  let scale =
-    Math.min(
-      innerWidth / (radius() * 2 + 106),
-      innerHeight / (radius() * 1.4 + 113),
-      3.15,
-    ) * zoom;
-  w = screenMap.width = Math.round(innerWidth / scale);
-  h = screenMap.height = Math.round(innerHeight / scale);
-  X = Math.floor(w / 2);
-  Y = Math.floor(h * 0.5 + 9);
-  ocean = document.createElement("canvas");
-  ocean.width = w;
-  ocean.height = h;
-  let q = ocean.getContext("2d"),
-    im = q.createImageData(w, h);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      let i = (y * w + x) * 4,
-        u = x - X,
-        v = y - Y;
-      let wave =
+// Cached world-space water blocks prevent expensive pixel generation during pan/zoom.
+const waterSize = 128;
+function waterTile(tx, ty) {
+  const id = tx + "," + ty;
+  if (waterChunks.has(id)) {
+    const value = waterChunks.get(id);
+    waterChunks.delete(id);
+    waterChunks.set(id, value);
+    return value;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = waterSize;
+  const q = canvas.getContext("2d"),
+    im = q.createImageData(waterSize, waterSize);
+  for (let y = 0; y < waterSize; y++)
+    for (let x = 0; x < waterSize; x++) {
+      const u = x + tx * waterSize,
+        v = y + ty * waterSize,
+        i = (y * waterSize + x) * 4;
+      const wave =
         Math.sin(
-          y * 0.7 + Math.sin(x * 0.11) + Math.sin(x * 0.043 + y * 0.2) * 1.5,
-        ) + Math.cos(y * 0.16 + Math.sin(x * 0.04) * 3);
-      let haze = Math.max(0, 1 - Math.hypot((u / w) * 1.45, (v / h) * 1.45));
-      let f =
-        (wave * 0.075 + 0.54 + rand(y * 300 + Math.floor(x / 4)) * 0.15) * haze;
-      im.data.set([4 + f * 15, 7 + f * 23, 10 + f * 27, 255], i);
+          v * 0.56 +
+            Math.sin(u * 0.085) * 1.3 +
+            Math.sin((u + v) * 0.034) * 1.5,
+        ) + Math.cos(v * 0.16 + Math.sin(u * 0.04) * 3);
+      const depth =
+        0.35 +
+        0.32 * Math.sin(u * 0.004 + v * 0.008) +
+        0.16 * Math.sin((u - v) * 0.021);
+      const haze = Math.max(0, 1 - Math.hypot(u / 260, v / 200));
+      const light =
+        0.24 +
+        depth * 0.35 +
+        wave * 0.047 +
+        rand(v * 300 + Math.floor(u / 4)) * 0.1 +
+        haze * 0.13;
+      im.data[i] = 5 + light * 15;
+      im.data[i + 1] = 9 + light * 30;
+      im.data[i + 2] = 15 + light * 38;
+      im.data[i + 3] = 255;
     }
   q.putImageData(im, 0, 0);
-  for (let i = 1; i < w * h * 0.031; i++) {
-    let x = rand(i) * w,
-      y = rand(i * 17 + 37) * h,
-      n = rand(i * 11) * 9;
-    q.fillStyle = i % 3 ? "#00061236" : "#62757812";
-    q.fillRect(x | 0, y | 0, 1 + (n | 0), 1);
-    q.fillRect((x + n) | 0, (y - 1) | 0, 1 + ((n * 0.6) | 0), 1);
+  waterChunks.set(id, canvas);
+  if (waterChunks.size > 144)
+    waterChunks.delete(waterChunks.keys().next().value);
+  return canvas;
+}
+function fit() {
+  const limit = radius() + 80;
+  cameraX = Math.max(-limit, Math.min(limit, cameraX));
+  cameraY = Math.max(-limit * 0.8, Math.min(limit * 0.8, cameraY));
+  let scale = Math.max(
+    0.72,
+    manualScale ??
+      Math.min(
+        innerWidth / (radius() * 2 + 76),
+        innerHeight / (radius() * 1.4 + 95),
+        3.45,
+      ) * zoom,
+    Math.sqrt((innerWidth * innerHeight) / 1700000),
+  );
+  w = Math.round(innerWidth / scale);
+  h = Math.round(innerHeight / scale);
+  if (screenMap.width !== w) screenMap.width = w;
+  if (screenMap.height !== h) screenMap.height = h;
+  X = Math.floor(w / 2 - cameraX);
+  Y = Math.floor(h * 0.5 + 9 - cameraY);
+  if (waterSeed !== S.art.seed) {
+    waterSeed = S.art.seed;
+    waterChunks.clear();
   }
+  ocean ??= document.createElement("canvas");
+  if (ocean.width !== w) ocean.width = w;
+  if (ocean.height !== h) ocean.height = h;
+  const q = ocean.getContext("2d");
+  q.imageSmoothingEnabled = false;
+  for (
+    let ty = Math.floor(-Y / waterSize);
+    ty < Math.ceil((h - Y) / waterSize);
+    ty++
+  )
+    for (
+      let tx = Math.floor(-X / waterSize);
+      tx < Math.ceil((w - X) / waterSize);
+      tx++
+    )
+      q.drawImage(waterTile(tx, ty), X + tx * waterSize, Y + ty * waterSize);
+  // World-anchored scratch streaks: same water coordinates before and after pan/zoom.
+  for (let v = Math.floor(-Y / 5) * 5; v < h - Y; v += 5)
+    for (let u = Math.floor(-X / 10) * 10; u < w - X; u += 10) {
+      const i = u * 113 + v * 79 + S.art.seed;
+      if (rand(i) < 0.28) continue;
+      const x = X + u + rand(i + 1) * 8,
+        y = Y + v + rand(i + 2) * 4,
+        n = rand(i + 3) * 9;
+      q.fillStyle = rand(i + 4) < 0.55 ? "#00061236" : "#62757812";
+      q.fillRect(x | 0, y | 0, 1 + (n | 0), 1);
+      q.fillRect((x + n) | 0, (y - 1) | 0, 1 + ((n * 0.6) | 0), 1);
+    }
   // Slicks and windblown litter settle in different places in each sector.
   const pick = stream(S.art.seed ^ 719);
-  for (let j = 0; j < 38; j++) {
-    const x = pick(w),
-      y = pick(h);
+  for (let j = 0; j < 82; j++) {
+    const x = X + pick(1400) - 700,
+      y = Y + pick(1000) - 500;
     for (let i = 0; i < 19; i++) {
       const z = pick(12) - 6;
       q.fillStyle = ["#070b10a1", "#39302136", "#30393235", "#35271e38"][
@@ -93,8 +166,9 @@ function fit() {
   // Half-submerged rafts of wreckage at the limits of the lit water.
   wrecks = [];
   for (let j = 0; j < 16; j++) {
-    let x = pick(w),
-      y = pick(h);
+    const pick = stream(S.art.seed ^ Math.imul(j + 1, 0x6c8e9cf5));
+    let x = X + pick(1200) - 600,
+      y = Y + pick(980) - 490;
     if (Math.hypot(x - X, (y - Y) * 1.6) < radius() + 32) continue;
     wrecks.push([x - X, y - Y]);
     for (let k = 0; k < 34; k++) {
@@ -199,9 +273,26 @@ function foundation(c) {
         );
         box(i, z + 6, 1, 1, "#0c151f");
         if (j % 7 === 0) box(i, z + 2, 1, 7, "#3f4145");
+        if (j === 3 || j === 12) box(i, z + 7, 2, 2, "#71604d");
       }
     }
     if (front) {
+      const shade = condition(c.integrity) > 0.5 ? "#434a48" : "#4c4035";
+      // Cross braces run between the underwater support columns.
+      line(
+        a + (u - a) * 0.15,
+        b + (v - b) * 0.15 + 3,
+        a + (u - a) * 0.8,
+        b + (v - b) * 0.8 + 9,
+        shade,
+      );
+      line(
+        a + (u - a) * 0.15,
+        b + (v - b) * 0.15 + 9,
+        a + (u - a) * 0.8,
+        b + (v - b) * 0.8 + 3,
+        shade,
+      );
       let k = (c.x + c.y) % 2 === 0 ? "#d47034" : "#878260";
       box((a + u) / 2 - 2, (v + b) / 2 + 3, 5, 2, "#080f19");
       if (condition(c.integrity) > 0.22)
@@ -213,7 +304,15 @@ function ground(c) {
   let [x, y] = grid(c.x, c.y),
     n = c.x * 97 + 21 * c.y + S.art.seed;
   const paint = styles[S.art.theme];
-  diamond(x, y, ["#34383a", "#313536", "#303133"][c.look.tone ?? 0]);
+  diamond(x, y, ["#383c3b", "#333b3e", "#343638"][c.look?.tone ?? 0]);
+  // The deck is built from four smaller interlocking steel plates.
+  for (const [a, b] of dirs) {
+    const cx = x + (a - b) * 8,
+      cy = y + (a + b) * 4;
+    line(x, y, cx, cy, "#1b242b");
+    line(cx, cy + 1, x, y + 1, "#4b5351");
+    box(cx, cy, 1, 1, "#92917a");
+  }
   for (let j = 0; j < 16; j++) {
     let v = Math.round(rand(n + j * 3) * 11 - 5),
       u = Math.round((rand(n + j * 4) - 0.5) * (25 - 4 * Math.abs(v)));
@@ -232,11 +331,33 @@ function ground(c) {
         v = y + (a + b) * 4;
       line(x, y, u, v, "#22272b");
     }
-  if (c.t === -1) {
-    const i = c.look.deck,
+  if (c.road) {
+    diamond(x, y, "#28333a");
+    // Two concrete lanes around the central load-bearing path. Junctions join exactly.
+    for (const [a, b] of dirs) {
+      const nx = x + (a - b) * 16,
+        ny = y + (a + b) * 8;
+      const next = deck(c.x + a, c.y + b);
+      if (!next || (!next.road && next.t < 0)) continue;
+      for (let offset = -2; offset <= 2; offset++)
+        line(x, y + offset, (x + nx) / 2, (y + ny) / 2 + offset, "#43525a");
+      line(x, y + 3, (x + nx) / 2, (y + ny) / 2 + 3, "#182c35");
+      line(x, y - 3, (x + nx) / 2, (y + ny) / 2 - 3, "#192a30");
+      line(x, y, x + (nx - x) * 0.19, y + (ny - y) * 0.19, "#b6a96f");
+      line(
+        x + (nx - x) * 0.35,
+        y + (ny - y) * 0.35,
+        (x + nx) / 2,
+        (y + ny) / 2,
+        "#8f8c68",
+      );
+    }
+    box(x - 1, y - 1, 3, 2, "#65716d");
+  } else if (c.t === -1) {
+    const i = (c.look?.deck ?? Math.abs(c.x * 7 + c.y * 13)) % 32,
       k = i % 4,
       u = x + (k - 2) * 2,
-      v = y + ((i >> 2) - 1);
+      v = y + (((i >> 2) % 4) - 1);
     if (i < 4) {
       box(u - 3, v - 2, 7, 4, "#1a1d20");
       for (let j = 0; j <= k; j++) box(u - 3 + j * 2, v - 2, 1, 3, "#62605a");
@@ -247,9 +368,18 @@ function ground(c) {
       box(u - 5, v - 2, 8, 4, "#252626");
       box(u - 4, v - 2, 6, 1, "#685442");
       box(u - 4 + k, v - 1, 2, 2, "#464039");
-    } else {
+    } else if (i < 16) {
       for (let j = 0; j < k + 1; j++)
         box(u - 4 + j * 2, v - j, 2, 2, "#755038");
+    } else if (i < 24) {
+      // Patch plates, cable-ways, slotted drain grilles.
+      line(u - 5, v + 1, u + 5, v - 3, "#715b43");
+      line(u - 5, v + 2, u + 5, v - 2, "#20292d");
+      for (let j = 0; j < 4; j++) box(u - 2 + j * 2, v - j, 1, 2, "#7d8274");
+    } else {
+      box(u - 3, v - 3, 7, 5, "#202b31");
+      for (let j = 0; j < 3; j++) box(u - 2 + j * 2, v - 2, 1, 3, "#60584a");
+      box(u + 2, v - 2, 1, 1, "#b0936e");
     }
   }
   const wear = 1 - condition(c.integrity);
@@ -277,6 +407,17 @@ function ground(c) {
 }
 function structure(c) {
   let [x, y] = grid(c.x, c.y);
+  if (c.site && c.t < 0) {
+    // Scaffold mesh and beams on the visibly unfinished extension.
+    diamond(x, y, "#1a262d");
+    line(x - 14, y, x, y - 7, "#78684d");
+    line(x, y - 7, x + 14, y, "#78684d");
+    line(x + 14, y, x, y + 7, "#584839");
+    line(x, y + 7, x - 14, y, "#584839");
+    for (let j = -6; j <= 6; j += 4)
+      line(x + j - 6, y - 4, x + j + 6, y + 4, "#78684a");
+    return;
+  }
   if (c.site) {
     box(x - 5, y - 5, 11, 6, "#101c28");
     for (let j = -4; j <= 4; j += 4) box(x + j, y - 6, 2, 6, "#de883e");
@@ -286,6 +427,8 @@ function structure(c) {
   if (c.t < 0) return;
   const art = artwork(c);
   const health = Math.min(condition(c.health), condition(c.integrity));
+  for (let j = 0; j < 5; j++)
+    box(x + 1 + j, y + 1 + j / 3, 8 - j, 1, "#0e171d");
   p.save();
   p.filter =
     "brightness(" +
@@ -303,7 +446,7 @@ function structure(c) {
       box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#79503b" : "#1e2224");
   }
   if (health > 0) halo(x, y - 4, 10, "rgba(255,141,53," + 0.22 * health + ")");
-  if (health > 0 && (c.t === 1 || c.t === 4)) {
+  if (health > 0 && [1, 4, 11].includes(c.t)) {
     let chimney = x + art.x - 32;
     for (let j = 0; j < 42; j++) {
       let f = (t * 0.19 + j * 0.057) % 1;
@@ -390,20 +533,29 @@ function dump(c, x, y) {
   junk(x, y - 5, seed + 4);
   for (let i = -6; i <= 6; i += 4)
     line(x + i, y + 4, x + i + 2, y + 2, "#eda24c");
-  box(x - 2, y - 17, 5, 5, "#171718");
-  box(x, y - 17, 1, 3, "#ff8c39");
-  box(x, y - 13, 1, 1, "#ffac4d");
+  // The actual material hints at the recovery process; no floating warning icon.
+  if (c.pile.need === 9) {
+    box(x - 5, y - 7, 4, 3, "#657949");
+    box(x - 4, y - 8, 2, 1, "#a9ad62");
+    box(x + 2, y - 2, 5, 1, "#7e9256");
+  } else if (c.pile.need === 10) {
+    line(x - 7, y - 5, x - 3, y - 9, "#8bb5b2");
+    line(x - 3, y - 9, x + 1, y - 5, "#bdd0c4");
+  } else if (c.pile.need === 8) {
+    line(x - 6, y - 6, x + 5, y - 4, "#ada383");
+    line(x - 5, y - 4, x + 4, y - 2, "#171a20");
+  }
 }
 function drawScrap(d) {
   let [x, y] = floatPos(d);
   if (!d.hooked)
     for (let j = 0; j < 4; j++)
       box(x - 9 - j * 4, y + Math.sin(t * 2 + j) * 2, 3, 1, "#5196ab5c");
-  ring(x, y + 1, 9, "#467282");
+  ring(x, y + 1, 9, "#3b5966");
   junk(x, y, d.shape);
   box(x - 4, y + 3, 9, 1, "#518194");
   box(x + 2, y + 5, 3, 1, "#477282");
-  if (d.claimed && !d.hooked) ring(x, y, 11, "#7ebacf");
+  if (d.claimed && !d.hooked) ring(x, y, 11, "#678c9b");
 }
 function robot(b, i) {
   let [u, v] = grid(b.x, b.y),
@@ -447,11 +599,19 @@ function robot(b, i) {
       );
   box(x - 4, y - 7, 9, 6, dark);
   box(x - 3, y - 6, 7, 4, metal[4]);
+  // Thin ribbed utility panel and bolts are part of the chassis, not a HUD.
+  box(x - 2, y - 6, 4, 1, metal[3]);
+  box(x - 2, y - 4, 1, 2, dark);
+  box(x + 1, y - 4, 1, 2, metal[1]);
+  box(x + 3, y - 3, 1, 1, metal[2]);
   for (let i of [-1, 1]) box(x + 5 * i - 1, y - 6 + i * step, 2, 4, metal[3]);
   const r = [5, 4, 6, 4, 5, 3][hull],
     z = [6, 8, 5, 6, 7, 8][hull];
   box(x - r, y - 6 - z, 2 * r + 1, z + 1, dark);
   box(x - r + 1, y - 6 - z, 2 * r - 1, z, light);
+  box(x - r + 2, y - 6 - z, Math.max(2, r - 1), 1, metal[3]);
+  box(x + r - 2, y - 6 - z + 1, 1, Math.max(1, z - 3), metal[3]);
+  box(x - r + 1, y - 6 - z + 1, 1, 1, metal[1]);
   box(x - r + 1, y - 7, 2 * r - 1, 1, metal[3]);
   if (hull === 0 || hull === 3 || hull === 4) {
     box(x + ear * (r - 1), y - z - 10, 1, 5, metal[3]);
@@ -479,7 +639,7 @@ function robot(b, i) {
   if (wear > 0.25) box(x - r + 1, y - 6 - z + 1, 2, 1, "#674134");
   if (wear > 0.5) line(x + r - 2, y - 6 - z, x + r - 3, y - 12, "#33292a");
   if (wear > 0.75) box(x - 3, y - 5, 3, 2, "#29282a");
-  if (b.carry >= 0) box(x + 4, y - 9, 5, 6, iron[b.carry]);
+  if (b.carry >= 0) box(x + 4, y - 9, 5, 6, cargoPaint[b.carry] ?? "#b3a68f");
   if (b.load) junk(x + 7, y - 4, b.load.shape);
   if (b.phase === "work" || b.phase === "sort") {
     box(x - 6, y - 17, 12, 2, "#090f1b");
@@ -589,14 +749,10 @@ function resetFace() {
   q.clearRect(0, 0, 66, 21);
   plate(q, 0, 0, 66, 21);
   const k = armed ? "#ff7543" : "#c08d63";
-  for (let i = 0; i < 3; i++) {
-    q.fillStyle = k;
-    q.fillRect(52 + 3 * i, 7, 2, 6);
-  }
   letters(
     q,
-    armed ? "RESTART?" : "RESTART",
-    18,
+    armed ? "CONFIRM" : "RESTART",
+    21,
     8,
     armed ? "#ffcb8b" : "#b2c3c9",
   );
@@ -628,6 +784,9 @@ restart.onclick = () => {
   } else {
     armed = false;
     pointer = null;
+    cameraX = cameraY = 0;
+    manualScale = null;
+    zoom = 1;
     start();
     save();
     fit();
@@ -635,43 +794,19 @@ restart.onclick = () => {
     last = performance.now();
   }
   resetFace();
+  drawZoomButtons();
 };
 function readout() {
-  let q = statusBox.getContext("2d");
+  const q = statusBox.getContext("2d");
   q.clearRect(0, 0, 124, 23);
-  let text =
-    S.until > S.age
-      ? S.message
-      : "AI 0" +
-        level() +
-        " / " +
-        liveBots().length +
-        (liveBots().length === 1 ? " UNIT" : " UNITS");
-  letters(q, text, 3, 0, "#83a5b1");
-  plate(q, 0, 7, 116, 16);
-  for (let i = 0; i < 3; i++) {
-    const x = 8 + i * 36;
-    q.fillStyle = iron[i];
-    if (i === 0) {
-      q.fillRect(x, 12, 8, 2);
-      q.fillRect(x + 2, 14, 4, 2);
-      q.fillRect(x, 16, 8, 2);
-    }
-    if (i === 1) {
-      q.fillRect(x + 1, 12, 6, 6);
-      q.fillRect(x + 2, 11, 4, 1);
-      q.clearRect(x + 3, 13, 2, 2);
-    }
-    if (i === 2) {
-      q.fillRect(x + 2, 11, 3, 4);
-      q.fillRect(x + 1, 15, 5, 1);
-      q.fillRect(x, 16, 7, 2);
-    }
-    letters(q, String(S.stock[i]).padStart(2, "0"), x + 12, 12, "#c4d6d7");
-  }
+  const active = liveBots().length;
+  const roads = S.land.filter((c) => c.road && !c.site).length;
+  const text = "SECTOR / " + active + (active === 1 ? " UNIT" : " UNITS");
+  letters(q, text, 3, 3, "#b2c8ce");
+  letters(q, S.land.length + " PLATES / " + roads + " ROADS", 3, 12, "#8da4ae");
   statusBox.setAttribute(
     "aria-label",
-    text + " · " + mats.map((m, i) => m + " " + S.stock[i]).join(", "),
+    text + " · " + S.land.length + " deck plates · " + roads + " roads",
   );
 }
 resetFace();
@@ -716,6 +851,7 @@ atlas.onload = () => {
     if (!S.art) beginDesigns(S.seed);
   }
   fit();
+  drawZoomButtons();
   save();
   last = performance.now();
   requestAnimationFrame(loop);
@@ -735,23 +871,29 @@ const descriptions = [
   "Speeds construction",
   "Breaks compacted junk",
   "Dissolves fused junk",
+  "Separates salvaged glass",
+  "Smelts metal into alloy",
+  "Fabricates electronic circuits",
+  "Tracks tidal currents",
 ];
 
+function materialInputs(cost) {
+  return (cost ?? [])
+    .map((qty, i) => (qty ? qty + " " + (mats[i] ?? "material") : ""))
+    .filter(Boolean)
+    .join(" / ");
+}
+function buildRecipe(type) {
+  const input = materialInputs(plans[type]?.[1]);
+  return input ? ["Build / " + input] : [];
+}
 let pointer = null;
 function identify(e) {
   if (e.target === statusBox) {
-    let r = statusBox.getBoundingClientRect(),
-      index = Math.floor((((e.x - r.left) / r.width) * 124 - 4) / 36);
-    if (index >= 0 && index < 3 && e.y > r.top + r.height * 0.32)
-      return [
-        mats[index] + " / " + S.stock[index],
-        "Processed stock",
-        "Next build / " + plans[S.next][1][index] + " needed",
-      ];
     return [
-      "Colony / AI 0" + level(),
+      "Colony / AI " + level(),
       liveBots().length + " active / " + S.placed + " built",
-      "Next / " + plans[S.next][0],
+      S.land.filter((c) => c.road && !c.site).length + " road plates",
     ];
   }
   let x = (e.x * w) / innerWidth - X,
@@ -772,6 +914,8 @@ function identify(e) {
                 fabricate: "Building new unit",
                 repair: "Repairing equipment",
                 refine: "Recycling",
+                extend: "Building a deck plate",
+                pave: "Paving a road",
                 retreat: "Returning",
               }[b.job?.kind] || "Scanning currents";
       return [
@@ -803,24 +947,45 @@ function identify(e) {
     if (Math.abs(dx) > 31 || dy > 7) continue;
     if (c.pile && Math.abs(dx) <= 13 && dy >= -18)
       return [
-        c.pile.need === 8 ? "Compacted heap" : "Fused heap",
+        c.pile.kind ||
+          ({
+            8: "Compacted heap",
+            9: "Fused heap",
+            10: "Glazed heap",
+            11: "Metallic slag",
+            12: "Circuit debris",
+          }[c.pile.need] ??
+            "Unprocessed heap"),
         "Path blocked",
-        "Needs / " + plans[c.pile.need][0],
+        "Needs / " + (plans[c.pile.need]?.[0] ?? "Processor"),
+        ...(c.pile.stages?.length > 1
+          ? [c.pile.stages.length + " stages remaining"]
+          : []),
       ];
     if (c.site && Math.abs(dx) <= 8 && dy >= -9)
       return [
         "Work site",
-        plans[c.t][0] + " / " + c.look.name,
+        c.t < 0 ? "Deck extension" : plans[c.t]?.[0] + " / " + c.look?.name,
         "Under construction",
+        ...(c.t >= 0 ? buildRecipe(c.t) : ["Build / 1 reclaimed plate"]),
       ];
     if (c.t < 0 || c.site || dy < -66) continue;
     if (!artwork(c).pix[((dy + 67) * 64 + dx + 32) * 4 + 3]) continue;
     return [
-      plans[c.t][0] + " / " + c.look.name,
-      descriptions[c.t],
+      (plans[c.t]?.[0] ?? "Machine") + " / " + (c.look?.name ?? "Industrial"),
+      descriptions[c.t] ?? "Processes salvage",
       (operational(c) && route(depot, c) ? "Online" : "Offline") +
         " / " +
         percent(c.health),
+      ...buildRecipe(c.t),
+      ...(typeof recipes !== "undefined" &&
+      recipes.find((r) => r.machine === c.t)
+        ? [
+            "Refines / " +
+              materialInputs(recipes.find((r) => r.machine === c.t).cost),
+            "Makes / " + mats[recipes.find((r) => r.machine === c.t).m],
+          ]
+        : []),
     ];
   }
   const c = sorted.find((c) => {
@@ -829,8 +994,12 @@ function identify(e) {
   });
   if (c)
     return [
-      "Deck / " + c.x + " / " + c.y,
-      route(depot, c) ? "Path open" : "Path blocked",
+      (c.road ? "Road" : "Deck") + " / " + c.x + " / " + c.y,
+      route(depot, c)
+        ? c.road
+          ? "Fast transit"
+          : "Path open"
+        : "Path blocked",
       "Integrity / " + percent(c.integrity),
     ];
 }
@@ -871,15 +1040,31 @@ function inspect() {
   const lines = pointer && identify(pointer);
   info.hidden = !lines;
   if (!lines) return;
+  // Recipe and processing descriptions wrap in the same unobtrusive pixel panel.
+  const wrapped = lines.flatMap((value) => {
+    let current = "",
+      parts = [];
+    for (const token of String(value ?? "").split(/\s+/)) {
+      if (current && current.length + token.length + 1 > 29) {
+        parts.push(current);
+        current = token;
+      } else current += (current ? " " : "") + token;
+    }
+    if (current) parts.push(current);
+    return parts;
+  });
+  const height = 8 + 9 * Math.max(3, wrapped.length);
+  if (info.height !== height) info.height = height;
   const q = info.getContext("2d");
-  plate(q, 0, 0, 136, 35);
-  lines.forEach((s, i) =>
+  q.clearRect(0, 0, 136, height);
+  plate(q, 0, 0, 136, height);
+  wrapped.forEach((s, i) =>
     letters(
       q,
-      s.toUpperCase(),
+      s.slice(0, 29).toUpperCase(),
       9,
       6 + i * 9,
-      ["#ffc481", "#d8e6ee", "#84bec1"][i],
+      i === 0 ? "#ffc481" : i === 1 ? "#d8e6ee" : "#a4c4c7",
     ),
   );
   info.setAttribute("aria-label", lines.join(" · "));
@@ -891,15 +1076,185 @@ function inspect() {
       ? pointer.y + 23
       : pointer.y - info.offsetHeight - 18) + "px";
 }
-for (const el of [screenMap, statusBox]) {
-  el.onpointermove = (e) => {
-    if (e.pointerType === "mouse") pointer = e;
-  };
-  el.onpointerleave = (e) => {
-    if (e.pointerType === "mouse") pointer = null;
-  };
-  el.onpointerdown = (e) => {
-    pointer = e;
+const zoomIn = $("zoom-in"),
+  zoomOut = $("zoom-out");
+const minZoom = 0.65,
+  maxZoom = 3.2;
+function drawZoomButtons() {
+  for (const [el, plus] of [
+    [zoomOut, false],
+    [zoomIn, true],
+  ]) {
+    const q = el.querySelector("canvas").getContext("2d");
+    q.clearRect(0, 0, 22, 22);
+    plate(q, 0, 0, 22, 22);
+    q.fillStyle = "#b7c9cd";
+    q.fillRect(6, 10, 10, 2);
+    if (plus) q.fillRect(10, 6, 2, 10);
+  }
+  zoomOut.disabled = zoom <= minZoom + 0.001;
+  zoomIn.disabled = zoom >= maxZoom - 0.001;
+}
+function queueCamera() {
+  if (cameraFrame) return;
+  cameraFrame = requestAnimationFrame(() => {
+    cameraFrame = 0;
+    if (S?.art) {
+      fit();
+      draw();
+    }
+    drawZoomButtons();
+  });
+}
+function setZoom(z, px = innerWidth / 2, py = innerHeight / 2) {
+  if (!S?.art || !w) return;
+  const next = Math.max(minZoom, Math.min(maxZoom, z));
+  if (Math.abs(next - zoom) < 0.001) return;
+  // Keep the inspected point in place, and retain the user-selected camera scale during expansion.
+  const previousScale = manualScale ?? innerWidth / w;
+  const nextScale = Math.max(
+    0.72,
+    Math.sqrt((innerWidth * innerHeight) / 1700000),
+    (previousScale * next) / zoom,
+  );
+  cameraX += (px - innerWidth / 2) * (1 / previousScale - 1 / nextScale);
+  cameraY += (py - innerHeight / 2) * (1 / previousScale - 1 / nextScale);
+  manualScale = nextScale;
+  zoom = next;
+  pointer = null;
+  queueCamera();
+}
+zoomIn.onclick = () => setZoom(zoom * 1.27);
+zoomOut.onclick = () => setZoom(zoom / 1.27);
+drawZoomButtons();
+screenMap.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    setZoom(
+      zoom * Math.exp(-Math.max(-130, Math.min(130, e.deltaY)) * 0.003),
+      e.clientX,
+      e.clientY,
+    );
+  },
+  { passive: false },
+);
+window.addEventListener("keydown", (e) => {
+  if (e.target?.tagName === "BUTTON" || e.ctrlKey || e.metaKey || e.altKey)
+    return;
+  if (e.key === "+" || e.key === "=") {
+    e.preventDefault();
+    setZoom(zoom * 1.27);
+  }
+  if (e.key === "-" || e.key === "_") {
+    e.preventDefault();
+    setZoom(zoom / 1.27);
+  }
+  if (e.key === "0") {
+    cameraX = cameraY = 0;
+    manualScale = null;
+    zoom = 1;
+    queueCamera();
+  }
+});
+const touches = new Map();
+let moved = false,
+  priorSpan = 0,
+  priorMid = null;
+function gestureMetrics() {
+  const a = [...touches.values()];
+  if (a.length < 2) return null;
+  return {
+    span: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y),
+    x: (a[0].x + a[1].x) / 2,
+    y: (a[0].y + a[1].y) / 2,
   };
 }
-window.addEventListener("blur", () => (pointer = null));
+screenMap.onpointerdown = (e) => {
+  if (e.button !== 0) return;
+  if (!touches.size) moved = false;
+  touches.set(e.pointerId, {
+    x: e.clientX,
+    y: e.clientY,
+    sx: e.clientX,
+    sy: e.clientY,
+  });
+  screenMap.setPointerCapture(e.pointerId);
+  if (touches.size > 1) {
+    moved = true;
+    pointer = null;
+    const m = gestureMetrics();
+    priorSpan = m.span;
+    priorMid = m;
+  } else pointer = e;
+};
+screenMap.onpointermove = (e) => {
+  const prev = touches.get(e.pointerId);
+  if (!prev) {
+    if (e.pointerType === "mouse") pointer = e;
+    return;
+  }
+  touches.set(e.pointerId, { ...prev, x: e.clientX, y: e.clientY });
+  if (touches.size > 1) {
+    const m = gestureMetrics();
+    if (priorSpan > 4 && m.span > 4)
+      setZoom((zoom * m.span) / priorSpan, m.x, m.y);
+    if (priorMid && w) {
+      cameraX -= ((m.x - priorMid.x) * w) / innerWidth;
+      cameraY -= ((m.y - priorMid.y) * h) / innerHeight;
+      queueCamera();
+    }
+    priorSpan = m.span;
+    priorMid = m;
+    moved = true;
+    pointer = null;
+  } else {
+    if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 5) moved = true;
+    if (moved && w) {
+      screenMap.classList.add("dragging");
+      manualScale ??= innerWidth / w;
+      cameraX -= ((e.clientX - prev.x) * w) / innerWidth;
+      cameraY -= ((e.clientY - prev.y) * h) / innerHeight;
+      pointer = null;
+      queueCamera();
+    } else if (e.pointerType === "mouse") pointer = e;
+  }
+};
+function endGesture(e, cancelled = false) {
+  if (!touches.has(e.pointerId)) return;
+  touches.delete(e.pointerId);
+  if (!touches.size) {
+    if (!cancelled && !moved) pointer = e;
+    screenMap.classList.remove("dragging");
+    priorSpan = 0;
+    priorMid = null;
+  } else {
+    const m = gestureMetrics();
+    priorSpan = m?.span ?? 0;
+    priorMid = m;
+    moved = true;
+    pointer = null;
+  }
+}
+screenMap.onpointerup = (e) => endGesture(e);
+screenMap.onpointercancel = (e) => endGesture(e, true);
+screenMap.onlostpointercapture = (e) => endGesture(e, true);
+screenMap.onpointerleave = (e) => {
+  if (e.pointerType === "mouse" && !touches.size) pointer = null;
+};
+statusBox.onpointermove = (e) => {
+  if (e.pointerType === "mouse") pointer = e;
+};
+statusBox.onpointerdown = (e) => {
+  pointer = e;
+};
+statusBox.onpointerleave = (e) => {
+  if (e.pointerType === "mouse") pointer = null;
+};
+window.addEventListener("blur", () => {
+  pointer = null;
+  touches.clear();
+  priorSpan = 0;
+  priorMid = null;
+  screenMap.classList.remove("dragging");
+});

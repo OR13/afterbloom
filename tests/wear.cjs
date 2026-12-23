@@ -32,7 +32,7 @@ const assert = require("node:assert/strict");
       );
       b.health = 0.25;
       fail(speed(b) < original * 0.6, "robot movement must degrade");
-      const dock = deck(-2, 0);
+      const dock = S.land.find((c) => c.t === 1);
       dock.t = 3;
       dock.health = 1;
       const reachBefore = reach();
@@ -161,7 +161,9 @@ const assert = require("node:assert/strict");
     assert.ok(
       await p.evaluate(
         () =>
-          S.stock.join() === "4,2,1" &&
+          S.stock.slice(0, 3).join() === "4,2,1" &&
+          S.stock.length === mats.length &&
+          S.stock.slice(3).every((v) => v === 0) &&
           S.land.every((c) => c.health === 1 && c.integrity === 1) &&
           S.bots[0].health === 1,
       ),

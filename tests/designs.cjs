@@ -50,6 +50,7 @@ const assert = require("node:assert/strict");
           designBot(b);
         }
         const count = new Set(S.bots.map((b) => b.look.hull)).size;
+        const floorTotal = S.land.filter((c) => c.t === -1).length;
         const floorCount = new Set(
           S.land.filter((c) => c.t === -1).map((c) => c.look.deck),
         ).size;
@@ -63,6 +64,7 @@ const assert = require("node:assert/strict");
           names: names.size,
           count,
           floorCount,
+          floorTotal,
           seen,
         };
       });
@@ -72,14 +74,17 @@ const assert = require("node:assert/strict");
           results.count === 4 &&
           results.unique === 150 &&
           results.names === 150 &&
-          results.floorCount === 12 &&
+          results.floorCount === results.floorTotal &&
           results.seen === 306,
       );
       let before = await snapshot();
       await p.reload();
       await ready();
       assert.equal(await snapshot(), before);
-      assert.equal(await p.evaluate(() => Object.keys(S.art.seen).length), 306);
+      assert.equal(
+        await p.evaluate(() => Object.keys(S.art.seen).length),
+        results.seen,
+      );
       await p.evaluate(() => {
         delete S.art;
         S.land.forEach((c) => delete c.look);

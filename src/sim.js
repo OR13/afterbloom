@@ -1,6 +1,6 @@
 "use strict";
 const key = "afterbloom-waste-1";
-const mats = ["Metal", "Plastic", "Acid"];
+const mats = ["Metal", "Plastic", "Acid", "Glass", "Alloy", "Circuits"];
 const plans = [
   ["Relay", [0, 0, 0]],
   ["Stack", [0, 0, 0]],
@@ -8,19 +8,33 @@ const plans = [
   ["Winch dock", [1, 1, 0]],
   ["Slag furnace", [2, 1, 1]],
   ["Signal mill", [2, 2, 1]],
-  ["Dormitory", [3, 2, 1]],
-  ["Control spire", [4, 3, 2]],
-  ["Shredder", [2, 1, 0]],
+  ["Dormitory", [3, 2, 1, 1]],
+  ["Control spire", [4, 3, 2, 1, 1, 1]],
+  ["Shredder", [1, 1, 0]],
   ["Acid bath", [2, 2, 1]],
+  ["Glass separator", [3, 2, 1]],
+  ["Alloy works", [3, 2, 1, 2]],
+  ["Circuit press", [3, 3, 1, 2, 1]],
+  ["Tide station", [5, 4, 2, 3, 2, 2]],
+].map(([name, cost]) => [name, mats.map((_, i) => cost[i] ?? 0)]);
+const order = [3, 8, 9, 5, 4, 10, 6, 11, 12, 7, 13];
+const recipes = [
+  { machine: 4, cost: [0, 2], m: 0 },
+  { machine: 6, cost: [2, 0], m: 1 },
+  { machine: 11, cost: [2, 0, 1], m: 4 },
+  { machine: 12, cost: [0, 2, 0, 1, 1], m: 5 },
 ];
-const order = [3, 8, 4, 9, 5, 6, 7];
+const maxTiles = 80;
+const reservesTile = new Set(["build", "extend", "pave", "dump", "repair"]);
+const economyVersion = 2;
 const depot = { x: 0, y: 0 };
 // Simulated seconds, not wall-clock time. Work accelerates corrosion.
 const lifetime = { robot: 1100, building: 1800, deck: 2400 };
 const condition = (v) => Math.max(0, Math.min(1, v ?? 1));
 const alive = (b) => condition(b.health) > 0;
 const liveBots = () => S.bots.filter(alive);
-const walkable = (c) => c && !c.pile && condition(c.integrity) > 0;
+const walkable = (c) =>
+  c && !c.pile && !(c.site && c.t === -1) && condition(c.integrity) > 0;
 const operational = (c) =>
   c && !c.site && condition(c.health) > 0 && walkable(c);
 const efficiency = (b) => 0.3 + 0.7 * condition(b.health);
@@ -30,6 +44,19 @@ function finish(reason) {
   S.endReason = reason;
 }
 function migrateWear() {
+  const legacy = S.economy !== economyVersion;
+  S.stock = mats.map((_, i) => S.stock?.[i] ?? 0);
+  S.extensions ??= 0;
+  S.roadsBuilt ??= 0;
+  S.economy = economyVersion;
+  if (legacy && !S.ended) {
+    // Preserve terrain, inventory, jobs and condition. Re-plan towards the new
+    // intermediate industries; old completed buildings stay useful.
+    S.next = order.find((t) => !online(t)) ?? 13;
+    for (const c of S.land)
+      if (c.t === -1 && !c.pile && (c.x === 0 || c.y === 0)) c.road = true;
+  }
+  invalidateRoutes();
   S.land.forEach((c) => {
     c.integrity = condition(c.integrity);
     c.health = condition(c.health);
@@ -80,12 +107,64 @@ function roll() {
   S.seed = (S.seed * 1664525 + 1013904223) >>> 0;
   return S.seed / 4294967296;
 }
+function terrain(seed) {
+  // Independent seeded shoreline stream; a compact cross guarantees access to
+  // the relay, while growth along randomized arms yields distinct connected shores.
+  let n = (seed ^ 0x85ebca6b) >>> 0;
+  const r = () => {
+    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+    return n / 4294967296;
+  };
+  const cells = [
+    [0, 0, 0],
+    [-2, 0, 1],
+    [0, -2, 2],
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+    [1, 1],
+  ];
+  const size = 17 + Math.floor(r() * 5);
+  const wind = dirs[Math.floor(r() * 4)];
+  while (cells.length < size) {
+    const options = new Map();
+    for (const [a, b] of cells)
+      for (const [dx, dy] of dirs) {
+        const x = a + dx,
+          y = b + dy;
+        if (
+          Math.abs(x) > 4 ||
+          Math.abs(y) > 4 ||
+          cells.some(([i, j]) => i === x && j === y)
+        )
+          continue;
+        const k = id(x, y);
+        options.set(k, { x, y, weight: (options.get(k)?.weight ?? 0) + 1 });
+      }
+    const candidates = [...options.values()]
+      .map((c) => ({
+        ...c,
+        score:
+          c.weight * 0.7 +
+          (c.x * wind[0] + c.y * wind[1]) * 0.2 -
+          Math.hypot(c.x, c.y) * 0.27 +
+          r() * 3,
+      }))
+      .sort((a, b) => b.score - a.score);
+    cells.push([candidates[0].x, candidates[0].y]);
+  }
+  return cells;
+}
 function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   S = {
     seed,
     land: [],
     bots: [bot(1, 1)],
-    stock: [0, 0, 0],
+    stock: mats.map(() => 0),
+    economy: economyVersion,
+    extensions: 0,
+    roadsBuilt: 0,
     debris: [],
     lost: 0,
     escaped: 0,
@@ -102,24 +181,16 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     age: 0,
     unitSerial: 1,
   };
-  for (let [x, y, t] of [
-    [-2, 0, 1],
-    [-2, 1],
-    [-1, -1],
-    [-1, 0],
-    [-1, 1],
-    [-1, 2],
-    [0, -2, 2],
-    [0, -1],
-    [0, 0, 0],
-    [0, 1],
-    [0, 2],
-    [1, -1],
-    [1, 0],
-    [1, 1],
-    [2, 0],
-  ]) {
-    S.land.push({ x, y, t: t ?? -1, s: roll() * 8, integrity: 1, health: 1 });
+  for (let [x, y, t] of terrain(seed)) {
+    S.land.push({
+      x,
+      y,
+      t: t ?? -1,
+      s: roll() * 8,
+      integrity: 1,
+      health: 1,
+      road: t === undefined && (x === 0 || y === 0),
+    });
   }
 
   migrateWear();
@@ -188,24 +259,54 @@ function power(t) {
 function online(t) {
   return count(t) > 0;
 }
+let routes = new Map(),
+  routesAt = -1;
+function invalidateRoutes() {
+  routes.clear();
+  routesAt = -1;
+}
+function travelFactor(c) {
+  return (0.45 + 0.55 * condition(c?.integrity)) * (c?.road ? 1.5 : 1);
+}
+function routeTree(b) {
+  if (routesAt !== S.age) {
+    routes.clear();
+    routesAt = S.age;
+  }
+  const origin = id(b.x, b.y);
+  if (routes.has(origin)) return routes.get(origin);
+  const cells = new Map(S.land.map((c) => [id(c.x, c.y), c]));
+  const found = new Map([[origin, { dist: 0, path: [] }]]);
+  const pending = [{ x: b.x, y: b.y, dist: 0 }];
+  while (pending.length) {
+    pending.sort((a, z) => z.dist - a.dist);
+    const c = pending.pop(),
+      k = id(c.x, c.y),
+      here = found.get(k);
+    if (c.dist !== here.dist) continue;
+    for (const [x, y] of adjacent(c)) {
+      const nid = id(x, y),
+        n = cells.get(nid);
+      if (!walkable(n)) continue;
+      const dist = c.dist + 1 / travelFactor(n);
+      if ((found.get(nid)?.dist ?? Infinity) <= dist) continue;
+      found.set(nid, { dist, path: here.path.concat({ x, y }) });
+      pending.push({ x, y, dist });
+    }
+  }
+  routes.set(origin, found);
+  return found;
+}
 function route(b, dest) {
   if (!dest || !walkable(deck(dest.x, dest.y))) return null;
-  let seen = new Set(),
-    queue = [[{ x: b.x, y: b.y }]];
-  while (queue.length) {
-    let path = queue.shift(),
-      c = path.at(-1);
-    if (c.x === dest.x && c.y === dest.y) return path.slice(1);
-    if (seen.has(id(c.x, c.y))) continue;
-    seen.add(id(c.x, c.y));
-    for (let [x, y] of adjacent(c))
-      if (walkable(deck(x, y))) queue.push(path.concat({ x, y }));
-  }
-  return null;
+  return routeTree(b).get(id(dest.x, dest.y))?.path ?? null;
+}
+function routeDuration(b, c) {
+  return (routeTree(b).get(id(c.x, c.y))?.dist ?? Infinity) / speed(b);
 }
 
 function reach() {
-  return 37 + Math.min(18, power(3) * 6);
+  return 37 + Math.min(18, power(3) * 6) + Math.min(12, power(13) * 8);
 }
 function speed(b) {
   return (2.35 + Math.min(1.4, power(6) * 0.38)) * (b ? efficiency(b) : 1);
@@ -223,82 +324,176 @@ function idle(b) {
   b.time = 0;
   b.carry = -1;
 }
-function chooseSite(t, b = depot) {
-  const options = shore().filter((c) =>
-    adjacent(c).some(([x, y]) => deck(x, y) && route(b, { x, y })),
+function reservedTile(c, b) {
+  return liveBots().some(
+    (u) =>
+      u !== b &&
+      reservesTile.has(u.job?.kind) &&
+      u.job.x === c.x &&
+      u.job.y === c.y,
   );
-  const score = (c) => {
-    const [x, y] = grid(c.x, c.y);
-    const ns = adjacent(c)
-      .map(([x, y]) => deck(x, y))
-      .filter(Boolean);
-    const access =
-      t === 8 || t === 9
-        ? y * 0.08
-        : t === 3
-          ? Math.abs(y) * 0.07
-          : t >= 5
-            ? -y * 0.08
-            : 0;
-    const align = ns.some((n) => n.t === t) ? -3 : 0;
-    const clearance = S.land.some(
-      (n) =>
-        n.t >= 0 &&
-        Math.abs(grid(n.x, n.y)[0] - x) < 13 &&
-        Math.abs(y - grid(n.x, n.y)[1]) < 25,
-    )
-      ? -3
-      : 0;
-    return (
-      ns.length * 2 +
-      access +
-      align +
-      clearance -
-      Math.hypot(x, 2 * y) * 0.054 +
-      roll() * 3
-    );
-  };
+}
+function adjacentAccess(b, c) {
+  return adjacent(c)
+    .map(([x, y]) => deck(x, y))
+    .filter((n) => walkable(n) && route(b, n))
+    .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
+}
+function chooseSite(t, b = depot) {
+  // Construction builds on existing empty deck, not magically on water.
+  const options = S.land.filter(
+    (c) =>
+      c.t === -1 &&
+      !c.road &&
+      !c.site &&
+      walkable(c) &&
+      route(b, c) &&
+      !reservedTile(c, b),
+  );
   return options
-    .map((c) => ({ ...c, score: score(c) }))
-    .sort((a, b) => b.score - a.score)[0];
+    .map((c) => ({
+      c,
+      score:
+        adjacent(c).filter(([x, y]) => !deck(x, y)).length * 1.6 +
+        adjacent(c).filter(([x, y]) => deck(x, y)?.road).length * 0.8 -
+        routeDuration(b, c) * 0.18 +
+        roll() * 3,
+    }))
+    .sort((a, z) => z.score - a.score)[0]?.c;
+}
+function extension(b, forced = false) {
+  if (S.land.length >= maxTiles || S.land.some((c) => c.site)) return false;
+  if (liveBots().some((u) => u.job?.kind === "extend")) return false;
+  const cost = plans[S.next]?.[1] ?? plans[3][1];
+  // Consume reclaimed industrial material, never an ingredient reserved for
+  // an otherwise affordable building except when a new foundation is required.
+  const options = [0, 1].filter((i) => S.stock[i] > (forced ? 0 : cost[i]));
+  if (!options.length) return false;
+  const mat = options.sort((a, z) => S.stock[z] - S.stock[a])[0];
+  // Exposed lanes prefer a connection to a road; an independent frontier
+  // branch opens access rather than filling every recess.
+  const spots = shore()
+    .map((c) => ({ c, via: adjacentAccess(b, c) }))
+    .filter((v) => v.via)
+    .map((v) => ({
+      ...v,
+      score:
+        (v.via.road ? 2.2 : 0) +
+        0.65 * adjacent(v.c).filter(([x, y]) => deck(x, y)).length -
+        0.1 * routeDuration(b, v.via) +
+        roll() * 4,
+    }));
+  let pair = spots.sort((a, z) => z.score - a.score)[0];
+  if (!pair) return false;
+  const { x, y } = pair.c;
+  const tile = {
+    x,
+    y,
+    t: -1,
+    site: true,
+    road: !forced,
+    s: roll() * 8,
+    born: S.age,
+    health: 1,
+    integrity: 1,
+  };
+  if (designTile(tile) === false) return false;
+  S.land.push(tile);
+  S.stock[mat]--;
+  invalidateRoutes();
+  job(b, { kind: "extend", x, y, t: -1 }, pair.via);
+  signal(forced ? "BUILDING / NEW DECK" : "BUILDING / NEW ROAD");
+  return true;
+}
+function pave(b) {
+  if (
+    S.stock[0] <= (plans[S.next]?.[1][0] ?? 0) ||
+    S.bots.some((u) => u.job?.kind === "pave")
+  )
+    return false;
+  const c = S.land
+    .filter(
+      (c) =>
+        c.t === -1 &&
+        !c.road &&
+        !c.site &&
+        walkable(c) &&
+        route(b, c) &&
+        !reservedTile(c, b),
+    )
+    .filter((c) => adjacent(c).some(([x, y]) => deck(x, y)?.road))
+    .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
+  if (!c || S.land.filter((c) => c.t === -1 && !c.road && !c.pile).length < 6)
+    return false;
+  S.stock[0]--;
+  job(b, { kind: "pave", x: c.x, y: c.y }, c);
+  signal("PAVING / LOGISTICS");
+  return true;
+}
+function selectNext() {
+  // Early waste processors and a replacement mill precede the later factory tiers.
+  const missing = order.find((n) => !online(n));
+  if (missing !== undefined) return missing;
+  const choices = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+  return choices[Math.floor(roll() * choices.length)];
 }
 function construct(b) {
   const t = S.next;
-  const unfinished = S.land.find((c) => c.site && walkable(c) && route(b, c));
-  if (unfinished && !liveBots().some((u) => u.job?.kind === "build")) {
+  const unfinished = S.land.find((c) => c.site);
+  if (unfinished) {
+    if (liveBots().some((u) => ["build", "extend"].includes(u.job?.kind)))
+      return false;
+    const via =
+      unfinished.t === -1 ? adjacentAccess(b, unfinished) : unfinished;
+    if (!via || !route(b, via)) return false;
     job(
       b,
-      { kind: "build", x: unfinished.x, y: unfinished.y, t: unfinished.t },
-      unfinished,
+      {
+        kind: unfinished.t === -1 ? "extend" : "build",
+        x: unfinished.x,
+        y: unfinished.y,
+        t: unfinished.t,
+      },
+      via,
     );
     return true;
   }
-  if (!afford(t) || S.land.some((c) => c.site)) return false;
-  // At capacity, reclaim the oldest duplicate foundations instead of growing without bound.
-  let c;
-  if (S.land.length >= 56) {
-    const candidates = S.land.filter(
-      (n) =>
-        n.t >= 3 &&
-        n.t !== t &&
-        count(n.t) > 1 &&
-        route(b, n) &&
-        !S.bots.some((u) => u.job?.x === n.x && u.job?.y === n.y),
-    );
-    if (!candidates.length) return false;
-    c = candidates.sort((a, b) => a.born - b.born)[0];
-  } else {
-    const site = chooseSite(t, b);
-    if (!site) return false;
-    const { x, y } = site;
-    c = { x, y };
-    S.land.push(c);
+  // The colony builds infrastructure independently. Every few commissions,
+  // expand if materials are in surplus; a missing empty site requires a road.
+  if (S.extensions < Math.floor((S.placed + 2) / 2) && extension(b))
+    return true;
+  if (!afford(t)) return false;
+  let c = chooseSite(t, b);
+  if (!c) {
+    // Allow an already-built road to become a factory frontage, but preserve
+    // other lanes and prefer new expansion where possible.
+    if (extension(b, true)) return true;
+    c = S.land
+      .filter(
+        (n) =>
+          n.t === -1 &&
+          !n.site &&
+          walkable(n) &&
+          route(b, n) &&
+          !reservedTile(n, b),
+      )
+      .sort((a, z) => routeDuration(b, a) - routeDuration(b, z))[0];
   }
+  if (!c) {
+    c = S.land
+      .filter(
+        (n) =>
+          n.t >= 3 &&
+          n.t !== t &&
+          count(n.t) > 1 &&
+          route(b, n) &&
+          !reservedTile(n, b),
+      )
+      .sort((a, z) => a.born - z.born)[0];
+  }
+  if (!c) return false;
   const design = { t };
-  if (!designTile(design)) {
-    if (c.t === undefined) S.land.pop();
-    return false;
-  }
+  if (!designTile(design)) return false;
   Object.assign(c, {
     site: true,
     s: roll() * 8,
@@ -309,8 +504,9 @@ function construct(b) {
     look: design.look,
   });
   S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
+  invalidateRoutes();
   job(b, { kind: "build", x: c.x, y: c.y, t }, c);
-  signal("FABRICATING  /  " + plans[t][0].toUpperCase());
+  signal("FABRICATING / " + plans[t][0].toUpperCase());
   return true;
 }
 function commission(b) {
@@ -318,16 +514,8 @@ function commission(b) {
   deck(x, y).site = false;
   S.placed++;
   if (t === 5 && liveBots().length < 4) addBot(x, y);
-  if (order.some((n) => !online(n))) S.next = order.find((n) => !online(n));
-  else {
-    // Favour docks after lost catches, mills while short-staffed, furnaces in a plastic glut.
-    const choices = [3, 4, 5, 6, 7, 6, 7];
-    if (S.lost > S.picked / 3) choices.push(3, 3);
-    if (S.stock[1] > S.stock[0] + 3) choices.push(4, 4);
-    if (liveBots().length < 4) choices.push(5, 5);
-    S.next = choices[Math.floor(roll() * choices.length)];
-  }
-  signal(plans[t][0].toUpperCase() + "  /  ONLINE");
+  S.next = selectNext();
+  signal(plans[t][0].toUpperCase() + " / ONLINE");
   idle(b);
 }
 function refine(b) {
@@ -336,24 +524,43 @@ function refine(b) {
     S.bots.some((u) => u.job?.kind === "refine")
   )
     return false;
-  const cost = plans[S.next][1];
-  for (let i = 0; i <= 1; i++) {
-    const c = S.land.find(
-      (n) => n.t === (i === 1 ? 4 : 6) && operational(n) && route(b, n),
+  const demand = plans[S.next]?.[1] ?? plans[3][1];
+  // Recursively resolve a missing intermediate for the current tier.
+  const want = demand.map((n, i) => Math.max(0, n - S.stock[i]));
+  for (const recipe of recipes.slice().reverse()) {
+    if (!want[recipe.m] || recipe.m < 3) continue;
+    recipe.cost.forEach((n, i) => {
+      want[i] = Math.max(want[i], n - S.stock[i]);
+    });
+  }
+  for (const recipe of recipes) {
+    if (!want[recipe.m]) continue;
+    const machine = processor(b, recipe.machine);
+    if (!machine) continue;
+    if (
+      !recipe.cost.every(
+        (n, i) =>
+          S.stock[i] >= n + (recipe.m < 3 && i !== recipe.m ? demand[i] : 0),
+      )
+    )
+      continue;
+    S.stock = S.stock.map((v, i) => v - (recipe.cost[i] ?? 0));
+    job(
+      b,
+      { kind: "refine", x: machine.x, y: machine.y, m: recipe.m },
+      machine,
     );
-    if (c && S.stock[i] >= cost[i] + 2 && S.stock[1 - i] < cost[1 - i]) {
-      S.stock[i] -= 2;
-      job(b, { kind: "refine", x: c.x, y: c.y, m: 1 - i }, c);
-      return true;
-    }
+    signal("MAKING / " + mats[recipe.m].toUpperCase());
+    return true;
   }
   return false;
 }
 function intercept(b) {
+  if (!route(b, depot)) return;
   let best,
     score = -Infinity;
   const range = reach(),
-    precision = 0.47 + 0.53 * Math.min(1, power(5));
+    precision = 0.47 + 0.53 * Math.min(1, power(5) + 0.3 * power(13));
 
   for (let d of S.debris) {
     if (
@@ -368,7 +575,7 @@ function intercept(b) {
       let [x, y] = grid(c.x, c.y);
       let path = route(b, c);
       if (!path) continue;
-      let eta = path.length / speed(b);
+      let eta = routeDuration(b, c);
       let projected = d.x + d.v * eta * precision;
       let distance = Math.hypot(projected - x, wave(d, projected) - y);
       if (distance > range + 8 || projected > x + range) continue;
@@ -413,12 +620,31 @@ function recovery(b) {
 }
 function discard(b, need) {
   // Leave the last step clear for the robot to retreat along the same path.
-  let spots = S.land.filter((c) => c.t === -1 && walkable(c) && route(b, c));
+  const available = S.land.filter(
+    (c) => c.t === -1 && walkable(c) && route(b, c),
+  );
+  const spots = available.filter((c) => !reservedTile(c, b));
   if (!spots.length) {
+    if (available.length) {
+      // Wait for a real construction reservation to clear; do not lose a
+      // load or strand an entire colony on a transient conflict.
+      b.phase = "sort";
+      b.time = 0.25;
+      return;
+    }
     finish("stranded");
     return;
   }
-  const c = spots[Math.floor(roll() * spots.length)];
+  const c = spots
+    .map((c) => ({
+      c,
+      score:
+        (!c.road ? 3 : 0) +
+        adjacent(c).filter(([x, y]) => !deck(x, y)).length * 1.2 -
+        routeDuration(b, c) * 0.15 +
+        roll() * 2,
+    }))
+    .sort((a, z) => z.score - a.score)[0].c;
   const path = route(b, c);
   path.pop();
   b.job = { kind: "dump", x: c.x, y: c.y, need };
@@ -427,13 +653,56 @@ function discard(b, need) {
   b.time = 0;
   signal("REJECTED / NEED " + plans[need][0].toUpperCase());
 }
-function sortLoad(b) {
-  // Appearance and trajectory carry no information about the eventual yield.
-  if (b.load.need === undefined) {
-    const r = roll();
-    b.load.need = r < 0.22 ? 8 : r < 0.34 ? 9 : 0;
+function manifest(b) {
+  // The physical appearance of floating waste is not a contents oracle.
+  // Each load gets a seeded material family and a processing chain at relay.
+  const r = roll(),
+    n = roll();
+  let kind, stages, out;
+  if (online(5) && r < 0.16) {
+    kind = "Crusted glass";
+    stages = n < 0.33 ? [8, 10] : n < 0.66 ? [9, 10] : [10];
+    out = [
+      [3, 1 + Math.floor(roll() * 2)],
+      [0, 1],
+    ];
+  } else if (r < 0.2) {
+    kind = "Compacted scrap";
+    stages = [8];
+    out = [[0, 1 + Math.floor(roll() * 2)]];
+  } else if (r < 0.33) {
+    kind = "Fused polymer";
+    stages = [9];
+    out = [
+      [1, 1],
+      [2, 1],
+    ];
+  } else if (r < 0.43 && (online(8) || online(9))) {
+    kind = "Mixed laminate";
+    stages = n < 0.5 ? [8, 9] : [9, 8];
+    out = [
+      [1, 1],
+      [0, 1],
+    ];
+  } else {
+    kind = "Loose salvage";
+    stages = [];
+    out = [[n < 0.43 ? 0 : n < 0.8 ? 1 : 2, 1]];
   }
-  if (b.load.need && b.job.kind === "haul") {
+  Object.assign(b.load, { kind, stages, out, need: stages[0] ?? 0 });
+}
+function sortLoad(b) {
+  if (b.load.need === undefined) manifest(b);
+  b.load.stages ??= b.load.need ? [b.load.need] : [];
+  // A processor removes exactly its own leading stage. Rejected material can
+  // wait on a deck and be recovered later without losing the remaining chain.
+  if (b.job.kind === "process" && b.load.stages.length) {
+    const c = deck(Math.round(b.x), Math.round(b.y));
+    if (c?.t === b.load.stages[0]) b.load.stages.shift();
+    b.job = { kind: "sort" };
+  }
+  b.load.need = b.load.stages[0] ?? 0;
+  if (b.load.need) {
     let machine = processor(b, b.load.need);
     if (!machine) {
       discard(b, b.load.need);
@@ -445,11 +714,14 @@ function sortLoad(b) {
     b.time = 0;
     return;
   }
-  let n = roll(),
-    m = n < 0.44 ? 0 : n < 0.8 ? 1 : 2;
-  S.stock[m]++;
+  let out = b.load.out;
+  if (!out) {
+    const n = roll();
+    out = [[n < 0.44 ? 0 : n < 0.8 ? 1 : 2, 1]];
+  }
+  for (const [m, count] of out) S.stock[m] += count;
   S.picked++;
-  signal("+1  " + mats[m].toUpperCase());
+  signal("RECOVERED / " + mats[out[0][0]].toUpperCase());
   b.load = null;
   idle(b);
 }
@@ -502,6 +774,7 @@ function maintain(b) {
   const needs = S.land.filter(
     (c) =>
       !c.pile &&
+      !reservedTile(c, b) &&
       (condition(c.integrity) < 0.25 ||
         (!c.site && c.t >= 0 && condition(c.health) < 0.25 && S.stock[1] >= 1)),
   );
@@ -546,10 +819,11 @@ function stepBot(b, dt) {
       !maintain(b) &&
       !recovery(b) &&
       !construct(b) &&
-      !refine(b)
+      !refine(b) &&
+      !pave(b)
     ) {
       if (
-        S.land.some((c) => !walkable(c)) &&
+        S.land.some((c) => !walkable(c) && !c.site) &&
         !accessibleShore() &&
         !S.bots.some((u) => u.job)
       ) {
@@ -572,8 +846,7 @@ function stepBot(b, dt) {
       dx = n.x - b.x,
       dy = n.y - b.y,
       dist = Math.hypot(dx, dy),
-      step =
-        dt * speed(b) * (0.45 + 0.55 * condition(deck(n.x, n.y)?.integrity));
+      step = dt * speed(b) * travelFactor(deck(n.x, n.y));
     if (dist <= step) {
       b.x = n.x;
       b.y = n.y;
@@ -606,6 +879,10 @@ function stepBot(b, dt) {
     return;
   }
   if (b.phase === "return") {
+    if (!Number.isInteger(b.carry) || b.carry < 0 || b.carry >= mats.length) {
+      abandon(b);
+      return;
+    }
     S.stock[b.carry]++;
 
     signal("+1  " + mats[b.carry].toUpperCase());
@@ -646,10 +923,26 @@ function stepBot(b, dt) {
       ? 1.6 / (1 + 0.28 * power(3))
       : b.job.kind === "build"
         ? 3 / (1 + 0.18 * power(7))
-        : b.job.kind === "fabricate"
-          ? 5
-          : 2);
+        : b.job.kind === "extend" || b.job.kind === "pave"
+          ? 2.7
+          : b.job.kind === "fabricate"
+            ? 5
+            : 2);
   if (b.time < 1) return;
+  if (b.job.kind === "extend" || b.job.kind === "pave") {
+    const tile = deck(b.job.x, b.job.y);
+    if (tile && !tile.pile && tile.t === -1) {
+      if (b.job.kind === "extend") {
+        tile.site = false;
+        S.extensions++;
+      } else tile.road = true;
+      if (tile.road) S.roadsBuilt++;
+      invalidateRoutes();
+      signal(tile.road ? "ROAD / COMPLETE" : "DECK / COMPLETE");
+    }
+    idle(b);
+    return;
+  }
   if (b.job.kind === "fabricate") {
     addBot(b.job.x, b.job.y);
     signal("NEW UNIT / ONLINE");
@@ -660,12 +953,19 @@ function stepBot(b, dt) {
     const c = deck(b.job.x, b.job.y);
     c.integrity = 1;
     if (b.job.building) c.health = 1;
+    invalidateRoutes();
     signal("MAINTENANCE / COMPLETE");
     idle(b);
     return;
   }
   if (b.job.kind === "dump") {
-    deck(b.job.x, b.job.y).pile = b.load;
+    const tile = deck(b.job.x, b.job.y);
+    if (!tile || tile.t !== -1 || !walkable(tile) || reservedTile(tile, b)) {
+      discard(b, b.load.need);
+      return;
+    }
+    tile.pile = b.load;
+    invalidateRoutes();
     S.blocked++;
     b.load = null;
     signal("DECK BLOCKED");
@@ -679,11 +979,13 @@ function stepBot(b, dt) {
     let c = deck(b.job.x, b.job.y);
     b.load = c.pile;
     delete c.pile;
+    invalidateRoutes();
     S.cleared++;
     b.phase = "return";
     const machine = processor(b, b.load.need);
     if (!machine) {
       c.pile = b.load;
+      invalidateRoutes();
       delete c.pile.reserved;
       S.cleared--;
       abandon(b);
@@ -733,7 +1035,7 @@ function update(dt) {
   S.timer -= dt;
   if (S.timer <= 0) {
     spawn();
-    S.timer = 3.8 + roll() * 3.6;
+    S.timer = 3.2 + roll() * 3.4;
   }
   let edge = radius() + 100;
   for (let d of S.debris) if (!d.hooked) d.x += dt * d.v;

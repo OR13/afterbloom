@@ -20,9 +20,12 @@
       display: block;
       width: 100vw;
       height: 100dvh;
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
     }
     #status,
-    button {
+    #controls {
       position: fixed;
       bottom: max(18px, env(safe-area-inset-bottom));
     }
@@ -31,32 +34,62 @@
       width: min(45vw, 248px);
       cursor: help;
     }
+    #controls {
+      right: max(10px, env(safe-area-inset-right));
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
     button {
       background: transparent;
       border: 0;
-      padding: 8px;
-      right: 10px;
-      margin-bottom: -8px;
+      padding: 2px;
+      min-width: 44px;
+      min-height: 44px;
       cursor: pointer;
       touch-action: manipulation;
+      color: #c4d6dd;
     }
     button canvas {
       display: block;
-      width: 132px;
+      width: 40px;
+      height: 40px;
     }
-    button:hover {
-      filter: brightness(1.35);
+    #reset canvas {
+      width: 114px;
+      height: auto;
+    }
+    button:hover:not(:disabled) {
+      filter: brightness(1.27);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
     }
     button:focus-visible {
       outline: 2px solid #e68f57;
+      outline-offset: 1px;
+    }
+    #ocean.dragging {
+      cursor: grabbing;
     }
     @media (max-width: 420px) {
-      button canvas {
-        width: 108px;
+      #controls {
+        gap: 0;
+      }
+      #reset canvas {
+        width: 86px;
       }
       #status {
-        width: 47vw;
+        width: min(44vw, 170px);
         left: 10px;
+      }
+    }
+    @media (max-width: 360px) {
+      #status {
+        top: max(12px, env(safe-area-inset-top));
+        bottom: auto;
+        width: 160px;
       }
     }
     #info,
@@ -81,12 +114,20 @@
   <canvas id="status" width="124" height="23" role="img"></canvas>
   <canvas id="end" width="148" height="38" hidden role="status"></canvas>
   <canvas id="info" width="136" height="35" hidden role="tooltip"></canvas>
-  <button id="reset" aria-label="Restart">
-    <canvas width="66" height="21"></canvas>
-  </button>
-  <script src="src/model.js?v=soot1"></script>
-  <script src="src/decoder.js?v=soot1"></script>
-  <script src="src/design.js?v=soot1"></script>
-  <script src="src/sim.js?v=soot1"></script>
-  <script src="src/game.js?v=soot1"></script>
+  <div id="controls" role="group" aria-label="Map controls">
+    <button id="zoom-out" aria-label="Zoom out" title="Zoom out (minus)">
+      <canvas width="22" height="22" aria-hidden="true"></canvas>
+    </button>
+    <button id="zoom-in" aria-label="Zoom in" title="Zoom in (plus)">
+      <canvas width="22" height="22" aria-hidden="true"></canvas>
+    </button>
+    <button id="reset" aria-label="Restart">
+      <canvas width="66" height="21" aria-hidden="true"></canvas>
+    </button>
+  </div>
+  <script src="src/model.js?v=sector2"></script>
+  <script src="src/decoder.js?v=sector2"></script>
+  <script src="src/design.js?v=sector2"></script>
+  <script src="src/sim.js?v=sector2"></script>
+  <script src="src/game.js?v=sector2"></script>
 </html>

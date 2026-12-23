@@ -24,7 +24,12 @@ const assert = require("node:assert/strict");
       if (process.env.SHOTS)
         await p.screenshot({ path: "/tmp/" + name + ".png" });
     };
-    assert.equal(await p.locator("button").count(), 1);
+    assert.equal(await p.locator("button").count(), 3);
+    assert.ok(await p.locator("#zoom-in").isVisible());
+    assert.ok(await p.locator("#zoom-out").isVisible());
+    await p.evaluate(() => {
+      S.bots[0].time = 20;
+    });
     const tooltip = p.locator("#info");
     const pos = async (id) =>
       p.evaluate((id) => {
@@ -53,9 +58,16 @@ const assert = require("node:assert/strict");
     await shot("trash");
     await hover("unit", /Unit 01/);
     await hover("relay", /Relay/);
-    await p.locator("#status").hover({ position: { x: 24, y: 30 } });
+    await p.locator("#status").hover();
     await p.waitForTimeout(100);
-    assert.match(await tooltip.getAttribute("aria-label"), /Metal/);
+    assert.match(
+      await tooltip.getAttribute("aria-label"),
+      /Colony|Units|Sector/i,
+    );
+    assert.doesNotMatch(
+      await tooltip.getAttribute("aria-label"),
+      /Metal\s+\d+|Plastic\s+\d+|Acid\s+\d+/i,
+    );
     await p.mouse.move(3, 3);
     await p.evaluate(() => {
       start(7);
@@ -77,9 +89,9 @@ const assert = require("node:assert/strict");
       start(1);
       let max = 0,
         unknown = false;
-      for (let i = 0; i < 32000; i++) {
+      for (let i = 0; i < 36000 && !S.ended; i++) {
         update(0.025);
-        if (S.age < 5 && S.bots[0].phase === "sort" && !S.picked)
+        if (S.bots[0].phase === "sort" && !S.picked)
           unknown = S.stock.every((v) => !v);
         max = Math.max(max, S.blocked - S.cleared);
       }

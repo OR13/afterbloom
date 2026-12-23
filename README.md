@@ -4,17 +4,19 @@
 
 A robot wakes up on a derelict ocean platform. Empty stores. Drifting trash. No orders.
 
-Hover or tap a robot, building, deck, heap, floating object or inventory icon to inspect it. Inspection never steers the colony. Press **Restart** twice within 3.5 seconds to replace the world.
+Hover or tap a robot, building, road, deck, heap or floating object to inspect it. Resource inventory is hidden; inspection reveals condition and what equipment is needed. Inspection and camera movement never steer the colony. Use the map zoom controls or mouse wheel/pinch to explore, and drag to pan. Press **Restart** twice within 3.5 seconds to replace the world.
 
-## The waste cycle
+## The waste cycle and industrial evolution
 
-A robot chooses an interception point from the current, its speed and the open routes to shore. A late robot loses its catch. The shape of the junk says nothing about its contents. Only processing can yield metal, plastic or acid.
+Every seed starts with a connected but differently shaped island. Robots estimate intercepts from the current, route travel times and their own condition. A late robot loses its catch. Floating debris gives no information about its contents until it is sorted at the relay.
 
-Loads the relay cannot process become heaps on empty deck tiles. Robots must walk around them. Compacted waste needs a shredder. Fused waste needs an acid bath. Once the right machine is reachable, robots collect the backlog from neighboring tiles and carry it to the machine for another pass.
+Salvage belongs to different material families. Loose wreckage may immediately yield metal, plastic or acid; compacted scrap needs a shredder, fused material needs an acid bath, and mixed laminates can require both (in either order). Crusted glass needs a separator and can require preliminary shredding or an acid pass. Unprocessed loads form real heaps, obstruct travel, and retain their remaining processing stages; once the required equipment is reachable, robots recover them.
+
+The colony uses six resources: metal, plastic, acid, glass, alloy and circuits. Glass is recovered through processing. The alloy works and circuit press turn earlier materials into intermediate products. Later structures require increasingly layered recipes; for example, the control spire and tide station require glass, alloy and circuits rather than just the three base resources. Stock remains simulation state, not a player-facing counter.
+
+Robots build actual shoreline plates for new worksites and use existing available sites; they lay road lanes that speed travel. They use surplus resources to extend the island or, when necessary, construct new worksites. Blocked roads and failed deck alter routing; incomplete sites can be finished by another unit. The colony has an 80-tile limit and continues replacing redundant equipment when it cannot expand further.
 
 A colony with no viable route to shore and no way to recover gets stranded. The last scene stays available for inspection until restart. A quiet stretch of water alone never ends a run.
-
-Docks improve retrieval. Furnaces convert spare plastic into metal. Signal mills add robots and improve targeting. Dormitories boost travel and allow the reverse conversion. Spires speed construction. At 56 tiles the colony replaces duplicate structures.
 
 ## Development
 
@@ -27,7 +29,7 @@ Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pa
 
 ## Sector artwork
 
-Every sector has an independent visual seed. The local model generates simple industrial shells. A separate seeded pass chooses proportions, materials, roof equipment and lighting. Functions can recur. Each building gets a call sign and the generator checks its rendered outline and pixels against the entire sector history, including retired structures. The twelve initial floor panels have distinct markings. Robots draw from a set of chassis without replacement and get individual names, visors, colors and movement details.
+Every sector has an independent visual seed. The local model generates simple industrial shells. A separate seeded pass chooses proportions, materials, roof equipment and lighting. Functions can recur. Each building gets a call sign and the generator checks its rendered outline and pixels against the entire sector history, including retired structures. Floor panels have distinct seeded markings, including those added later; road surfaces and shore construction have their own visual details. Robots draw from a set of chassis without replacement and get individual names, visors, colors and movement details.
 
 Earlier waste saves keep their simulation state and receive designs on first load. A restart creates a fresh sector palette, crew, industrial silhouettes, oil slicks and sunken wreckage. Rendering never consumes simulation randomness.
 
@@ -52,3 +54,7 @@ wear and extinction persist thereafter.
 
 Run `node tests/wear.cjs` alongside the play and design tests to check wear,
 replacement, failed routes, terminal extinction, migration and reload.
+
+## Playtest loop
+
+Run `node tests/progression.cjs` for six bounded, untouched seeded colonies in a real browser, including consistent replay of the same seed. It records initial topology, completed additions and roads, first replacement and advanced factory, recovered heaps and terminal reason without changing a player's saved world. Run `node tests/economy.cjs` for exact material accounting, multi-stage recovery, concurrent reservations, legacy migration, and longer advanced-factory replays. Run `node tests/visuals.cjs` for desktop, 390-pixel and 320-pixel map controls, zoom, touch and generated equipment. These are small regression samples, not statistical claims about survival rates.
