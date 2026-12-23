@@ -32,3 +32,23 @@ Every sector has an independent visual seed. The local model generates simple in
 Earlier waste saves keep their simulation state and receive designs on first load. A restart creates a fresh sector palette, crew, industrial silhouettes, oil slicks and sunken wreckage. Rendering never consumes simulation randomness.
 
 Run `node tests/designs.cjs` to check replacement history, robot and deck variation, older save migration and reload stability in Chrome with WebGL and CPU rendering.
+
+## Corrosion and survival
+
+Robots, machines, and deck panels wear with simulated time. Working robots wear
+faster; low condition reduces travel speed, interception tolerance, and work
+rate. Machinery gradually loses its bonus and eventually goes offline; worn
+deck slows travel and a failed tile blocks routes. Rust, cracks, darkened
+machinery, and changing robot visors show the same condition as inspection.
+
+A working signal mill can fabricate replacement units from two metal and one
+plastic when the crew is short or aging. A survivor can restore a critically
+worn deck for one metal and an aging machine for an additional plastic.
+Failed robots stop immediately, release their reservations, and remain visible
+until replaced. If the last robot fails, the colony is extinct: simulation
+stops, the last scene remains inspectable, and only an intentional restart
+begins a new sector. Existing saves receive full starting condition on upgrade;
+wear and extinction persist thereafter.
+
+Run `node tests/wear.cjs` alongside the play and design tests to check wear,
+replacement, failed routes, terminal extinction, migration and reload.

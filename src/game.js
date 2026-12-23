@@ -204,7 +204,8 @@ function foundation(c) {
     if (front) {
       let k = (c.x + c.y) % 2 === 0 ? "#d47034" : "#878260";
       box((a + u) / 2 - 2, (v + b) / 2 + 3, 5, 2, "#080f19");
-      lamp((a + u) / 2, (v + b) / 2 + 3, k, 6);
+      if (condition(c.integrity) > 0.22)
+        lamp((a + u) / 2, (v + b) / 2 + 3, k, 6);
     }
   });
 }
@@ -251,6 +252,22 @@ function ground(c) {
         box(u - 4 + j * 2, v - j, 2, 2, "#755038");
     }
   }
+  const wear = 1 - condition(c.integrity);
+  for (let j = 0; j < Math.floor(wear * 26); j++) {
+    const v = Math.floor(rand(n + j * 13) * 13 - 6);
+    const u = Math.floor((rand(n + j * 19) - 0.5) * (26 - 3.6 * Math.abs(v)));
+    box(x + u, y + v, 2, 1, j % 3 ? "#75513a" : "#18191b");
+  }
+  if (wear > 0.28) {
+    line(x - 10, y - 2, x - 4, y + 2, "#10171a");
+    line(x - 4, y + 2, x + 4, y - 1, "#10171a");
+    if (wear > 0.65) line(x + 4, y - 1, x + 9, y + 3, "#0b1014");
+  }
+  if (wear >= 1) {
+    diamond(x, y, "#111b23");
+    line(x - 9, y - 3, x + 9, y + 3, "#504034");
+    line(x - 9, y + 3, x + 9, y - 3, "#504034");
+  }
   edges(c, (a, b, u, v) => {
     line(a, b, u, v, "#111418");
     line(a, b - 1, u, v - 1, "#5b5650");
@@ -268,9 +285,25 @@ function structure(c) {
   if (c.pile) return dump(c, x, y);
   if (c.t < 0) return;
   const art = artwork(c);
+  const health = Math.min(condition(c.health), condition(c.integrity));
+  p.save();
+  p.filter =
+    "brightness(" +
+    (0.44 + 0.56 * health) +
+    ") saturate(" +
+    (0.35 + 0.65 * health) +
+    ")";
   p.drawImage(art.canvas, x - 32, y - 67);
-  halo(x, y - 4, 10, "#ff8d3538");
-  if (c.t === 1 || c.t === 4) {
+  p.restore();
+  // Corrosion is seeded and accumulates on the actual silhouette, never the air.
+  for (let j = 0; j < Math.floor((1 - health) * 80); j++) {
+    const u = Math.floor(rand(c.x * 13 + c.y * 37 + j * 17) * 64);
+    const v = Math.floor(rand(c.x * 31 + c.y * 11 + j * 29) * 80);
+    if (art.pix[(v * 64 + u) * 4 + 3])
+      box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#79503b" : "#1e2224");
+  }
+  if (health > 0) halo(x, y - 4, 10, "rgba(255,141,53," + 0.22 * health + ")");
+  if (health > 0 && (c.t === 1 || c.t === 4)) {
     let chimney = x + art.x - 32;
     for (let j = 0; j < 42; j++) {
       let f = (t * 0.19 + j * 0.057) % 1;
@@ -376,18 +409,42 @@ function robot(b, i) {
   let [u, v] = grid(b.x, b.y),
     x = Math.round(u) + i * 5,
     y = Math.round(v) - 1;
+  const health = condition(b.health),
+    wear = 1 - health;
+  y += Math.floor(wear * 3);
   const { hull, eye, ear, tone, leg } = b.look;
-  const metal = styles[tone],
+  const metal =
+      health > 0.65
+        ? styles[tone]
+        : health > 0.25
+          ? ["#181b1c", "#373330", "#514539", "#77624e", "#8d6643", "#ad9670"]
+          : ["#15171a", "#24282a", "#343638", "#4a4540", "#54483d", "#736451"],
     dark = "#080c0f",
-    light = "#cbbd99";
-  const step = b.path.length ? Math.round(Math.sin(t * 19)) : 0;
+    light =
+      wear < 0.1
+        ? "#cbbd99"
+        : wear < 0.55
+          ? "#a38b6e"
+          : wear < 0.85
+            ? "#77675a"
+            : "#494345";
+  const step =
+    alive(b) && b.path?.length
+      ? Math.round(Math.sin(t * 19 * efficiency(b)))
+      : 0;
   box(x - 5, y, 10, 2, "#101216");
   if (leg) {
     box(x - 4, y - 2, 9, 3, dark);
     box(x - 3 + step, y - 1, 6, 1, "#685a46");
   } else
     for (let i of [-1, 1])
-      box(x + 2 * i - 1, y - 2, 2, 3 + i * step, "#9d8a72");
+      box(
+        x + 2 * i - 1,
+        y - 2,
+        2,
+        Math.max(1, 3 + i * step - (wear > 0.75 && i === -1 ? 2 : 0)),
+        health > 0.5 ? "#9d8a72" : "#50483f",
+      );
   box(x - 4, y - 7, 9, 6, dark);
   box(x - 3, y - 6, 7, 4, metal[4]);
   for (let i of [-1, 1]) box(x + 5 * i - 1, y - 6 + i * step, 2, 4, metal[3]);
@@ -404,12 +461,24 @@ function robot(b, i) {
     box(x - r - 1, y - z - 4, 2 * r + 3, 2, metal[4]);
   if (hull === 2 || hull === 5) box(x - 2, y - z - 8, 5, 2, metal[3]);
   box(x - r + 1, y - 10, 2 * r - 1, 3, dark);
-  if (eye === 0) box(x - 1, y - 10, 3, 2, "#88eee2");
+  const visor = !alive(b)
+    ? "#101619"
+    : health > 0.55
+      ? "#88eee2"
+      : health > 0.25
+        ? "#d4a55b"
+        : Math.floor(t * 4 + b.unitId) % 3
+          ? "#993d25"
+          : "#202322";
+  if (eye === 0) box(x - 1, y - 10, 3, 2, visor);
   else if (eye === 1) {
-    box(x - 2, y - 9, 1, 1, "#a1ffff");
-    box(x + 2, y - 9, 1, 1, "#a1ffff");
-  } else box(x - r + 2, y - 9, 2 * r - 3, 1, "#83e8df");
-  halo(x, y - 9, 5, "#53f7ff44");
+    box(x - 2, y - 9, 1, 1, visor);
+    box(x + 2, y - 9, 1, 1, visor);
+  } else box(x - r + 2, y - 9, 2 * r - 3, 1, visor);
+  if (health > 0.55) halo(x, y - 9, 5, "#53f7ff44");
+  if (wear > 0.25) box(x - r + 1, y - 6 - z + 1, 2, 1, "#674134");
+  if (wear > 0.5) line(x + r - 2, y - 6 - z, x + r - 3, y - 12, "#33292a");
+  if (wear > 0.75) box(x - 3, y - 5, 3, 2, "#29282a");
   if (b.carry >= 0) box(x + 4, y - 9, 5, 6, iron[b.carry]);
   if (b.load) junk(x + 7, y - 4, b.load.shape);
   if (b.phase === "work" || b.phase === "sort") {
@@ -480,6 +549,7 @@ const font = {
   8: "75757",
   9: "75716",
   "+": "02720",
+  "%": "51245",
   "/": "11244",
   "?": "61202",
   "-": "00700",
@@ -575,8 +645,8 @@ function readout() {
       : "AI 0" +
         level() +
         " / " +
-        S.bots.length +
-        (S.bots.length === 1 ? " UNIT" : " UNITS");
+        liveBots().length +
+        (liveBots().length === 1 ? " UNIT" : " UNITS");
   letters(q, text, 3, 0, "#83a5b1");
   plate(q, 0, 7, 116, 16);
   for (let i = 0; i < 3; i++) {
@@ -641,7 +711,10 @@ atlas.onload = () => {
     S = JSON.parse(localStorage.getItem(key));
   } catch {}
   if (!S) start();
-  else if (!S.art) beginDesigns(S.seed);
+  else {
+    migrateWear();
+    if (!S.art) beginDesigns(S.seed);
+  }
   fit();
   save();
   last = performance.now();
@@ -657,7 +730,7 @@ const descriptions = [
   "Shoreline cargo crane",
   "Extends retrieval range",
   "Turns plastic into metal",
-  "Improves intercepts",
+  "Improves intercepts; builds units",
   "Improves crew speed",
   "Speeds construction",
   "Breaks compacted junk",
@@ -677,7 +750,7 @@ function identify(e) {
       ];
     return [
       "Colony / AI 0" + level(),
-      S.bots.length + " units / " + S.placed + " built",
+      liveBots().length + " active / " + S.placed + " built",
       "Next / " + plans[S.next][0],
     ];
   }
@@ -696,17 +769,18 @@ function identify(e) {
                 clear: "Clearing a heap",
                 haul: b.phase === "work" ? "Winching" : "Intercepting",
                 build: "Constructing",
+                fabricate: "Building new unit",
+                repair: "Repairing equipment",
                 refine: "Recycling",
                 retreat: "Returning",
               }[b.job?.kind] || "Scanning currents";
       return [
-        "Unit 0" + (i + 1) + " / " + b.look.name,
-        S.ended ? "Stranded" : state,
-        b.load
-          ? "Unsorted cargo"
-          : b.job?.kind === "build"
-            ? plans[b.job.t][0]
-            : "Next / " + plans[S.next][0],
+        "Unit " +
+          String(b.unitId ?? i + 1).padStart(2, "0") +
+          " / " +
+          b.look.name,
+        !alive(b) ? "Disabled" : S.ended ? "Stranded" : state,
+        "Condition / " + percent(b.health),
       ];
     }
   }
@@ -744,7 +818,9 @@ function identify(e) {
     return [
       plans[c.t][0] + " / " + c.look.name,
       descriptions[c.t],
-      route(depot, c) ? "Online" : "Access blocked",
+      (operational(c) && route(depot, c) ? "Online" : "Offline") +
+        " / " +
+        percent(c.health),
     ];
   }
   const c = sorted.find((c) => {
@@ -755,7 +831,7 @@ function identify(e) {
     return [
       "Deck / " + c.x + " / " + c.y,
       route(depot, c) ? "Path open" : "Path blocked",
-      S.land.filter((c) => c.pile).length + " heaps on deck",
+      "Integrity / " + percent(c.integrity),
     ];
 }
 function inspect() {
@@ -763,8 +839,21 @@ function inspect() {
   if (S.ended) {
     let q = ending.getContext("2d");
     plate(q, 0, 0, 148, 38);
-    letters(q, "COLONY STRANDED", 10, 7, "#ff995d");
-    letters(q, "NO ROUTE TO THE WATER", 10, 16, "#d8e6ee");
+    const extinct = S.endReason === "extinct";
+    letters(
+      q,
+      extinct ? "COLONY EXTINCT" : "COLONY STRANDED",
+      10,
+      7,
+      "#ff995d",
+    );
+    letters(
+      q,
+      extinct ? "ALL UNITS DISABLED" : "NO ROUTE TO THE WATER",
+      10,
+      16,
+      "#d8e6ee",
+    );
     letters(
       q,
       S.placed + " BUILT / " + S.picked + " PROCESSED",
@@ -774,7 +863,9 @@ function inspect() {
     );
     ending.setAttribute(
       "aria-label",
-      "Colony stranded. No route to the water.",
+      extinct
+        ? "Colony extinct. All units disabled."
+        : "Colony stranded. No route to the water.",
     );
   }
   const lines = pointer && identify(pointer);

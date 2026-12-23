@@ -109,8 +109,15 @@ const assert = require("node:assert/strict");
     );
     await shot("rebuilt");
     await p.evaluate(() => {
+      // Explicitly strand a working unit; seed-specific outcomes change with wear.
       start(3);
-      for (let i = 0; i < 16000 && !S.ended; i++) update(0.025);
+      S.bots[0].x = 0;
+      S.bots[0].y = 0;
+      S.debris = [];
+      S.timer = 100;
+      for (const [x, y] of adjacent(depot))
+        deck(x, y).pile = { need: 8, shape: 1 };
+      update(0.025);
       fit();
       save();
     });

@@ -15,6 +15,31 @@ const plans = [
 ];
 const order = [3, 8, 4, 9, 5, 6, 7];
 const depot = { x: 0, y: 0 };
+// Simulated seconds, not wall-clock time. Work accelerates corrosion.
+const lifetime = { robot: 1100, building: 1800, deck: 2400 };
+const condition = (v) => Math.max(0, Math.min(1, v ?? 1));
+const alive = (b) => condition(b.health) > 0;
+const liveBots = () => S.bots.filter(alive);
+const walkable = (c) => c && !c.pile && condition(c.integrity) > 0;
+const operational = (c) =>
+  c && !c.site && condition(c.health) > 0 && walkable(c);
+const efficiency = (b) => 0.3 + 0.7 * condition(b.health);
+const percent = (v) => Math.ceil(100 * condition(v)) + "%";
+function finish(reason) {
+  S.ended = true;
+  S.endReason = reason;
+}
+function migrateWear() {
+  S.land.forEach((c) => {
+    c.integrity = condition(c.integrity);
+    c.health = condition(c.health);
+  });
+  S.bots.forEach((b, i) => {
+    b.health = condition(b.health);
+    b.unitId ??= i + 1;
+  });
+  S.unitSerial = Math.max(S.unitSerial ?? 0, ...S.bots.map((b) => b.unitId));
+}
 const id = (x, y) => x + "," + y;
 const dirs = [
   [1, 0],
@@ -39,7 +64,16 @@ function shore() {
   return [...slots.values()];
 }
 function bot(x, y) {
-  return { x, y, job: null, path: [], carry: -1, phase: "idle", time: 0 };
+  return {
+    x,
+    y,
+    job: null,
+    path: [],
+    carry: -1,
+    phase: "idle",
+    time: 0,
+    health: 1,
+  };
 }
 let S;
 function roll() {
@@ -66,6 +100,7 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     until: 0,
     serial: 0,
     age: 0,
+    unitSerial: 1,
   };
   for (let [x, y, t] of [
     [-2, 0, 1],
@@ -84,9 +119,10 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     [1, 1],
     [2, 0],
   ]) {
-    S.land.push({ x, y, t: t ?? -1, s: roll() * 8 });
+    S.land.push({ x, y, t: t ?? -1, s: roll() * 8, integrity: 1, health: 1 });
   }
 
+  migrateWear();
   beginDesigns(seed);
   spawn(-37, 1, 9, 12);
   spawn(-91, 1, 11, 14);
@@ -142,12 +178,18 @@ function afford(t) {
   return plans[t][1].every((n, i) => S.stock[i] >= n);
 }
 function count(t) {
-  return S.land.filter((c) => c.t === t && !c.site).length;
+  return S.land.filter((c) => c.t === t && operational(c)).length;
+}
+function power(t) {
+  return S.land
+    .filter((c) => c.t === t && operational(c))
+    .reduce((sum, c) => sum + condition(c.health), 0);
 }
 function online(t) {
   return count(t) > 0;
 }
 function route(b, dest) {
+  if (!dest || !walkable(deck(dest.x, dest.y))) return null;
   let seen = new Set(),
     queue = [[{ x: b.x, y: b.y }]];
   while (queue.length) {
@@ -157,16 +199,16 @@ function route(b, dest) {
     if (seen.has(id(c.x, c.y))) continue;
     seen.add(id(c.x, c.y));
     for (let [x, y] of adjacent(c))
-      if (deck(x, y) && !deck(x, y).pile) queue.push(path.concat({ x, y }));
+      if (walkable(deck(x, y))) queue.push(path.concat({ x, y }));
   }
   return null;
 }
 
 function reach() {
-  return 37 + Math.min(18, count(3) * 6);
+  return 37 + Math.min(18, power(3) * 6);
 }
-function speed() {
-  return 2.35 + Math.min(1.4, count(6) * 0.38);
+function speed(b) {
+  return (2.35 + Math.min(1.4, power(6) * 0.38)) * (b ? efficiency(b) : 1);
 }
 function job(b, j, c) {
   b.job = j;
@@ -176,13 +218,14 @@ function job(b, j, c) {
 }
 function idle(b) {
   b.job = null;
+  b.path = [];
   b.phase = "idle";
   b.time = 0;
   b.carry = -1;
 }
-function chooseSite(t) {
+function chooseSite(t, b = depot) {
   const options = shore().filter((c) =>
-    adjacent(c).some(([x, y]) => deck(x, y) && route(depot, { x, y })),
+    adjacent(c).some(([x, y]) => deck(x, y) && route(b, { x, y })),
   );
   const score = (c) => {
     const [x, y] = grid(c.x, c.y);
@@ -221,6 +264,15 @@ function chooseSite(t) {
 }
 function construct(b) {
   const t = S.next;
+  const unfinished = S.land.find((c) => c.site && walkable(c) && route(b, c));
+  if (unfinished && !liveBots().some((u) => u.job?.kind === "build")) {
+    job(
+      b,
+      { kind: "build", x: unfinished.x, y: unfinished.y, t: unfinished.t },
+      unfinished,
+    );
+    return true;
+  }
   if (!afford(t) || S.land.some((c) => c.site)) return false;
   // At capacity, reclaim the oldest duplicate foundations instead of growing without bound.
   let c;
@@ -230,12 +282,13 @@ function construct(b) {
         n.t >= 3 &&
         n.t !== t &&
         count(n.t) > 1 &&
+        route(b, n) &&
         !S.bots.some((u) => u.job?.x === n.x && u.job?.y === n.y),
     );
     if (!candidates.length) return false;
     c = candidates.sort((a, b) => a.born - b.born)[0];
   } else {
-    const site = chooseSite(t);
+    const site = chooseSite(t, b);
     if (!site) return false;
     const { x, y } = site;
     c = { x, y };
@@ -251,6 +304,8 @@ function construct(b) {
     s: roll() * 8,
     t,
     born: S.age,
+    health: 1,
+    integrity: 1,
     look: design.look,
   });
   S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
@@ -262,18 +317,14 @@ function commission(b) {
   const { x, y, t } = b.job;
   deck(x, y).site = false;
   S.placed++;
-  if (t === 5 && S.bots.length < 4) {
-    const unit = bot(x, y);
-    designBot(unit);
-    S.bots.push(unit);
-  }
+  if (t === 5 && liveBots().length < 4) addBot(x, y);
   if (order.some((n) => !online(n))) S.next = order.find((n) => !online(n));
   else {
     // Favour docks after lost catches, mills while short-staffed, furnaces in a plastic glut.
     const choices = [3, 4, 5, 6, 7, 6, 7];
     if (S.lost > S.picked / 3) choices.push(3, 3);
     if (S.stock[1] > S.stock[0] + 3) choices.push(4, 4);
-    if (S.bots.length < 4) choices.push(5, 5);
+    if (liveBots().length < 4) choices.push(5, 5);
     S.next = choices[Math.floor(roll() * choices.length)];
   }
   signal(plans[t][0].toUpperCase() + "  /  ONLINE");
@@ -288,7 +339,7 @@ function refine(b) {
   const cost = plans[S.next][1];
   for (let i = 0; i <= 1; i++) {
     const c = S.land.find(
-      (n) => n.t === (i === 1 ? 4 : 6) && !n.site && route(b, n),
+      (n) => n.t === (i === 1 ? 4 : 6) && operational(n) && route(b, n),
     );
     if (c && S.stock[i] >= cost[i] + 2 && S.stock[1 - i] < cost[1 - i]) {
       S.stock[i] -= 2;
@@ -302,7 +353,7 @@ function intercept(b) {
   let best,
     score = -Infinity;
   const range = reach(),
-    precise = online(5);
+    precision = 0.47 + 0.53 * Math.min(1, power(5));
 
   for (let d of S.debris) {
     if (
@@ -317,8 +368,8 @@ function intercept(b) {
       let [x, y] = grid(c.x, c.y);
       let path = route(b, c);
       if (!path) continue;
-      let eta = path.length / speed();
-      let projected = d.x + d.v * (precise ? eta : eta * 0.47);
+      let eta = path.length / speed(b);
+      let projected = d.x + d.v * eta * precision;
       let distance = Math.hypot(projected - x, wave(d, projected) - y);
       if (distance > range + 8 || projected > x + range) continue;
       let rank = -distance - eta * 3;
@@ -338,11 +389,13 @@ function intercept(b) {
 function accessibleShore() {
   return S.land.some(
     (c) =>
-      !c.pile && adjacent(c).some(([x, y]) => !deck(x, y)) && route(depot, c),
+      walkable(c) &&
+      adjacent(c).some(([x, y]) => !deck(x, y)) &&
+      route(depot, c),
   );
 }
 function processor(b, need) {
-  return S.land.find((n) => n.t === need && !n.site && route(b, n));
+  return S.land.find((n) => n.t === need && operational(n) && route(b, n));
 }
 function recovery(b) {
   for (let c of S.land) {
@@ -360,9 +413,9 @@ function recovery(b) {
 }
 function discard(b, need) {
   // Leave the last step clear for the robot to retreat along the same path.
-  let spots = S.land.filter((c) => c.t === -1 && !c.pile && route(b, c));
+  let spots = S.land.filter((c) => c.t === -1 && walkable(c) && route(b, c));
   if (!spots.length) {
-    S.ended = true;
+    finish("stranded");
     return;
   }
   const c = spots[Math.floor(roll() * spots.length)];
@@ -386,7 +439,7 @@ function sortLoad(b) {
       discard(b, b.load.need);
       return;
     }
-    b.job = { kind: "process" };
+    b.job = { kind: "process", x: machine.x, y: machine.y };
     b.phase = "return";
     b.path = route(b, machine);
     b.time = 0;
@@ -400,19 +453,107 @@ function sortLoad(b) {
   b.load = null;
   idle(b);
 }
+// Disabled units remain visible until a newly built unit takes their slot.
+function addBot(x, y) {
+  const unit = bot(x, y);
+  unit.unitId = ++S.unitSerial;
+  const retired = S.bots.findIndex((b) => !alive(b));
+  if (retired >= 0) S.bots.splice(retired, 1);
+  designBot(unit);
+  S.bots.push(unit);
+}
+function abandon(b) {
+  if (b.job?.kind === "haul") {
+    const d = S.debris.find((d) => d.uid === b.job.uid);
+    if (d) {
+      d.claimed = false;
+      delete d.hooked;
+    }
+  }
+  if (b.job?.kind === "clear") {
+    const c = deck(b.job.x, b.job.y);
+    if (c?.pile) delete c.pile.reserved;
+  }
+  // Interrupted construction is left as an unfinished site for another unit.
+  b.load = null;
+  idle(b);
+  b.x = Math.round(b.x);
+  b.y = Math.round(b.y);
+}
+function fabricate(b) {
+  if (liveBots().length >= 4 || S.bots.some((u) => u.job?.kind === "fabricate"))
+    return false;
+  if (
+    liveBots().length >= 2 &&
+    liveBots().every((u) => condition(u.health) > 0.45)
+  )
+    return false;
+  const mill = processor(b, 5);
+  if (!mill || S.stock[0] < 2 || S.stock[1] < 1) return false;
+  S.stock[0] -= 2;
+  S.stock[1]--;
+  job(b, { kind: "fabricate", x: mill.x, y: mill.y }, mill);
+  signal("FABRICATING / NEW UNIT");
+  return true;
+}
+function maintain(b) {
+  if (S.stock[0] < 1 || S.bots.some((u) => u.job?.kind === "repair"))
+    return false;
+  const needs = S.land.filter(
+    (c) =>
+      !c.pile &&
+      (condition(c.integrity) < 0.25 ||
+        (!c.site && c.t >= 0 && condition(c.health) < 0.25 && S.stock[1] >= 1)),
+  );
+  needs.sort(
+    (a, z) =>
+      Math.min(condition(a.integrity), condition(a.health)) -
+      Math.min(condition(z.integrity), condition(z.health)),
+  );
+  for (const c of needs) {
+    const access = [c, ...adjacent(c).map(([x, y]) => deck(x, y))].find(
+      (n) => walkable(n) && route(b, n),
+    );
+    if (!access) continue;
+    const building =
+      !c.site && c.t >= 0 && condition(c.health) < 0.25 && S.stock[1] >= 1;
+    S.stock[0]--;
+    if (building) S.stock[1]--;
+    job(b, { kind: "repair", x: c.x, y: c.y, building }, access);
+    return true;
+  }
+  return false;
+}
 function stepBot(b, dt) {
+  if (!alive(b)) return;
+  if (b.path?.length && !walkable(deck(b.path[0].x, b.path[0].y))) abandon(b);
+  if (b.job && !b.path?.length && !walkable(deck(b.x, b.y))) abandon(b);
+  const j = b.job;
+  if (
+    j &&
+    ["refine", "fabricate", "process"].includes(j.kind) &&
+    j.x !== undefined &&
+    !operational(deck(j.x, j.y))
+  )
+    abandon(b);
   if (!b.job) {
     if (b.time > 0) {
       b.time -= dt;
       return;
     }
-    if (!recovery(b) && !construct(b) && !refine(b)) {
+    if (
+      !fabricate(b) &&
+      !maintain(b) &&
+      !recovery(b) &&
+      !construct(b) &&
+      !refine(b)
+    ) {
       if (
-        S.land.some((c) => c.pile) &&
+        S.land.some((c) => !walkable(c)) &&
         !accessibleShore() &&
         !S.bots.some((u) => u.job)
       ) {
-        S.ended = true;
+        finish("stranded");
         return;
       }
       intercept(b);
@@ -422,12 +563,17 @@ function stepBot(b, dt) {
       return;
     }
   }
+  if (!b.path) {
+    abandon(b);
+    return;
+  }
   if (b.path.length) {
     const n = b.path[0],
       dx = n.x - b.x,
       dy = n.y - b.y,
       dist = Math.hypot(dx, dy),
-      step = dt * speed();
+      step =
+        dt * speed(b) * (0.45 + 0.55 * condition(deck(n.x, n.y)?.integrity));
     if (dist <= step) {
       b.x = n.x;
       b.y = n.y;
@@ -439,7 +585,13 @@ function stepBot(b, dt) {
     return;
   }
   if (b.phase === "sort") {
-    b.time += dt / 1.9;
+    const machine = deck(Math.round(b.x), Math.round(b.y));
+    if (!operational(machine)) {
+      abandon(b);
+      return;
+    }
+    b.time +=
+      (dt * efficiency(b) * (0.3 + 0.7 * condition(machine.health))) / 1.9;
     if (b.time >= 1) sortLoad(b);
     return;
   }
@@ -463,7 +615,7 @@ function stepBot(b, dt) {
   let d = S.debris.find((d) => d.uid === b.job.uid);
   if (b.job.kind === "haul" && b.phase === "out") {
     let [x, y] = grid(b.x, b.y);
-    if (!d || d.x > x + reach() || b.time > 1.4) {
+    if (!d || d.x > x + reach() || b.time > 1.4 * efficiency(b)) {
       if (d) {
         d.claimed = false;
         d.retry = S.age + 2;
@@ -485,13 +637,33 @@ function stepBot(b, dt) {
     b.time = 0;
   }
   b.time +=
-    dt /
+    (dt *
+      efficiency(b) *
+      (["refine", "fabricate"].includes(b.job.kind)
+        ? 0.3 + 0.7 * condition(deck(b.job.x, b.job.y)?.health)
+        : 1)) /
     (b.job.kind === "haul"
-      ? 1.6 / (1 + 0.28 * count(3))
+      ? 1.6 / (1 + 0.28 * power(3))
       : b.job.kind === "build"
-        ? 3 / (1 + 0.18 * count(7))
-        : 2);
+        ? 3 / (1 + 0.18 * power(7))
+        : b.job.kind === "fabricate"
+          ? 5
+          : 2);
   if (b.time < 1) return;
+  if (b.job.kind === "fabricate") {
+    addBot(b.job.x, b.job.y);
+    signal("NEW UNIT / ONLINE");
+    idle(b);
+    return;
+  }
+  if (b.job.kind === "repair") {
+    const c = deck(b.job.x, b.job.y);
+    c.integrity = 1;
+    if (b.job.building) c.health = 1;
+    signal("MAINTENANCE / COMPLETE");
+    idle(b);
+    return;
+  }
   if (b.job.kind === "dump") {
     deck(b.job.x, b.job.y).pile = b.load;
     S.blocked++;
@@ -509,7 +681,16 @@ function stepBot(b, dt) {
     delete c.pile;
     S.cleared++;
     b.phase = "return";
-    b.path = route(b, processor(b, b.load.need));
+    const machine = processor(b, b.load.need);
+    if (!machine) {
+      c.pile = b.load;
+      delete c.pile.reserved;
+      S.cleared--;
+      abandon(b);
+      return;
+    }
+    b.job = { kind: "process", x: machine.x, y: machine.y };
+    b.path = route(b, machine);
     b.time = 0;
     return;
   }
@@ -527,6 +708,28 @@ function stepBot(b, dt) {
 function update(dt) {
   if (S.ended) return;
   S.age += dt;
+  for (const c of S.land) {
+    c.integrity = Math.max(0, condition(c.integrity) - dt / lifetime.deck);
+    if (c.t >= 0 && !c.site)
+      c.health = Math.max(0, condition(c.health) - dt / lifetime.building);
+  }
+  for (const b of S.bots)
+    if (alive(b)) {
+      b.unitId ??= ++S.unitSerial;
+      b.health = Math.max(
+        0,
+        condition(b.health) - (dt * (b.job ? 1.2 : 1)) / lifetime.robot,
+      );
+      if (!alive(b)) {
+        abandon(b);
+        b.phase = "disabled";
+        signal("UNIT " + b.unitId + " / FAILED");
+      }
+    }
+  if (!liveBots().length) {
+    finish("extinct");
+    return;
+  }
   S.timer -= dt;
   if (S.timer <= 0) {
     spawn();
@@ -539,5 +742,7 @@ function update(dt) {
     S.escaped++;
     return false;
   });
-  for (let b of S.bots) stepBot(b, dt);
+  for (let b of [...S.bots]) {
+    if (!S.ended) stepBot(b, dt);
+  }
 }

@@ -59,8 +59,12 @@ function unused(pick, count, used) {
 }
 function designBot(b) {
   const a = S.art,
-    pick = stream(a.seed ^ Math.imul(181 + a.hulls.length, 84749));
-  const hull = unused(pick, 6, a.hulls);
+    used = S.bots
+      .filter((other) => other !== b && other.look)
+      .map((other) => other.look.hull),
+    pick = stream(a.seed ^ Math.imul(181 + (b.unitId ?? S.bots.length), 84749));
+  const hull = unused(pick, 6, used);
+  a.hulls = used;
   let n = pick(callSigns.length);
   while (S.bots.some((other) => other.look?.name === callSigns[n]))
     n = (n + 1) % callSigns.length;
