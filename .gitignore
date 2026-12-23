@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+*.sqlite*
+.env*
+.ahu/
+ahu/
+__pycache__/
