@@ -15,7 +15,7 @@ const { pathToFileURL } = require("node:url");
       const check = (v, m) => {
         if (!v) throw Error(m);
       };
-      const finishJob = (b, limit = 1600) => {
+      const finishJob = (b, limit = 2400) => {
         for (let i = 0; i < limit && b.job && !S.ended; i++) stepBot(b, 0.025);
         check(!b.job && !S.ended, "dispatched job should complete");
       };

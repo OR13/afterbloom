@@ -100,3 +100,58 @@ directional welding sparks are rendered from simulation state. No resource
 inventory HUD was introduced. The deliberately darker raster keeps warmed
 working lights and weathered industrial silhouettes; sprite/robot/salvage
 composition uses depth order rather than painting objects over distant roofs.
+
+
+## Dystopian survival and critique iteration
+
+The survival simulation slows movement and construction, adds seeded calm/rain/storm
+cycles with direct damage to exposed shore cells and utilities, flammable beach
+salvage/obstructing heaps, bounded fire spread, contamination and neglected-deck
+growth. Autonomous workers can suppress fire, clear growth and decontaminate;
+weather and hazard RNG are independent of art. The previous infrastructure and
+wear conditions remain prerequisites to work. Natural play can fail without
+forcing random terminal events. The dedicated survival fixture verifies actual
+fire destruction, consumed salvage, independent storm damage and repair tasks,
+pollution interruptions, growth obstruction, conservation and legacy migration.
+
+Final natural browser observations (3,600 simulated seconds or earlier extinction),
+no injected materials or hazards:
+
+| Seed | Elapsed | Live robots | Built | Storms | Fires | Suppressions | Cleanup jobs |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3600 | 4 | 13 | 10 | 38 | 23 | 53 |
+| 3 | 3600 | 1 | 15 | 10 | 34 | 22 | 51 |
+| 11 | 2507 | 0 | 9 | 6 | 35 | 22 | 21 |
+| 19 | 2427 | 0 | 7 | 7 | 35 | 16 | 46 |
+| 73 | 3600 | 4 | 21 | 10 | 30 | 24 | 35 |
+| 81 | 3600 | 4 | 16 | 10 | 26 | 17 | 38 |
+| 101 | 2059 | 0 | 2 | 5 | 31 | 16 | 13 |
+
+All seven preserved valid nonnegative resource balances and hazard bounds;
+no browser errors. Additional regression seeds establish that all advanced tiers
+remain reachable. Terminal outcomes are not prescribed win-rate targets.
+
+Visual comparison used matched real seed 19, age 900, 50 plates, four robots,
+18 prior commissions, at 1200- and 390-pixel widths. New art replaces repeated
+box towers with exposed refinery frameworks, corrugated sheds, vessels, and
+gantries; corrosion is localized around seams and roof edges. Distinct
+objects and depth use a shared painter/alpha-hit order. Actual tap/hover tests
+cover overlapping robots and buildings, shore salvage and generator/utility
+status, hazards, pan/zoom and restart. Surf was iterated from green contour
+strokes to bottom-of-piling wave contact, curved broken crests, and sparse
+directional ocean swells. Existing sprites keep design identity and retired
+signatures.
+
+Kimi K3.1 Pro was selected explicitly through OpenCode ACP using included
+Ollama credits, supplied the owner reference plus actual game captures, and
+made no tool calls. The first critique scored the baseline shoreline 3.5/10.
+The first matched review preferred the candidate but flagged material
+weathering and overly continuous foam. Two subsequent targeted art passes
+addressed these. The final blind order-swapped comparisons both preferred the
+same candidate (B against A, A against B respectively), mean rubric deltas
++0.92 and +1.17 out of 10. Final shoreline scores were 6.6 vs 4.8 and 6.0 vs
+5.5, respectively. These are comparative visual judgments, not objective
+quality certification. Continuing targets: phone clarity and scale, bigger
+distinctive refinery assemblies, local oil runoff and grounded waste,
+directional wave texture and lighting. See tools/README.md for the repeatable
+evaluation loop; the reviewer is advisory, not approval to publish.

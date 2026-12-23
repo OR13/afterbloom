@@ -57,6 +57,97 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     q.lineJoin = "round";
     q.stroke();
   }
+  // Weathering is attached to real seams, drainage edges and steel plate
+  // surfaces. Wide corrosion blooms taper into runoff; not a noise overlay.
+  const patina = (u, v, z) =>
+    (((Math.sin(seed * 0.000017 + u * 73.9 + v * 31.1 + z * 8.3) * 5217.83) %
+      1) +
+      1) %
+    1;
+  function rustRoof(u, v, z, a, b, slope = 0) {
+    if (a < 2.5 || b < 2) return;
+    const phase = patina(u, v, z),
+      start = a * (0.18 + phase * 0.4),
+      width = Math.min(a - start - 0.15, Math.max(1, a * 0.28));
+    const r = (x, y) => [u + x, v + y, z + slope * y + 0.09];
+    for (const [factor, color] of [
+      [1, "#463228aa"],
+      [0.68, "#846047af"],
+      [0.26, "#ad7956a6"],
+    ]) {
+      const span = width * factor,
+        depth = b * (0.37 + 0.3 * phase) * factor;
+      poly(
+        [
+          r(start, b - 0.1),
+          r(start - span * 0.2, b - depth * 0.42),
+          r(start + span * 0.2, b - depth),
+          r(start + span * 0.62, b - depth * 0.67),
+          r(start + span, b - 0.2),
+        ],
+        color,
+        null,
+      );
+    }
+    const x = a * (0.18 + 0.3 * (1 - phase)),
+      y = b * (0.21 + 0.14 * phase);
+    poly(
+      [
+        r(x, y),
+        r(x + Math.min(a * 0.29, 3), y + 0.15),
+        r(x + Math.min(a * 0.36, 4), y + 0.8),
+        r(x + 0.45, y + Math.min(b * 0.16, 1.4)),
+        r(x - 0.2, y + 0.6),
+      ],
+      "#1f2928a0",
+      null,
+    );
+    wire(
+      [r(start, b - 0.12), r(start + width * 0.6, b - 0.12)],
+      "#c1976b99",
+      0.44,
+    );
+  }
+  function rustWall(u, v, z, a, h) {
+    if (a < 3 || h < 1.8) return;
+    const phase = patina(u, v, z),
+      x = u + a * (0.15 + 0.48 * phase),
+      span = Math.min(a * 0.28, 2.7),
+      high = z + h;
+    let p = (dx, dz) => [x + dx, v + 0.055, high - dz];
+    poly(
+      [
+        p(-span * 0.25, 0.1),
+        p(span, 0.1),
+        p(span * 0.82, h * 0.25),
+        p(span * 0.45, h * 0.72),
+        p(span * 0.12, h * 0.92),
+        p(-span * 0.03, h * 0.42),
+      ],
+      "#503429a8",
+      null,
+    );
+    poly(
+      [
+        p(span * 0.14, 0.18),
+        p(span * 0.58, 0.18),
+        p(span * 0.48, h * 0.35),
+        p(span * 0.18, h * 0.7),
+      ],
+      "#9b6745b0",
+      null,
+    );
+    if (h > 3)
+      wire(
+        [
+          p(span * 0.72, 0.18),
+          p(span * 0.72, h * 0.31),
+          p(span * 0.59, h * 0.51),
+        ],
+        "#c18b5b83",
+        0.42,
+      );
+  }
   function prism(u, v, z, a, b, h, palette = [face, shade, top]) {
     const U = u + a,
       V = v + b,
@@ -88,6 +179,8 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       ],
       palette[2],
     );
+    rustRoof(u, v, Z, a, b);
+    rustWall(u, V, z, a, h);
     wire(
       [
         [u, v, Z],
@@ -270,7 +363,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         u + r * Math.cos((j * Math.PI * 2) / sides),
         v + r * Math.sin((j * Math.PI * 2) / sides),
       ]);
-    const sideColors = ["#766655", "#685747", "#554a42", "#4b423c"];
+    const sideColors = ["#826447", "#634b38", "#48382f", "#392e29"];
     const facets = vertices
       .map((v0, i) => ({ v0, v1: vertices[(i + 1) % sides], i }))
       .sort(
@@ -414,6 +507,268 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     const [x, y] = project([u, v, z + h + 1]);
     q.fillStyle = "#e4795b";
     q.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
+  }
+  // Salvage-built structures: patches of mismatched corrugated roofing, open
+  // braces, and riveted pressure vessels. The shapes are not office towers.
+  function shed(U, V, Z, A, B, H, kind = 0) {
+    const ridge = Z + H + 2.5 + rng(3),
+      eave = Z + H;
+    prism(U, V, Z, A, B, H, [face, shade, top]);
+    const mid = V + B * 0.45;
+    poly(
+      [
+        [U, V, eave],
+        [U + A, V, eave],
+        [U + A, mid, ridge],
+        [U, mid, ridge],
+      ],
+      "#484a40",
+      edge,
+      0.5,
+    );
+    poly(
+      [
+        [U, mid, ridge],
+        [U + A, mid, ridge],
+        [U + A, V + B, eave],
+        [U, V + B, eave],
+      ],
+      "#625447",
+      edge,
+      0.5,
+    );
+    rustRoof(U, mid, ridge, A, V + B - mid, (eave - ridge) / (V + B - mid));
+    // Ribs track roof slope and stop at an overlapping patch seam.
+    for (let j = 0.8; j < A; j += 1.15) {
+      wire(
+        [
+          [U + j, V, eave + 0.05],
+          [U + j, mid, ridge + 0.05],
+          [U + j, V + B, eave + 0.05],
+        ],
+        j % 2 < 1 ? "#252c2b" : "#82715c",
+        0.34,
+      );
+    }
+    const a = 1 + rng(Math.max(1, Math.floor(A - 3))),
+      pw = 2 + rng(3);
+    poly(
+      [
+        [U + a, mid, ridge + 0.12],
+        [U + a + pw, mid, ridge + 0.12],
+        [U + a + pw, V + B, eave + 0.12],
+        [U + a, V + B, eave + 0.12],
+      ],
+      "#485650",
+      "#303632",
+      0.3,
+    );
+    // Dark service bay and old ventilation louvers, not repeating lit windows.
+    const door = Math.min(A - 2, Math.max(1, A * (0.2 + (0.45 * rng(3)) / 2)));
+    pla(
+      U + door,
+      V + B + 0.12,
+      Z + 0.1,
+      Math.min(A - door - 0.3, 3.5),
+      H - 0.3,
+      "#191f22",
+    );
+    for (let j = 1; j < H - 1; j += 0.9)
+      wire(
+        [
+          [U + door, V + B + 0.16, Z + j],
+          [U + Math.min(A - 0.3, door + 3.5), V + B + 0.16, Z + j],
+        ],
+        "#413a31",
+        0.35,
+      );
+    for (let j = 0.6; j < A - 0.1; j += 1.25)
+      if (Math.abs(j - door) > 2)
+        wire(
+          [
+            [U + j, V + B + 0.13, Z + 0.4],
+            [U + j, V + B + 0.13, eave - 0.25],
+          ],
+          "#303833",
+          0.4,
+        );
+    for (let j = 1; j < B; j += 1.35)
+      wire(
+        [
+          [U + A + 0.1, V + j, Z + 0.5],
+          [U + A + 0.1, V + j, eave - 0.5],
+        ],
+        "#242c2d",
+        0.35,
+      );
+    wire(
+      [
+        [U, V + B + 0.3, eave - 0.2],
+        [U + A, V + B + 0.3, eave - 0.2],
+      ],
+      "#8b7051",
+      0.65,
+    );
+    if (kind === 1) {
+      // Sealed high windows with missing panes.
+      for (let j = 1; j < A - 2; j += 2.7)
+        panel(
+          U + j,
+          V + B + 0.18,
+          eave - 2,
+          1.65,
+          1.25,
+          rng(4) === 0 ? "#80613e" : "#253b3e",
+        );
+    }
+    serviceLamp = project([U + door + 0.7, V + B + 0.25, eave - 0.15]);
+    return ridge;
+  }
+  function frame(U, V, Z, A, B, H, decking = true) {
+    // Load-bearing angle iron and diagonal bracing, with an optional grating deck.
+    for (const a of [0, A])
+      for (const b of [0, B]) {
+        wire(
+          [
+            [U + a, V + b, Z],
+            [U + a, V + b, Z + H],
+          ],
+          "#252c2f",
+          1.4,
+        );
+        wire(
+          [
+            [U + a - 0.35, V + b, Z],
+            [U + a - 0.35, V + b, Z + H],
+          ],
+          "#8b6950",
+          0.45,
+        );
+      }
+    // Rust blooms and black runoff originate at bolted anchor shoes.
+    for (const a of [0, A]) {
+      const v = V + B;
+      poly(
+        [
+          [U + a - 0.8, v - 0.45, Z + 0.03],
+          [U + a + 0.85, v - 0.45, Z + 0.03],
+          [U + a + 0.8, v + 0.85, Z + 0.03],
+          [U + a - 0.8, v + 0.63, Z + 0.03],
+        ],
+        "#653f2d",
+        edge,
+        0.33,
+      );
+      wire(
+        [
+          [U + a + 0.23, v, Z + 0.15],
+          [U + a + 0.23, v, Z + Math.min(H * 0.36, 3.8)],
+        ],
+        "#b68252",
+        0.72,
+      );
+      wire(
+        [
+          [U + a - 0.42, v, Z],
+          [U + a - 0.42, v, Z + Math.min(H * 0.21, 2.6)],
+        ],
+        "#302b25",
+        0.67,
+      );
+    }
+    for (let z = Z; z < Z + H - 1; z += 5.8) {
+      const zz = Math.min(Z + H, z + 5.8);
+      wire(
+        [
+          [U, V + B, z],
+          [U + A, V + B, zz],
+          [U + A, V, z],
+        ],
+        "#80553b",
+        0.8,
+      );
+      wire(
+        [
+          [U + A, V + B, z],
+          [U, V + B, zz],
+        ],
+        "#4c3b32",
+        0.7,
+      );
+      wire(
+        [
+          [U + A, V, z],
+          [U + A, V + B, zz],
+        ],
+        "#625646",
+        0.62,
+      );
+      wire(
+        [
+          [U, V + B, zz],
+          [U + A, V + B, zz],
+          [U + A, V, zz],
+        ],
+        "#414b4b",
+        0.75,
+      );
+    }
+    if (decking) {
+      prism(U - 0.45, V - 0.45, Z + H, A + 0.9, B + 0.9, 1.1, [
+        shade,
+        seam,
+        "#5e5547",
+      ]);
+      roof(U, V, Z + H + 1.1, A, B);
+    }
+    return Z + H + (decking ? 1.1 : 0);
+  }
+  function tank(U, V, Z, H, R) {
+    stack(U, V, Z, H, R);
+    smokestacks.pop();
+    // Convex riveted end cover over the cylinder; the stack helper supplies ribs.
+    const sides = 10;
+    const ring = Array.from({ length: sides }, (_, j) => [
+      U + R * Math.cos((j * 2 * Math.PI) / sides),
+      V + R * Math.sin((j * 2 * Math.PI) / sides),
+      Z + H,
+    ]);
+    const crown = Z + H + 0.7;
+    for (let j = 0; j < sides; j++)
+      poly(
+        [ring[j], ring[(j + 1) % sides], [U, V, crown]],
+        j < 4 ? "#79715f" : "#514d42",
+        edge,
+        0.3,
+      );
+    // Access hatch and a short overflow pipe.
+    prism(U - 0.55, V - 0.55, crown, 1.1, 1.1, 0.45, [shade, seam, "#6d6555"]);
+    for (let z = Z + 1; z < Z + H; z += 2)
+      wire(
+        [
+          [U + R + 0.1, V, z],
+          [U + R + 0.8, V, z],
+        ],
+        "#98795a",
+        0.47,
+      );
+    wire(
+      [
+        [U + R + 0.1, V, Z],
+        [U + R + 0.1, V, Z + H],
+      ],
+      "#393334",
+      0.65,
+    );
+    wire(
+      [
+        [U + R + 0.85, V, Z],
+        [U + R + 0.85, V, Z + H],
+      ],
+      "#9a785a",
+      0.35,
+    );
+    return crown + 0.7;
   }
   const w = 10 + rng(4) + Math.min(2, Math.floor(profile.width / 18)),
     d = 9 + rng(4) + Math.min(2, Math.floor(profile.mass / 500)),
@@ -703,160 +1058,161 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     }
     vents(u + 1, v + d + 0.1, 2, w - 2, 2.7);
   } else {
-    crown = prism(u, v, 1.6, w, d, height);
-    // Stepped, vertically differentiated concrete facades.
-    windows(u, v, 2, w, d, floors);
-    for (let j of [1, w - 2]) {
-      panel(u + j, v + d + 0.08, 2, 0.65, height - 1, shade);
-      wire(
-        [
-          [u + j, v + d + 0.12, 2],
-          [u + j, v + d + 0.12, crown],
-        ],
-        "#a29b8b",
-        0.32,
-      );
-    }
-    for (let z = 8; z < crown; z += 7) {
-      prism(u - 0.35, v + d - 0.2, z, w + 0.7, 0.7, 0.65, [shade, seam, top]);
-      prism(u + w - 0.2, v - 0.35, z, 0.7, d + 0.7, 0.65, [shade, seam, top]);
-    }
-    // Localized corrosion follows a joint rather than covering the entire wall.
-    for (let j = 0; j < 5; j++) {
-      let uu = u + 1 + rng(Math.max(1, w - 3)),
-        zz = 3 + rng(Math.max(1, height - 3));
-      wire(
-        [
-          [uu, v + d + 0.12, zz],
-          [uu + 0.15, v + d + 0.12, Math.max(2, zz - 1 - rng(3))],
-        ],
-        "#855d4c99",
-        0.4,
-      );
-    }
-    // Entrance, lintel and utility cabinet beside loading path.
-    panel(u + w * 0.43, v + d + 0.16, 1.9, 3, 4.8, "#303d40");
-    wire(
-      [
-        [u + w * 0.43, v + d + 0.25, 6.5],
-        [u + w * 0.43 + 3, v + d + 0.25, 6.5],
-      ],
-      warm,
-      0.65,
-    );
-    serviceLamp = project([u + w * 0.43 + 1.5, v + d + 0.25, 6.5]);
-    prism(u + 0.3, v + d - 0.2, 1.7, 2, 1.5, 3, [shade, seam, top]);
-    roof(u, v, crown, w, d);
-    rail(u, v, crown, w, d);
+    const H = 5 + rng(5),
+      z = 1.6;
+    // Vary actual assembly by role, width, roof height and orientation.
     if ([1, 4, 11].includes(type)) {
-      stack(u + 2, v + 2, crown, 11 + rng(7), 1.7);
-      stack(u + w - 2, v + 3, crown, 7 + rng(5), 1.15);
-      pipe([
-        [u + w + 0.5, v + 2, 3],
-        [u + w + 0.5, v + 2, crown - 1],
-        [u + w + 0.5, v + 5, crown - 1],
-        [u + w - 2, v + 5, crown - 1],
-        [u + w - 2, v + 5, crown],
-      ]);
-      vents(u + 1, v + d + 0.2, 4, 3.5, 3.5);
-    } else if (type === 10) {
-      const U = u + 1,
-        V = v + 1,
-        A = w - 2,
-        B = d - 2;
-      prism(U, V, crown, A, B, 1.2, ["#427077", "#314b50", "#71918e"]);
-      poly(
-        [
-          [U, V, crown + 1.4],
-          [U + A, V, crown + 1.4],
-          [U + A, V + B * 0.5, crown + 4],
-          [U, V + B * 0.5, crown + 4],
-        ],
-        "#526f72",
+      const A = w * 0.48,
+        B = d * 0.55;
+      const H2 = shed(u + 1, v + d * 0.42, z, A, B, H, 0);
+      const R = 2.4 + rng(3) * 0.45,
+        H3 = 7 + rng(7) + (type === 11 ? 4 : 0);
+      const U = u + w * 0.7,
+        V = v + d * 0.3;
+      tank(U, V, z, H3, R);
+      if (form % 2 === 0)
+        tank(u + w * 0.77, v + d * 0.75, z, H3 * 0.62, 1.7 + rng(2) * 0.4);
+      stack(
+        u + 1.6,
+        v + 0.8,
+        z,
+        19 + rng(10) + (type === 11 ? 3 : 0),
+        1.45 + rng(2) * 0.35,
       );
-      poly(
+      pipe(
         [
-          [U, V + B * 0.5, crown + 4],
-          [U + A, V + B * 0.5, crown + 4],
-          [U + A, V + B, crown + 1.4],
-          [U, V + B, crown + 1.4],
+          [U + R * 0.7, V, z + H3 * 0.7],
+          [U + R * 0.7, V - 2, z + H3 * 0.7],
+          [u + w * 0.3, V - 2, H2 - 1],
+          [u + w * 0.3, V + d * 0.5, H2 - 1],
         ],
-        "#618d92",
+        1.25,
       );
-      for (let i = 0; i <= A; i += 2)
-        wire(
-          [
-            [U + i, V, crown + 1.4],
-            [U + i, V + B * 0.5, crown + 4],
-            [U + i, V + B, crown + 1.4],
-          ],
-          "#b0bcb3",
-          0.38,
-        );
+      pipe(
+        [
+          [U, V + d * 0.25, z + 3],
+          [U, V + d * 0.8, z + 3],
+          [u + w * 0.35, V + d * 0.8, z + 3],
+        ],
+        1.1,
+      );
+      prism(u + w * 0.54, v + d * 0.62, z, 2.8, 2.5, 2.6, [face, seam, top]);
+    } else if (type === 7 || type === 13 || type === 5 || type === 0) {
+      const tall = type === 7 || type === 13;
+      const A = 4.5 + rng(3),
+        B = 4.4 + rng(3),
+        U = u + w * 0.4,
+        V = v + d * 0.22;
+      const level = frame(U, V, z, A, B, tall ? 20 + rng(12) : 9 + rng(9));
+      // An offset equipment room leaves negative space beneath the tower.
+      const cabin = prism(
+        U - 0.6,
+        V - 0.5,
+        level,
+        A + 1.2,
+        B + 1,
+        3.3 + rng(4),
+        [face, seam, top],
+      );
+      for (let j = 0.5; j < A; j += 1.85) {
+        panel(U + j, V + B + 0.55, level + 0.85, 1.1, 1.3, "#293c42");
+      }
+      mast(U + A * 0.75, V + B * 0.35, cabin, tall ? 7 + rng(7) : 5 + rng(5));
+      if (form % 2 === 0 || type === 13) dish(U + A * 0.3, V + B * 0.6, cabin);
+      const H2 = shed(u, v + d * 0.46, z, w * 0.53, d * 0.48, H, 1);
+      if (form % 3 === 0) tank(u + w * 0.83, v + d * 0.78, z, 4 + rng(4), 1.6);
+      pipe(
+        [
+          [U + A, V + B, z],
+          [U + A, V + B, z + 4],
+          [u + w * 0.43, V + B, z + 4],
+          [u + w * 0.43, V + B, H2 - 1],
+        ],
+        0.85,
+      );
       wire(
         [
-          [U, V + B * 0.5, crown + 4],
-          [U + A, V + B * 0.5, crown + 4],
+          [U, V + B, level],
+          [U, V + B, z],
+          [u + w * 0.2, v + d * 0.88, z],
         ],
-        "#b6c3bc",
-        0.48,
+        "#5e6560",
+        0.43,
+      );
+      if (tall) rail(U, V, level, A, B);
+    } else if (type === 10) {
+      const A = w * 0.78,
+        B = d * 0.8;
+      const H2 = shed(u + 0.5, v + 0.5, z, A, B, H + 1, 1);
+      // Conveyor, broken glazed roof panels and small separator hopper.
+      const U = u + w * 0.85,
+        V = v + d * 0.26;
+      const h = frame(U - 2, V - 1.3, z, 3.6, 3.5, 3 + rng(4));
+      prism(U - 2, V - 1, h, 3.8, 3.8, 2.7, ["#465451", "#24393b", "#65817c"]);
+      pipe(
+        [
+          [U, V + 1, h + 1],
+          [U, V + 1, z + 2],
+          [U - 4, V + 1, z + 2],
+        ],
+        0.9,
+      );
+      poly(
+        [
+          [u + 1, v + B * 0.45, H2 - 0.1],
+          [u + 4, v + B * 0.45, H2 - 0.1],
+          [u + 4, v + B * 0.8, H2 - 1.1],
+          [u + 1, v + B * 0.8, H2 - 1.1],
+        ],
+        "#456665",
+        "#323d3d",
+        0.45,
       );
     } else if (type === 12) {
-      prism(u + 1, v + 1, crown, w - 2, d - 2, 3, [shade, seam, top]);
-      roof(u + 1, v + 1, crown + 3, w - 2, d - 2);
-      for (let j = 0; j < 3; j++)
-        prism(u + 2 + j * 2, v + 2, crown + 3, 1.3, 4, 0.8, [
+      const A = w * 0.81,
+        B = d * 0.56;
+      const H2 = shed(u + 0.4, v + d * 0.35, z, A, B, 5 + rng(4), 1);
+      // A pair of cooling vats and open compression equipment.
+      for (let j = 0; j < 2; j++) {
+        const U = u + w * 0.28 + j * w * 0.48,
+          V = v + 1.5;
+        const h = prism(U - 1.7, V - 1, z, 3.4, 2.6, 2.8 + rng(2), [
           shade,
           seam,
-          "#505d5b",
+          "#536961",
         ]);
-      for (let j = 2; j < w - 2; j += 2)
-        panel(u + j, v + d - 1 + 0.1, crown + 0.6, 1.25, 1.4, teal);
-      vents(u + 1, v + d + 0.18, 4, w - 2, 2);
-    } else {
-      if (type === 7 || type === 13) {
-        const z = prism(u + 1, v + 1, crown, w - 2, d - 2, 3, [
-          face,
-          shade,
-          top,
-        ]);
-        for (let j = 2; j < w - 2; j += 2.5)
-          panel(
-            u + j,
-            v + d - 1 + 0.05,
-            crown + 0.7,
-            1.7,
-            1.5,
-            type === 7 ? "#bb9d77" : teal,
-          );
-        roof(u + 1, v + 1, z, w - 2, d - 2);
-        rail(u + 1, v + 1, z, w - 2, d - 2);
-        crown = z;
-      }
-      const a = 4 + rng(3),
-        b = 3 + rng(3);
-      const z = prism(u + 1, v + 1, crown, a, b, 3 + rng(3));
-      vents(u + 1.4, v + 1 + b + 0.1, crown + 0.5, a - 0.8, 2);
-      if (type === 0 || type === 7 || type === 13) {
-        mast(u + w - 2, v + 2, crown, 8 + rng(5));
-        dish(u + w - 3, v + d - 3, crown);
-      } else if (type === 5) dish(u + w - 3, v + d - 3, crown);
-      solar(u + 0.6, v + d - 4, z + 3, Math.min(a + 1, w - 1), 3.1);
-      // Sparse legible luminous signage, distinct from ordinary lights.
-      if ([5, 7, 12, 13].includes(type)) {
-        const signZ = crown - 8,
-          tint = type === 7 ? neon : teal;
-        panel(u + w - 3, v + d + 0.22, signZ, 2, 5, "#2c3741");
-        wire(
+        vents(U - 1.4, V + 1.7, z + 0.4, 2.6, 1.6);
+        pipe(
           [
-            [u + w - 2.7, v + d + 0.3, signZ + 0.6],
-            [u + w - 1.3, v + d + 0.3, signZ + 0.6],
-            [u + w - 1.3, v + d + 0.3, signZ + 4.3],
+            [U, V + 1.8, h],
+            [U, V + 1.8, h + 1.3],
+            [U, V + d * 0.35, h + 1.3],
+            [U, V + d * 0.35, H2 - 1],
           ],
-          tint,
-          0.45,
+          0.82,
         );
       }
+      const U = u + w * 0.84,
+        V = v + d * 0.76;
+      tank(U, V, z, 4 + rng(3), 1.5);
+    } else {
+      // Cramped habitation: two offset lean-tos, raised sleeping unit, vents.
+      const A = w * 0.55,
+        B = d * 0.78;
+      const H2 = shed(u, v + 0.5, z, A, B, H + 2, 1);
+      const U = u + A * 0.82,
+        V = v + d * 0.35;
+      const Z = frame(U, V, z, 3.5 + rng(2), 3.1, 3 + rng(4));
+      shed(U - 0.25, V - 0.3, Z, 4.5, 4.1, 4.1, 1);
+      prism(u + w * 0.68, v + d * 0.74, z, 3.1, 2.3, 2.5, [shade, seam, top]);
+      pipe(
+        [
+          [u + w * 0.83, v + d * 0.74, z + 1],
+          [u + w * 0.83, v + d * 0.74, H2 - 1],
+          [u + A * 0.6, v + d * 0.74, H2 - 1],
+        ],
+        0.8,
+      );
     }
   }
   // Raster tint over the fine geometry preserves sharp pixel-sized details.
@@ -872,14 +1228,14 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       const patch =
         Math.sin((X + (seed % 19)) * 0.21 + Math.sin(Y * 0.34)) *
         Math.sin(Y * 0.18 + (seed % 13));
-      if (n < 8)
+      if (n < 3)
         for (let channel = 0; channel < 3; channel++)
           data[i + channel] = Math.max(0, data[i + channel] - 9);
       const value = (data[i] + data[i + 1] + data[i + 2]) / 3;
-      if (patch > 0.3 && n < 31 && value > 35 && value < 125) {
-        data[i] = Math.min(255, data[i] + 7);
-        data[i + 1] = Math.max(0, data[i + 1] - 8);
-        data[i + 2] = Math.max(0, data[i + 2] - 10);
+      if (patch > 0.38 && n < 60 && value > 35 && value < 125) {
+        data[i] = Math.min(255, data[i] + 13);
+        data[i + 1] = Math.max(0, data[i + 1] - 6);
+        data[i + 2] = Math.max(0, data[i + 2] - 13);
       } else if (patch < -0.55 && n < 25 && value > 45 && value < 135) {
         data[i] = Math.min(255, data[i] + 6);
         data[i + 1] = Math.min(255, data[i + 1] + 5);

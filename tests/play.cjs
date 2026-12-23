@@ -28,25 +28,62 @@ const assert = require("node:assert/strict");
     assert.ok(await p.locator("#zoom-in").isVisible());
     assert.ok(await p.locator("#zoom-out").isVisible());
     await p.evaluate(() => {
+      start(19);
       S.bots[0].time = 20;
+      fit();
+      t = S.age;
+      draw();
     });
     const tooltip = p.locator("#info");
     const pos = async (id) =>
       p.evaluate((id) => {
-        let c = S.land.find((c) => c.pile),
-          b = S.bots[0];
-        let [x, y] =
-          id === "debris"
-            ? floatPos(S.debris[0], false)
-            : id === "unit"
-              ? grid(b.x, b.y)
-              : id === "heap"
-                ? grid(c.x, c.y)
-                : [0, 0];
-        return [
-          ((X + x) * innerWidth) / w,
-          ((Y + y - (id === "debris" ? 3 : 6)) * innerHeight) / h,
-        ];
+        // Pick an exposed, actually visible pixel of the requested object.
+        // The old fixture tapped the arbitrary first heap even when its
+        // sprite was correctly occluded by a nearer machine.
+        const candidates =
+          id === "heap"
+            ? S.land.filter((c) => c.pile).map((c) => grid(c.x, c.y))
+            : id === "debris"
+              ? S.debris.map((d) => floatPos(d, false))
+              : id === "unit"
+                ? [grid(S.bots[0].x, S.bots[0].y)]
+                : [[0, 0]];
+        const wanted =
+          id === "heap"
+            ? (l) =>
+                l?.includes("Path blocked") &&
+                l.some((s) => s.startsWith("Needs /"))
+            : id === "debris"
+              ? (l) => l?.includes("Contents unknown")
+              : id === "unit"
+                ? (l) => l?.[0]?.startsWith("Unit 01")
+                : (l) => l?.[0]?.startsWith("Relay /");
+        for (const [x, y] of candidates) {
+          for (const [dx, dy] of [
+            [0, -6],
+            [0, -3],
+            [0, 0],
+            [4, -3],
+            [-4, -3],
+            [6, 0],
+            [-6, 0],
+            [0, -9],
+            [0, -12],
+            [3, -10],
+            [-3, -10],
+            [0, -16],
+          ]) {
+            const e = {
+              x: ((X + x + dx) * innerWidth) / w,
+              y: ((Y + y + dy) * innerHeight) / h,
+              target: screenMap,
+            };
+            if (e.x < 0 || e.y < 0 || e.x >= innerWidth || e.y >= innerHeight)
+              continue;
+            if (wanted(identify(e))) return [e.x, e.y];
+          }
+        }
+        throw Error("No visible inspectable " + id + " at fixture camera");
       }, id);
     const hover = async (id, text) => {
       await p.mouse.move(...(await pos(id)));
@@ -89,8 +126,13 @@ const assert = require("node:assert/strict");
       const trapped = adjacent(depot);
       for (const [x, y] of trapped) deck(x, y).pile = { need: 8, shape: 1 };
       deck(0, 0).t = 8;
-      S.bots = [bot(0, 0)];
-      for (let i = 0; i < 220; i++) update(0.025);
+      // Retain the real generated unit and its art while resetting its work.
+      const unit = S.bots[0];
+      idle(unit);
+      unit.x = 0;
+      unit.y = 0;
+      unit.time = 0;
+      for (let i = 0; i < 500; i++) update(0.025);
       if (S.ended || !S.cleared)
         throw Error("A reachable shredder must avert stranding");
     });
@@ -98,7 +140,7 @@ const assert = require("node:assert/strict");
       start(1);
       let max = 0,
         unknown = false;
-      for (let i = 0; i < 36000 && !S.ended; i++) {
+      for (let i = 0; i < 72000 && !S.ended; i++) {
         update(0.025);
         if (S.bots[0].phase === "sort" && !S.picked)
           unknown = S.stock.every((v) => !v);

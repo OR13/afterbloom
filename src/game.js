@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id),
-  screenMap = $("ocean"),
-  p = screenMap.getContext("2d");
+  screenMap = $("ocean");
+let p = screenMap.getContext("2d");
 const cargoPaint = [
   "#ebae68",
   "#73e1f6",
@@ -88,9 +88,9 @@ function waterTile(tx, ty) {
         wave * 0.047 +
         rand(v * 300 + Math.floor(u / 4)) * 0.1 +
         haze * 0.13;
-      im.data[i] = 3 + light * 10;
-      im.data[i + 1] = 6 + light * 20;
-      im.data[i + 2] = 10 + light * 27;
+      im.data[i] = 4 + light * 12;
+      im.data[i + 1] = 9 + light * 24;
+      im.data[i + 2] = 10 + light * 23;
       im.data[i + 3] = 255;
     }
   q.putImageData(im, 0, 0);
@@ -209,24 +209,26 @@ function lamp(x, y, color, r) {
   box(x - 1, y, 3, 1, color);
   box(x, y, 1, 1, "#ffebad");
 }
+function weatherSeverity() {
+  return Math.max(0, Math.min(1, S.weather?.severity ?? 0.35));
+}
 function sea() {
   p.drawImage(ocean, -X, -Y);
-  for (let i = 1; i < (w * h) / 114; i++) {
-    let x = rand(i) * w - X + Math.sin(t * 0.47 + i) * 3,
-      y = rand(i * 17 + 37) * h - Y;
-    let f = Math.sin(t * 1.25 + i * 120 + y * 0.5);
-    if (f > 0.45) {
-      box(
-        x,
-        y,
-        1 + Math.floor(rand(i * 8) * 6),
-        1,
-        f > 0.92 ? "#818a7c21" : "#67747314",
+  // Sparse surface glints ride wave crests instead of filling open water
+  // with evenly spaced pixel confetti.
+  for (let i = 1; i < (w * h) / 1250; i++) {
+    const xx = rand(i * 91) * w - X,
+      yy = rand(i * 47 + 37) * h - Y;
+    const f = Math.sin(t * 0.8 + i * 19 + yy * 0.14);
+    if (f > 0.75)
+      worldStroke(
+        [
+          [xx, yy],
+          [xx + 2 + rand(i + 4) * 4, yy + 0.35],
+        ],
+        "#7d96912f",
+        0.45,
       );
-      box(x - 2, y + 1, 3, 1, "#5b9dae15");
-    }
-    if (i % 37 === 0 && f < -0.88)
-      ring(x, y, Math.round(1 + (0.12 - Math.abs(f + 1)) * 39), "#a7aba428");
   }
   // Wind stretches swell crests across the water. World-anchored, gently
   // evolving curves remain coherent when the camera moves or zooms.
@@ -236,29 +238,36 @@ function sea() {
       if (rand(n) < 0.18) continue;
       const cx = gx + rand(n + 1) * 32,
         cy = gy + rand(n + 2) * 23;
-      const phase = t * 0.62 + rand(n + 3) * 6.28;
-      const len = 16 + rand(n + 4) * 24;
+      const phase = t * (0.55 + weatherSeverity() * 0.9) + rand(n + 3) * 6.28;
+      const len = 23 + rand(n + 4) * 28;
       const crest = [];
       for (let j = 0; j <= 8; j++) {
         const f = j / 8;
         crest.push([
           cx + len * f,
-          cy + Math.sin(f * 3.7 + phase) * 1.8 + f * 1.4,
+          cy +
+            Math.sin(f * 3.7 + phase) * (1.1 + weatherSeverity() * 2.6) +
+            f * 1.4,
         ]);
       }
-      worldStroke(crest, "#263d4566", 0.65);
+      worldStroke(
+        crest.map(([x, y]) => [x, y + 1.5]),
+        "#08191e6c",
+        1.6,
+      );
+      worldStroke(crest, "#38534e62", 0.9);
       if (Math.sin(phase) > 0.4) {
-        worldStroke(crest.slice(2, 6), "#53717258", 0.5);
+        worldStroke(crest.slice(2, 7), "#58767262", 0.65);
         worldStroke(
           crest.slice(4, 6).map(([x, y]) => [x, y + 0.7]),
-          "#7f989766",
+          "#84948350",
           0.32,
         );
       }
     }
   }
   // Small uncollectable flecks are ordinary surface grime, never salvage.
-  for (let j = 0; j < 48; j++) {
+  for (let j = 0; j < 16; j++) {
     let a = rand(S.art.seed + j),
       b = rand(S.art.seed - j * 17);
     let x = ((a * w + t * 1.8) % w) - X,
@@ -330,11 +339,11 @@ function shoreDepth(x, y) {
     4 * rand(x * 71 + y * 37 + S.art.seed)
   );
 }
-function cliff(c, a, b, u, v) {
-  if (c.born !== undefined || c.site) return;
+function cliff(c, a, b, u, v, surfOnly = false, front = true) {
+  if (c.site || (!surfOnly && c.born !== undefined)) return;
   const n = c.x * 113 + c.y * 97 + a * 11 + u * 13 + S.art.seed;
-  const depthA = shoreDepth(a, b),
-    depthB = shoreDepth(u, v);
+  const depthA = c.born === undefined ? shoreDepth(a, b) : 20,
+    depthB = c.born === undefined ? shoreDepth(u, v) : 20;
   const dx = u - a,
     dy = v - b;
   const rock = [];
@@ -349,41 +358,128 @@ function cliff(c, a, b, u, v) {
       y + depthA * (1 - f) + depthB * f + Math.sin(j * 2 + n) * 2,
     ]);
   }
-  // Layered wave wash follows the actual irregular waterline.
-  const foam = rock.map(([x, y], i) => [
-    x + (i - count / 2) * 0.4,
-    y + 2 + Math.sin(t * 1.7 + i) * 1.2,
-  ]);
-  worldStroke(foam, "#29444e", 2.4);
-  for (let j = 0; j < foam.length - 1; j++) {
-    const [fx, fy] = foam[j],
-      [gx, gy] = foam[j + 1];
-    const pulse = 0.5 + 0.45 * Math.sin(t * 1.2 + j * 1.8 + n);
-    if (pulse > 0.25)
-      worldStroke(
-        [
-          [fx, fy],
-          [fx + (gx - fx) * pulse, fy + (gy - fy) * pulse],
-        ],
-        "#789c9b88",
-        0.6,
+  // Irregular foam on exposed coast, not a continuous bright rim. Strong
+  // weather raises the water wash and spreads chemical slicks below deck.
+  const [cx, cy] = grid(c.x, c.y),
+    mx = (a + u) / 2 - cx,
+    my = (b + v) / 2 - cy;
+  if (
+    surfOnly &&
+    !deck(
+      c.x + Math.round(mx / 16 + my / 8),
+      c.y + Math.round(-mx / 16 + my / 8),
+    )
+  ) {
+    const severity = weatherSeverity();
+    const normalX = Math.sign(mx),
+      normalY = Math.sign(my);
+    // Water lies at the bottom of the cliff or piles. Each breaker has a
+    // dark leading trough and discontinuous curled white/green foam. Far-side
+    // contact is hidden by the deck naturally, not drawn along roof height.
+    function breakArc(start, len, distance, phase, alpha, band) {
+      const crest = [],
+        wash = [];
+      for (let k = 0; k <= 7; k++) {
+        const f = start + (len * k) / 7;
+        const base = a + dx * f,
+          baseY = b + dy * f + depthA * (1 - f) + depthB * f;
+        const arc =
+          Math.sin((Math.PI * k) / 7) * (1.1 + severity * 2.1) +
+          0.55 * Math.sin(k * 2.1 + n + band);
+        const offset = distance + arc;
+        const x = base + normalX * offset * 0.82;
+        const y = baseY + normalY * offset * 0.52;
+        crest.push([x, y]);
+        wash.push([
+          x + normalX * (1.4 + severity * 0.7),
+          y + normalY * (0.8 + severity * 0.5),
+        ]);
+      }
+      worldPoly(
+        [...crest, ...wash.slice().reverse()],
+        "rgba(72,104,101," + alpha * 0.19 + ")",
       );
-    for (let k = 0; k < 3; k++) {
-      const f = rand(n + j * 7 + k * 87);
-      p.fillStyle = "#96b9b383";
-      p.fillRect(
-        fx + (gx - fx) * f,
-        fy + (gy - fy) * f + rand(n + j + k * 31) * 2,
-        0.4 + f * 0.5,
-        0.35,
+      worldStroke(
+        wash,
+        "rgba(8,25,30," + alpha * 0.4 + ")",
+        1.4 + severity * 0.7,
+      );
+      worldStroke(
+        crest,
+        "rgba(137,168,156," + alpha * 0.56 + ")",
+        0.65 + severity * 0.55,
+      );
+      // Windward portion breaks into a few whitecaps, never a bright full outline.
+      const foamed = crest.slice(2, 5);
+      if (phase > 0.24)
+        worldStroke(
+          foamed,
+          "rgba(190,210,193," + alpha * 0.53 + ")",
+          0.45 + severity * 0.5,
+        );
+      for (let k = 0; k < 5; k++) {
+        if (rand(n + band * 97 + k * 53) < 0.27) continue;
+        const i = (2 + k) % crest.length;
+        const [x, y] = crest[i];
+        p.fillStyle = "rgba(170,192,179," + alpha * 0.35 + ")";
+        p.fillRect(
+          x + normalX * rand(n + k + band) * 1.5,
+          y + normalY * rand(n + k * 7 + band),
+          0.5,
+          0.35,
+        );
+      }
+    }
+    // Near water contact: smaller broken surge under rock and around pier feet.
+    for (let j = 0; j < 2; j++) {
+      const phase = 0.5 + 0.5 * Math.sin(t * (0.8 + severity) + n + j * 2.7);
+      if (phase < 0.12 && !severity) continue;
+      breakArc(
+        j * 0.46 + rand(n + j * 81) * 0.08,
+        0.25 + rand(n + j * 71) * 0.17,
+        2 + phase * 2.3,
+        phase,
+        0.4 + severity * 0.45,
+        j,
+      );
+    }
+    // Offshore bands approach the coast along its projected outward normal.
+    for (let band = 1; band <= 3; band++) {
+      const phase =
+        (t * (0.32 + severity * 0.4) + rand(n + band * 97) + band * 0.29) % 1;
+      const distance = 4 + band * 5 + (1 - phase) * (5 + severity * 12);
+      const fade = Math.sin(Math.PI * phase) * (0.36 + severity * 0.47);
+      const start = rand(n + band * 111) * 0.2;
+      breakArc(
+        start,
+        0.48 + rand(n + band * 67) * 0.24,
+        distance,
+        phase,
+        fade,
+        band + 2,
+      );
+    }
+    const dirty = Math.max(
+      Number(c.contamination) || 0,
+      0.12 + rand(n + 73) * 0.1,
+    );
+    for (let j = 0; j < 7; j++) {
+      let f = rand(n + j * 61),
+        xx = a + dx * f,
+        yy = b + dy * f + depthA * (1 - f) + depthB * f + 5 + j * 0.65;
+      if (rand(n + j * 3) > dirty * 2) continue;
+      worldPoly(
+        [
+          [xx - 4, yy],
+          [xx + 1, yy - 1],
+          [xx + 6, yy + 1],
+          [xx + 2, yy + 2],
+        ],
+        dirty > 0.45 ? "#46562d76" : "#38412c50",
       );
     }
   }
-  const washed = foam.map(([x, y], i) => [
-    x + Math.sin(i + t) * 2,
-    y + 4 + Math.sin(t + i) * 1.5,
-  ]);
-  worldStroke(washed, "#47717944", 0.48);
+  if (surfOnly) return;
   worldPoly(
     [[a, b + 5], [u, v + 5], ...rock.slice().reverse()],
     "#242d32",
@@ -546,6 +642,36 @@ function foundation(c) {
         );
         p.fillStyle = "#8a8171";
         p.fillRect(tx + 0.3, ty + 2, 0.6, 0.6);
+        if (rand(c.x * 121 + c.y * 137 + j * 53 + S.art.seed) > 0.54) {
+          worldPoly(
+            [
+              [tx + 0.5, ty + 1.8],
+              [tx + 2.6, ty + 2.4],
+              [tx + 1.8, ty + 3.8],
+              [tx + 1.3, ty + 6.8],
+              [tx + 0.55, ty + 6.2],
+              [tx + 0.2, ty + 3.8],
+            ],
+            "#594436ca",
+          );
+          worldStroke(
+            [
+              [tx + 0.6, ty + 2.2],
+              [tx + 0.95, ty + 4.9],
+              [tx + 0.7, ty + 6],
+            ],
+            "#987052a6",
+            0.46,
+          );
+          worldStroke(
+            [
+              [tx + 1.8, ty + 2.2],
+              [tx + 2.35, ty + 2.5],
+            ],
+            "#a4a18c80",
+            0.5,
+          );
+        }
       }
     } else
       worldStroke(
@@ -651,12 +777,12 @@ function surfacePrint(c) {
         v = Math.abs(b);
       let k = field;
       // Recessed perpendicular joints, a bevel catching light, and bolt heads.
-      if (u >= 0.485 || v >= 0.485) k = "#242c30";
+      if (u >= 0.492 || v >= 0.492) k = "#202a2a";
       else if (a < -0.45 || b < -0.45) k = "#4b4e44";
       else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#2b3537";
       else if (Math.abs(u - 0.35) < 0.032 && Math.abs(v - 0.35) < 0.05)
         k = "#6e6450";
-      else if (rand(variant * 223 + x * 39 + y * 71) < 0.14)
+      else if (rand(variant * 223 + x * 39 + y * 71) < 0.045)
         k = (x + y + variant) % 3 ? "#3b403e" : "#5d4435";
       // The route is a flush, machined traction deck set between dark drainage slots.
       if (paved && roadShape(a, b, mask, 0.36)) {
@@ -688,8 +814,8 @@ function surfacePrint(c) {
         const crust =
           Math.sin((a + variant * 0.06) * 19 + Math.sin(b * 18)) *
           Math.cos(b * 11);
-        if (crust > 0.5 && grit > 0.62) k = grit > 0.95 ? "#68513b" : "#4b3b30";
-        else if (crust < -0.7 && grit > 0.88) k = "#5b594c";
+        if (crust > 0.35 && grit > 0.4) k = grit > 0.92 ? "#604934" : "#48382a";
+        else if (crust < -0.7 && grit > 0.72) k = "#5b594c";
       }
       q.fillStyle = k;
       q.fillRect(xx, yy, 1, 1);
@@ -760,6 +886,159 @@ function ground(c) {
       }
     }
   });
+}
+function hazardGround(c) {
+  if (c.site) return;
+  const [x, y] = grid(c.x, c.y),
+    n = c.x * 179 + c.y * 73 + S.art.seed;
+  const growth = Math.max(0, Math.min(1, c.weeds ?? 0)),
+    dirty = Math.max(0, Math.min(1, c.contamination ?? 0)),
+    storm = Math.max(0, Math.min(1, c.stormDamage ?? 0));
+  if (dirty > 0.005)
+    for (let j = 0; j < Math.ceil(dirty * 16); j++) {
+      const yy = (rand(n + j * 11) - 0.5) * 10,
+        xx = (rand(n + j * 21) - 0.5) * (24 - 3 * Math.abs(yy)),
+        size = 0.8 + rand(n + j * 6) * 3;
+      worldPoly(
+        [
+          [x + xx - size, y + yy],
+          [x + xx, y + yy - size * 0.38],
+          [x + xx + size, y + yy - 0.1],
+          [x + xx + size * 0.4, y + yy + size * 0.45],
+          [x + xx - size * 0.5, y + yy + size * 0.2],
+        ],
+        j % 3 ? "#253628a8" : "#566032a0",
+      );
+      if (j % 5 === 0)
+        worldStroke(
+          [
+            [x + xx - 0.5, y + yy],
+            [x + xx + size * 0.5, y + yy + 0.2],
+          ],
+          "#7d805958",
+          0.4,
+        );
+    }
+  if (growth > 0.005)
+    for (let j = 0; j < Math.ceil(growth * 22); j++) {
+      const yy = (rand(n + j * 62) - 0.5) * 11,
+        xx = (rand(n + j * 37) - 0.5) * (24 - 3 * Math.abs(yy)),
+        z = 1 + rand(n + j * 5) * 2.8,
+        gx = x + xx,
+        gy = y + yy;
+      worldPoly(
+        [
+          [gx - 1, gy],
+          [gx, gy - 0.6],
+          [gx + 1.2, gy],
+          [gx + 0.2, gy + 0.45],
+        ],
+        "#263323",
+      );
+      for (let i = 0; i < 3; i++)
+        worldStroke(
+          [
+            [gx, gy],
+            [gx + (i - 1) * z * 0.5, gy - z * (0.55 + rand(n + i + j) * 0.4)],
+          ],
+          i === 1 ? "#536338" : "#34432c",
+          0.5,
+        );
+    }
+  if (storm > 0.01 || condition(c.integrity) < 0.65) {
+    const f = Math.max(storm, 1 - condition(c.integrity)),
+      dx = (rand(n + 25) - 0.5) * 9;
+    worldStroke(
+      [
+        [x - 12, y - 2],
+        [x + dx - 2, y - 2.4],
+        [x + dx - 1, y + 1],
+        [x + dx + 5, y + 1.7],
+        [x + 10, y + 4],
+      ],
+      "#100f12",
+      0.55 + f * 0.7,
+    );
+    worldStroke(
+      [
+        [x + dx - 1, y + 1.4],
+        [x + dx - 3, y + 3.5],
+        [x + dx - 1, y + 5],
+      ],
+      "#131b1d",
+      0.6,
+    );
+    if (f > 0.55)
+      worldPoly(
+        [
+          [x - 10, y],
+          [x - 7, y - 2],
+          [x - 3, y],
+          [x - 4, y + 2],
+        ],
+        "#263231",
+        "#0c171c",
+        0.5,
+      );
+  }
+}
+function flame(x, y, intensity, key) {
+  const fire = Math.max(0, Math.min(1, intensity ?? 0));
+  if (fire < 0.015) return;
+  const severity = weatherSeverity(),
+    gale = 0.45 + severity * 1.7,
+    base = 1.7 + fire * 2.2;
+  for (let j = 0; j < 4; j++) {
+    const phase = t * 3 + j * 2.3 + key,
+      dx = (rand(key + j * 21) - 0.5) * base,
+      h = (3 + fire * 6) * (0.65 + 0.34 * Math.sin(phase));
+    const lean = Math.sin(phase * 0.6) * 0.7 - gale * h * 0.11;
+    worldPoly(
+      [
+        [x + dx - 1.4, y],
+        [x + dx - 1.1, y - h * 0.45],
+        [x + dx + lean, y - h],
+        [x + dx + 0.9, y - h * 0.55],
+        [x + dx + 1.5, y],
+      ],
+      "#b54d24",
+    );
+    worldPoly(
+      [
+        [x + dx - 0.8, y],
+        [x + dx + lean * 0.55, y - h * 0.62],
+        [x + dx + 0.75, y],
+      ],
+      "#eab45c",
+    );
+    if (j % 2 === 0)
+      worldPoly(
+        [
+          [x + dx - 0.4, y],
+          [x + dx + lean * 0.24, y - h * 0.35],
+          [x + dx + 0.48, y],
+        ],
+        "#ffdd8c",
+      );
+  }
+  halo(x, y - 1, 4 + fire * 4, "rgba(217,89,34," + 0.17 * fire + ")");
+  for (let j = 0; j < 10; j++) {
+    const f = (t * (0.23 + severity * 0.15) + rand(key + j * 113)) % 1,
+      xx = x - f * (8 + 8 * severity) + Math.sin(f * 7 + j) * f * 2,
+      yy = y - 4 - f * (12 + fire * 11);
+    halo(xx, yy, 1.2 + f * 3.5, "rgba(14,18,16," + 0.26 * fire * (1 - f) + ")");
+    if (j < 4 && f < 0.45) box(xx, yy, 0.55, 0.55, "#de9b55");
+  }
+}
+function hazardFire(c) {
+  if (!(c.fire > 0.015)) return;
+  const [x, y] = grid(c.x, c.y),
+    key = c.x * 193 + c.y * 67 + S.art.seed;
+  const point =
+    c.t >= 0 && !c.site
+      ? Math.min(7, Math.max(2, 67 - artwork(c).top) * 0.28)
+      : 0;
+  flame(x + 2, y - point, c.fire, key);
 }
 function structure(c) {
   let [x, y] = grid(c.x, c.y);
@@ -885,6 +1164,23 @@ function structure(c) {
     if (art.pix[(v * 64 + u) * 4 + 3])
       box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#79503b" : "#1e2224");
   }
+  // Fractured wall panels, exposed black ribs and punctured cladding.
+  const damage = Math.max(1 - health, Math.min(1, c.stormDamage ?? 0));
+  if (damage > 0.32) {
+    const key = c.x * 173 + c.y * 653 + S.art.seed;
+    for (let j = 0; j < Math.ceil(damage * 7); j++) {
+      const dx = 16 + Math.floor(rand(key + j * 37) * 31),
+        dy = 35 + Math.floor(rand(key + j * 13) * 27);
+      if (art.pix[(dy * 64 + dx) * 4 + 3] < 128) continue;
+      box(x - 32 + dx, y - 67 + dy, 1.2, 1.1, "#151b1a");
+      if (damage > 0.6) {
+        if (art.pix[((dy + 1) * 64 + dx) * 4 + 3] > 128)
+          box(x - 32 + dx, y - 67 + dy + 1, 0.9, 1.1, "#242421");
+        if (art.pix[((dy + 1) * 64 + dx + 1) * 4 + 3] > 128)
+          box(x - 32 + dx + 1, y - 67 + dy + 1, 0.6, 0.65, "#785237");
+      }
+    }
+  }
   if (art.turbineHub) {
     const [hx, hy] = art.turbineHub,
       cx = x - 32 + hx,
@@ -946,11 +1242,11 @@ function scrap(d) {
 // The shape seed only picks scraps of art. No material is assigned at sea.
 function junk(x, y, shape) {
   const n = Math.abs(shape),
-    variant = n % 4;
+    variant = n % 8;
   const edge = "#172128",
     rust = "#86614d",
-    light = "#ad9c86",
-    steel = "#536469";
+    light = "#887e68",
+    steel = "#465557";
   const poly = (pts, k) =>
     worldPoly(
       pts.map(([u, v]) => [x + u, y + v]),
@@ -1122,7 +1418,7 @@ function junk(x, y, shape) {
       ],
       "#8b8574",
     );
-  } else {
+  } else if (variant === 3) {
     // Broken cargo enclosure and delaminating sheets.
     poly(
       [
@@ -1178,6 +1474,175 @@ function junk(x, y, shape) {
       ],
       steel,
     );
+  } else if (variant === 4) {
+    // Cracked monitors on a half buried electronics rack.
+    poly(
+      [
+        [-6, -1],
+        [-3, -3],
+        [4, -2],
+        [6, 0],
+        [0, 2],
+      ],
+      "#3f4034",
+    );
+    for (const [u, v, scale] of [
+      [-4, -2, 1],
+      [1, -0.2, 0.8],
+    ]) {
+      poly(
+        [
+          [u - 1.8 * scale, v - 4 * scale],
+          [u + 2.1 * scale, v - 3.7 * scale],
+          [u + 2.1 * scale, v - 0.2],
+          [u - 1.8 * scale, v],
+        ],
+        "#686d60",
+      );
+      poly(
+        [
+          [u - 1.35 * scale, v - 3.4 * scale],
+          [u + 1.5 * scale, v - 3.2 * scale],
+          [u + 1.5 * scale, v - 0.8],
+          [u - 1.35 * scale, v - 0.95],
+        ],
+        "#263b3c",
+      );
+      stroke(
+        [
+          [u - 0.25, v - 3.3 * scale],
+          [u - 0.5, v - 2 * scale],
+          [u + 0.5, v - 1.2],
+        ],
+        "#87958a",
+        0.35,
+      );
+    }
+    stroke(
+      [
+        [1, 0],
+        [4, -1],
+        [6, 1],
+        [3, 2],
+      ],
+      "#975c3c",
+      0.55,
+    );
+  } else if (variant === 5) {
+    // Tire carcasses and torn cable.
+    for (const [u, v, r] of [
+      [-4, -0.4, 2.8],
+      [1, -1.2, 3.1],
+      [4, 0.2, 2.1],
+    ]) {
+      p.fillStyle = "#141819";
+      p.beginPath();
+      p.ellipse(x + u, y + v, r, r * 0.55, 0, 0, Math.PI * 2);
+      p.fill();
+      p.strokeStyle = "#414744";
+      p.lineWidth = 0.65;
+      p.stroke();
+      p.fillStyle = "#5d5945";
+      p.beginPath();
+      p.ellipse(x + u, y + v, r * 0.44, r * 0.26, 0, 0, Math.PI * 2);
+      p.fill();
+    }
+    stroke(
+      [
+        [-1, 0],
+        [2, -2.8],
+        [5, -3.2],
+        [6, -1],
+      ],
+      "#876342",
+      0.7,
+    );
+  } else if (variant === 6) {
+    // Rebar twisted through fractured concrete.
+    poly(
+      [
+        [-6, -1],
+        [-4, -4],
+        [0, -3],
+        [1, -0.5],
+        [-2, 1],
+      ],
+      "#696355",
+    );
+    poly(
+      [
+        [1, -1],
+        [3, -4],
+        [6, -3],
+        [7, 0],
+        [3, 1],
+      ],
+      "#4f5146",
+    );
+    for (let j = 0; j < 5; j++) {
+      const u = -5 + j * 2.5;
+      stroke(
+        [
+          [u, -0.5],
+          [u + 0.3, -2.5],
+          [u + (j % 2 ? 1.6 : -1.4), -5.1 + rand(n + j) * 2],
+        ],
+        "#825338",
+        0.75,
+      );
+    }
+  } else {
+    // Collapsed chemical drums with bent handles and oily residue.
+    poly(
+      [
+        [-7, 0],
+        [-4, -1],
+        [4, -1],
+        [7, 1],
+        [1, 2],
+      ],
+      "#2b3427",
+    );
+    for (const [u, v, h] of [
+      [-4, -1, 4],
+      [0.3, -1.4, 5],
+      [4, -0.5, 2.7],
+    ]) {
+      poly(
+        [
+          [u - 1.5, v - h],
+          [u + 1.4, v - h],
+          [u + 1.7, v],
+          [u - 1.6, v],
+        ],
+        "#76533b",
+      );
+      stroke(
+        [
+          [u - 1.4, v - h + 0.8],
+          [u + 1.4, v - h + 0.8],
+        ],
+        "#998568",
+        0.75,
+      );
+      stroke(
+        [
+          [u - 1.5, v - 1],
+          [u + 1.5, v - 1],
+        ],
+        "#493c32",
+        0.65,
+      );
+      stroke(
+        [
+          [u - 1.45, v - h],
+          [u, v - h - 0.55],
+          [u + 1.4, v - h],
+        ],
+        "#b39a70",
+        0.45,
+      );
+    }
   }
   // A few fine torn pieces near each object.
   for (let j = 0; j < 3; j++) {
@@ -1266,6 +1731,7 @@ function drawScrap(d) {
       );
   }
   junk(x, y, d.shape);
+  if (d.fire > 0.015) flame(x, y - 2, d.fire, d.uid);
   if (d.claimed && !d.hooked)
     worldStroke(
       [
@@ -1682,6 +2148,70 @@ function utilitySpans(land) {
     }
   }
 }
+// The same ordered scene is used by the painter and the alpha hit test.
+// Objects are grounded by their feet/bases, not painted in global sprite layers.
+function sceneSprites() {
+  const result = [];
+  for (const c of S.land)
+    if (c.t >= 0 || c.site || c.pile || c.fire > 0.015) {
+      const [x, y] = grid(c.x, c.y);
+      result.push({ x, y, kind: 0, c, paint: () => structure(c) });
+    }
+  for (const d of S.debris) {
+    if (d.shoreX === undefined && d.side < 0 && !d.hooked) continue;
+    const [x, y] = floatPos(d, false);
+    result.push({ x, y, kind: 1, d, paint: () => scrap(d) });
+  }
+  for (const [i, b] of S.bots.entries()) {
+    const [x0, y] = grid(b.x, b.y);
+    result.push({
+      x: x0 + i * 3.2,
+      y,
+      kind: 2,
+      b,
+      i,
+      paint: () => robot(b, i),
+    });
+  }
+  return result.sort((a, b) => a.y - b.y || a.kind - b.kind || a.x - b.x);
+}
+const pickSurface = document.createElement("canvas");
+pickSurface.width = pickSurface.height = 7;
+const pickCtx = pickSurface.getContext("2d", { willReadFrequently: true });
+function spriteHit(item, x, y) {
+  const dx = x - item.x,
+    dy = y - item.y;
+  if (item.kind === 0 && (Math.abs(dx) > 34 || dy < -68 || dy > 10))
+    return false;
+  if (item.kind === 1 && (Math.abs(dx) > 14 || dy < -13 || dy > 8))
+    return false;
+  if (item.kind === 2 && (Math.abs(dx) > 10 || dy < -15 || dy > 5))
+    return false;
+  // Render exactly this sprite with the current scale/position into a tiny
+  // isolated surface centered on the requested point. Transparent pixels
+  // cannot win over a behind object. Wispy smoke and halos are not hit targets.
+  const main = p,
+    density = renderDensity;
+  try {
+    p = pickCtx;
+    p.setTransform(1, 0, 0, 1, 0, 0);
+    p.clearRect(0, 0, 7, 7);
+    p.imageSmoothingEnabled = false;
+    p.setTransform(
+      density,
+      0,
+      0,
+      density,
+      3.5 - x * density,
+      3.5 - y * density,
+    );
+    item.paint();
+    if (item.kind === 0 && item.c.fire > 0.015) hazardFire(item.c);
+    return p.getImageData(3, 3, 1, 1).data[3] >= 150;
+  } finally {
+    p = main;
+  }
+}
 function draw() {
   p.setTransform(
     renderDensity,
@@ -1697,6 +2227,8 @@ function draw() {
     .filter((d) => d.shoreX === undefined && d.side < 0 && !d.hooked)
     .forEach(scrap);
   for (const c of land)
+    edges(c, (a, b, u, v, front) => cliff(c, a, b, u, v, true, front));
+  for (const c of land)
     if (c.born === undefined)
       edges(
         c,
@@ -1707,43 +2239,28 @@ function draw() {
       );
   land.forEach(foundation);
   land.forEach(ground);
+  land.forEach(hazardGround);
   land.forEach(castShadow);
   land.forEach(groundLighting);
   utilitySpans(land);
-  // Painter order uses physical ground contact depth, not a global layer
-  // for scrap or robots. A farther quay object is hidden by a nearer tower
-  // instead of appearing to hover on its roof.
-  const visible = land.map((c) => ({
-    depth: grid(c.x, c.y)[1],
-    kind: 0,
-    paint: () => structure(c),
-  }));
-  for (const d of S.debris) {
-    if (d.shoreX === undefined && d.side < 0 && !d.hooked) continue;
-    visible.push({
-      depth: floatPos(d, false)[1],
-      kind: 1,
-      paint: () => scrap(d),
-    });
-  }
-  for (const [i, b] of S.bots.entries()) {
-    visible.push({
-      depth: grid(b.x, b.y)[1],
-      kind: 2,
-      paint: () => robot(b, i),
-    });
-  }
-  visible.sort((a, b) => a.depth - b.depth || a.kind - b.kind);
-  visible.forEach((item) => item.paint());
-  for (let i = 0; i < (w * h) / 700; i++) {
+  sceneSprites().forEach((item) => {
+    item.paint();
+    if (item.kind === 0) hazardFire(item.c);
+  });
+  const rain = weatherSeverity();
+  for (
+    let i = 0;
+    i < ((w * h) / 760) * (rain < 0.2 ? 0.07 : 0.42 + rain * 1.7);
+    i++
+  ) {
     let x = ((rand(i) * w + w - ((t * 22) % w)) % w) - X,
       y = ((rand(i * 17 + 37) * h + t * 87) % h) - Y;
     worldStroke(
       [
         [x, y],
-        [x - 2.1, y + 5.2],
+        [x - 1.2 - rain * 2.7, y + 3.5 + rain * 5],
       ],
-      "#a5b5b32a",
+      rain > 0.65 ? "#a5b5a62e" : "#8da39c24",
       0.35,
     );
   }
@@ -1996,6 +2513,16 @@ function utilityInfo(c) {
     text.push("Pipe / " + percent(c.pipeLine));
   return text;
 }
+function hazardInfo(c) {
+  const result = [];
+  if ((c.fire ?? 0) > 0.015) result.push("Fire / " + percent(c.fire));
+  if ((c.weeds ?? 0) > 0.03) result.push("Growth / " + percent(c.weeds));
+  if ((c.contamination ?? 0) > 0.03)
+    result.push("Pollution / " + percent(c.contamination));
+  if ((c.stormDamage ?? 0) > 0.02)
+    result.push("Storm damage / " + percent(c.stormDamage));
+  return result;
+}
 let pointer = null;
 function identify(e) {
   if (e.target === statusBox) {
@@ -2003,13 +2530,15 @@ function identify(e) {
       "Colony / AI " + level(),
       liveBots().length + " active / " + S.placed + " built",
       S.land.filter((c) => c.road && !c.site).length + " road plates",
+      ...(S.weather ? ["Weather / " + S.weather.phase] : []),
     ];
   }
   let x = (e.x * w) / innerWidth - X,
     y = (e.y * h) / innerHeight - Y;
-  for (let [i, b] of S.bots.entries()) {
-    let [u, v] = grid(b.x, b.y);
-    if (Math.abs(x - u - i * 3.2) < 6.5 && Math.abs(y - v + 7) < 9) {
+  for (const item of sceneSprites().reverse()) {
+    if (!spriteHit(item, x, y)) continue;
+    if (item.kind === 2) {
+      const { b, i } = item;
       let state =
         b.phase === "sort"
           ? "Processing junk"
@@ -2032,6 +2561,9 @@ function identify(e) {
                 powerline: "Installing power cables",
                 pipeline: "Laying supply pipe",
                 utilityRepair: "Repairing utilities",
+                extinguish: "Extinguishing fire",
+                clearGrowth: "Clearing overgrowth",
+                decontaminate: "Cleaning contamination",
               }[b.job?.kind] || "Surveying shoreline";
       return [
         "Unit " +
@@ -2042,25 +2574,17 @@ function identify(e) {
         "Condition / " + percent(b.health),
       ];
     }
-  }
-  for (let d of S.debris) {
-    const [u, v] = floatPos(d, false);
-    if (Math.hypot(x - u, y - v + 4) < 11)
+    if (item.kind === 1) {
+      const d = item.d;
       return [
         d.shoreX !== undefined ? "Shore salvage" : "Drifting junk",
         d.hooked ? "Recovering" : d.claimed ? "Recovery planned" : "Unclaimed",
         "Contents unknown",
+        ...hazardInfo(d),
       ];
-  }
-  if (wrecks.some(([u, v]) => Math.abs(x - u) < 20 && Math.abs(y - v) < 7))
-    return ["Sunken wreckage", "Below the waterline", "Out of reach"];
-  let sorted = S.land.slice().sort((a, b) => b.x + b.y - a.x - a.y);
-  for (let c of sorted) {
-    let [u, v] = grid(c.x, c.y),
-      dx = Math.round(x - u),
-      dy = Math.round(y - v);
-    if (Math.abs(dx) > 31 || dy > 7) continue;
-    if (c.pile && Math.abs(dx) <= 13 && dy >= -18)
+    }
+    const c = item.c;
+    if (c.pile)
       return [
         c.pile.kind ||
           ({
@@ -2076,16 +2600,23 @@ function identify(e) {
         ...(c.pile.stages?.length > 1
           ? [c.pile.stages.length + " stages remaining"]
           : []),
+        ...hazardInfo(c),
       ];
-    if (c.site && Math.abs(dx) <= 8 && dy >= -9)
+    if (c.site)
       return [
         "Work site",
         c.t < 0 ? "Deck extension" : plans[c.t]?.[0] + " / " + c.look?.name,
         "Under construction",
         ...(c.t >= 0 ? buildRecipe(c.t) : ["Build / 1 reclaimed plate"]),
+        ...hazardInfo(c),
       ];
-    if (c.t < 0 || c.site || dy < -66) continue;
-    if (!artwork(c).pix[((dy + 67) * 64 + dx + 32) * 4 + 3]) continue;
+    if (c.t < 0)
+      return [
+        (c.road ? "Road" : "Deck") + " / " + c.x + " / " + c.y,
+        "Integrity / " + percent(c.integrity),
+        ...utilityInfo(c),
+        ...hazardInfo(c),
+      ];
     return [
       (plans[c.t]?.[0] ?? "Machine") + " / " + (c.look?.name ?? "Industrial"),
       descriptions[c.t] ?? "Processes salvage",
@@ -2093,6 +2624,7 @@ function identify(e) {
         " / " +
         percent(c.health),
       ...utilityInfo(c),
+      ...hazardInfo(c),
       ...buildRecipe(c.t),
       ...(typeof recipes !== "undefined" &&
       recipes.find((r) => r.machine === c.t)
@@ -2104,6 +2636,8 @@ function identify(e) {
         : []),
     ];
   }
+  let sorted = S.land.slice().sort((a, b) => b.x + b.y - a.x - a.y);
+  // Deck surface physically overlays uncollectable wreckage below the water.
   const c = sorted.find((c) => {
     let [u, v] = grid(c.x, c.y);
     return Math.abs(x - u) + Math.abs(y - v) * 2 <= 16;
@@ -2118,7 +2652,10 @@ function identify(e) {
         : "Path blocked",
       "Integrity / " + percent(c.integrity),
       ...utilityInfo(c),
+      ...hazardInfo(c),
     ];
+  if (wrecks.some(([u, v]) => Math.abs(x - u) < 20 && Math.abs(y - v) < 7))
+    return ["Sunken wreckage", "Below the waterline", "Out of reach"];
 }
 function inspect() {
   ending.hidden = !S.ended;
@@ -2189,9 +2726,15 @@ function inspect() {
     Math.max(4, Math.min(pointer.x + 14, innerWidth - info.offsetWidth - 4)) +
     "px";
   info.style.top =
-    (pointer.y < info.offsetHeight + 25
-      ? pointer.y + 23
-      : pointer.y - info.offsetHeight - 18) + "px";
+    Math.max(
+      4,
+      Math.min(
+        innerHeight - info.offsetHeight - 4,
+        pointer.y < info.offsetHeight + 25
+          ? pointer.y + 23
+          : pointer.y - info.offsetHeight - 18,
+      ),
+    ) + "px";
 }
 const zoomIn = $("zoom-in"),
   zoomOut = $("zoom-out");

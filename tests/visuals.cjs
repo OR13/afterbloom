@@ -119,6 +119,31 @@ const assert = require("node:assert/strict");
       });
       // The initial roads are visible on inspection and the new archetypes draw.
       const fixture = await p.evaluate(() => {
+        // Freeze only the isolated test scenario; position and render the
+        // synthetic interaction fixtures using the normal game painter.
+        update = () => {};
+        const picks = [];
+        const at = (x, y) => ({
+          x: Math.round(((X + x) * innerWidth) / w),
+          y: Math.round(((Y + y) * innerHeight) / h),
+          target: screenMap,
+        });
+        const find = (match, x, y, minX, maxX, minY, maxY) => {
+          for (let dy = minY; dy <= maxY; dy += 0.5)
+            for (let dx = minX; dx <= maxX; dx += 0.5) {
+              const point = at(x + dx, y + dy);
+              if (
+                point.x < 3 ||
+                point.x > innerWidth - 3 ||
+                point.y < 60 ||
+                point.y > innerHeight - 3
+              )
+                continue;
+              const label = identify(point);
+              if (label && match(label))
+                return { x: point.x, y: point.y, label: label[0] };
+            }
+        };
         // Search the actual visible road surface, avoiding overlapping tall sprites.
         let label = null;
         for (const c of S.land.filter(
@@ -196,8 +221,126 @@ const assert = require("node:assert/strict");
               }
             }
         }
+        // Choose a visible specimen after all synthetic buildings exist.
+        const gen = cells[0],
+          [gx, gy] = grid(gen.x, gen.y);
+        const genPick = find(
+          (l) => l[0].startsWith(plans[14][0] + " / "),
+          gx,
+          gy,
+          -18,
+          18,
+          -50,
+          5,
+        );
+        if (genPick) picks.push(genPick);
+        if (salvage) {
+          const [sx, sy] = floatPos(salvage, false);
+          salvage.fire = 0.65;
+          const dPick = find(
+            (l) =>
+              l[0] === "Shore salvage" && l.some((x) => x.startsWith("Fire /")),
+            sx,
+            sy,
+            -8,
+            8,
+            -12,
+            7,
+          );
+          if (dPick) picks.push(dPick);
+        }
+        let hazardPick = null;
+        for (const c of S.land.filter(
+          (c) => c.road && c.t < 0 && !c.site && !c.pile,
+        )) {
+          c.fire = 0.6;
+          c.weeds = 0.45;
+          c.contamination = 0.35;
+          c.stormDamage = 0.24;
+          const [x, y] = grid(c.x, c.y);
+          hazardPick = find(
+            (l) =>
+              l[0] === "Road / " + c.x + " / " + c.y &&
+              l.some((x) => x.startsWith("Fire /")) &&
+              l.some((x) => x.startsWith("Growth /")) &&
+              l.some((x) => x.startsWith("Pollution /")),
+            x,
+            y,
+            -8,
+            8,
+            -10,
+            5,
+          );
+          if (hazardPick) break;
+          c.fire = c.weeds = c.contamination = c.stormDamage = 0;
+        }
+        if (hazardPick) picks.push(hazardPick);
+        // Put a real robot behind a structure and verify overlap with the
+        // sprite alpha masks. An obscured robot must not take the hit.
+        const bot = S.bots[0];
+        let overlap = null,
+          frontPick = null;
+        for (const c of cells.slice(0, 4)) {
+          const [x, y] = grid(c.x, c.y);
+          for (const offset of [-0.4, -0.25, -0.1, 0.1, 0.25, 0.4]) {
+            bot.x = c.x + offset;
+            bot.y = c.y + offset;
+            const items = sceneSprites(),
+              building = items.find((item) => item.c === c),
+              unit = items.find((item) => item.b === bot);
+            const point = find(
+              (l) => {
+                if (offset < 0) return l[0].startsWith(plans[c.t][0] + " / ");
+                return l[0].startsWith("Unit ");
+              },
+              x,
+              y,
+              -9,
+              9,
+              -14,
+              4,
+            );
+            // Seek screen rounded pixels which belong to both opaque sprites.
+            for (let dy = -14; dy < 5; dy += 0.5)
+              for (let dx = -9; dx < 9; dx += 0.5) {
+                if ((offset < 0 && overlap) || (offset > 0 && frontPick))
+                  continue;
+                const p = at(x + dx, y + dy),
+                  xx = (p.x * w) / innerWidth - X,
+                  yy = (p.y * h) / innerHeight - Y;
+                if (!spriteHit(building, xx, yy) || !spriteHit(unit, xx, yy))
+                  continue;
+                const l = identify(p);
+                if (offset < 0 && l?.[0].startsWith(plans[c.t][0] + " / "))
+                  overlap = {
+                    x: p.x,
+                    y: p.y,
+                    label: l[0],
+                    x0: bot.x,
+                    y0: bot.y,
+                  };
+                if (offset > 0 && l?.[0].startsWith("Unit "))
+                  frontPick = {
+                    x: p.x,
+                    y: p.y,
+                    label: l[0],
+                    x0: bot.x,
+                    y0: bot.y,
+                  };
+              }
+          }
+          if (overlap && frontPick) break;
+        }
         draw();
-        return { label, renders, utilityLabels, shoreLabel };
+        return {
+          label,
+          renders,
+          utilityLabels,
+          shoreLabel,
+          picks,
+          overlap,
+          frontPick,
+        };
       });
       assert.equal(fixture.renders, 8);
       assert.ok(
@@ -216,11 +359,38 @@ const assert = require("node:assert/strict");
         fixture.shoreLabel ?? "",
         /Shore salvage.*Contents unknown/i,
       );
+      assert.equal(fixture.picks.length, 3, JSON.stringify(fixture.picks));
+      assert.ok(
+        fixture.overlap && fixture.frontPick,
+        "both depth overlap cases",
+      );
+      const inspectPoint = async (point) => {
+        if (mobile) await p.touchscreen.tap(point.x, point.y);
+        else await p.mouse.move(point.x, point.y);
+        await p.waitForFunction(
+          (label) =>
+            !document.getElementById("info").hidden &&
+            document
+              .getElementById("info")
+              .getAttribute("aria-label")
+              ?.startsWith(label),
+          point.label,
+        );
+      };
+      for (const point of fixture.picks) await inspectPoint(point);
+      for (const point of [fixture.overlap, fixture.frontPick]) {
+        await p.evaluate(({ x0, y0 }) => {
+          S.bots[0].x = x0;
+          S.bots[0].y = y0;
+          draw();
+        }, point);
+        await inspectPoint(point);
+      }
       assert.deepEqual(errors, []);
       console.log(
         "PASS",
         viewport.width,
-        "controls, hidden inventory, zoom, input, utilities and beached salvage",
+        "controls, hidden inventory, zoom, input, utilities, beached salvage, hazards and sprite depth interactions",
       );
       await p.close();
     }

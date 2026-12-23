@@ -38,6 +38,9 @@ const reservesTile = new Set([
   "powerline",
   "pipeline",
   "utilityRepair",
+  "extinguish",
+  "clearGrowth",
+  "decontaminate",
 ]);
 const economyVersion = 3;
 const generators = new Set([14, 15, 16]);
@@ -48,20 +51,31 @@ const waterNeeds = new Set([4, 9, 10, 11, 13]);
 const depot = { x: 0, y: 0 };
 // Simulated seconds, not wall-clock time. Work accelerates corrosion.
 const lifetime = {
-  robot: 1100,
-  building: 1800,
-  deck: 2400,
-  powerLine: 1500,
-  pipeLine: 1800,
+  robot: 2950,
+  building: 3500,
+  deck: 4200,
+  powerLine: 2700,
+  pipeLine: 3200,
 };
 const condition = (v) => Math.max(0, Math.min(1, v ?? 1));
+const hazard = (v) => Math.max(0, Math.min(1, v ?? 0));
+const hazardEfficiency = (c) =>
+  Math.max(0.35, 1 - hazard(c?.contamination) * 0.5 - hazard(c?.weeds) * 0.25);
+const pacing = { travel: 1.28, work: 1.95 };
+
 const alive = (b) => condition(b.health) > 0;
 const liveBots = () => S.bots.filter(alive);
 const walkable = (c) =>
-  c && !c.pile && !(c.site && c.t === -1) && condition(c.integrity) > 0;
+  c &&
+  !c.pile &&
+  !(c.site && c.t === -1) &&
+  condition(c.integrity) > 0 &&
+  hazard(c.fire) < 0.72 &&
+  hazard(c.weeds) < 0.92;
 const built = (c) => c && !c.site && condition(c.health) > 0 && walkable(c);
 const operational = (c) => {
-  if (!built(c)) return false;
+  if (!built(c) || hazard(c.fire) >= 0.32 || hazard(c.contamination) >= 0.86)
+    return false;
   const state = networkStatus(c);
   return state.powered && state.piped;
 };
@@ -72,7 +86,13 @@ function pipeDemand(t) {
   return t !== 9 && waterNeeds.has(t);
 } // bootstrap acid bath does not require a hub
 function generatorOutput(c) {
-  if (!built(c) || !generators.has(c.t)) return 0;
+  if (
+    !built(c) ||
+    !generators.has(c.t) ||
+    hazard(c.fire) >= 0.32 ||
+    hazard(c.contamination) >= 0.86
+  )
+    return 0;
   const a = S.age,
     phase = (c.x * 17 + c.y * 11) * 0.07;
   // Wind, solar and wave production are deterministic and scale with corrosion.
@@ -82,7 +102,15 @@ function generatorOutput(c) {
       : c.t === 15
         ? 10 * Math.max(0, Math.sin(a / 110 + phase))
         : 7 + 1.5 * Math.sin(a / 18 + phase);
-  return Math.max(0, output) * condition(c.health);
+  const w = S.weather?.severity ?? 0;
+  const weatherFactor =
+    c.t === 14 ? 1 + w * 0.28 : c.t === 15 ? 1 - w * 0.68 : 1 + w * 0.18;
+  return (
+    Math.max(0, output) *
+    condition(c.health) *
+    hazardEfficiency(c) *
+    weatherFactor
+  );
 }
 let utilityCache = null,
   utilityAt = -1;
@@ -158,7 +186,13 @@ function utilityState() {
       v.powerConnected = hasSource;
       v.powerGroup = groupId;
       v.availablePower = capacity;
-      if (v.needsPower && built(c) && remaining + 1e-8 >= v.demand) {
+      if (
+        v.needsPower &&
+        built(c) &&
+        hazard(c.fire) < 0.32 &&
+        hazard(c.contamination) < 0.86 &&
+        remaining + 1e-8 >= v.demand
+      ) {
         v.powered = true;
         remaining -= v.demand;
       }
@@ -193,6 +227,335 @@ function networkStatus(c) {
 }
 const efficiency = (b) => 0.3 + 0.7 * condition(b.health);
 const percent = (v) => Math.ceil(100 * condition(v)) + "%";
+function hazardRoll() {
+  S.hazardSeed = (Math.imul(S.hazardSeed, 1664525) + 1013904223) >>> 0;
+  return S.hazardSeed / 4294967296;
+}
+function initDebrisHazard(d) {
+  d.washedAt ??= S.age;
+  d.fire = hazard(d.fire);
+  d.heat = hazard(d.heat);
+  d.fuel = condition(d.fuel);
+  d.coolUntil ??= 0;
+}
+function initializeHazards() {
+  S.hazardSeed ??= ((S.art?.seed ?? S.seed) ^ 0xb7e15163) >>> 0;
+  if (!S.weather)
+    S.weather = {
+      phase: "calm",
+      severity: 0.1,
+      until: S.age + 150 + hazardRoll() * 90,
+      cycle: 0,
+    };
+  S.nextHazard ??= Math.floor(S.age) + 1;
+  S.storms ??= 0;
+  S.fireStarts ??= 0;
+  S.burned ??= 0;
+  S.suppressed ??= 0;
+  S.growthCleared ??= 0;
+  S.decontaminated ??= 0;
+  S.stormDamage ??= 0;
+  for (const c of S.land) {
+    c.fire = hazard(c.fire);
+    c.weeds = hazard(c.weeds);
+    c.contamination = hazard(c.contamination);
+    c.lastVisit ??= S.age;
+    c.stormDamage ??= 0;
+    c.coolUntil ??= 0;
+    if (c.pile) {
+      c.pile.since ??= S.age;
+      c.pile.heat = hazard(c.pile.heat);
+      c.pile.fuel = condition(c.pile.fuel);
+    }
+  }
+  for (const d of S.debris ?? []) initDebrisHazard(d);
+}
+function shoreExposure(c) {
+  return adjacent(c).filter(([x, y]) => !deck(x, y)).length;
+}
+function weatherStep(at) {
+  if (at < S.weather.until) return;
+  const next =
+    S.weather.phase === "calm"
+      ? "rain"
+      : S.weather.phase === "rain"
+        ? "storm"
+        : "calm";
+  const variance = hazardRoll();
+  const duration =
+    next === "calm"
+      ? 110 + variance * 120
+      : next === "rain"
+        ? 75 + variance * 65
+        : 55 + variance * 55;
+  const severity =
+    next === "calm"
+      ? 0.06 + hazardRoll() * 0.15
+      : next === "rain"
+        ? 0.3 + hazardRoll() * 0.27
+        : 0.67 + hazardRoll() * 0.31;
+  S.weather = {
+    phase: next,
+    severity,
+    until: at + duration,
+    cycle: S.weather.cycle + (next === "calm" ? 1 : 0),
+  };
+  if (next === "storm") {
+    S.storms++;
+    signal("STORM / SHORE EXPOSED");
+  }
+}
+function exposure(b) {
+  const c = deck(Math.round(b.x), Math.round(b.y));
+  if (!c) return 0.0006;
+  return (
+    hazard(c.fire) * 0.0017 +
+    hazard(c.contamination) * 0.00018 +
+    (S.weather.phase === "storm"
+      ? shoreExposure(c) * S.weather.severity * 0.00007
+      : 0)
+  );
+}
+function hazardStep(at) {
+  weatherStep(at);
+  const w = S.weather,
+    dry = w.phase === "calm";
+  const cells = new Map(S.land.map((c) => [id(c.x, c.y), c]));
+  const prior = new Map(
+    S.land.map((c) => [
+      id(c.x, c.y),
+      { fire: hazard(c.fire), cont: hazard(c.contamination) },
+    ]),
+  );
+  const flotsam = new Map();
+  const beachJunk = new Map();
+  let burning =
+    S.land.filter((c) => hazard(c.fire) > 0.035).length +
+    S.debris.filter((d) => hazard(d.fire) > 0.035).length;
+  const fireCap = Math.max(3, Math.ceil(S.land.length * 0.14));
+  function ignite(target, field = "fire") {
+    if (burning >= fireCap) return false;
+    target[field] = 0.24;
+    S.fireStarts++;
+    burning++;
+    return true;
+  }
+  // Stagnant mixed debris warms in dry weather; rain cools it. Ignition is a
+  // function of exposure, fuel, weather and a seeded event stream, not an
+  // independent chance of arbitrary building destruction.
+  S.debris = S.debris.filter((d) => {
+    initDebrisHazard(d);
+    const c = cells.get(id(d.shoreX, d.shoreY));
+    if (!c) return true;
+    if (at - d.washedAt > 35)
+      beachJunk.set(id(c.x, c.y), (beachJunk.get(id(c.x, c.y)) ?? 0) + 1);
+    d.heat = hazard(d.heat + (dry ? 0.008 : -0.013));
+    if (
+      !d.fire &&
+      dry &&
+      at - d.washedAt > 38 &&
+      at >= d.coolUntil &&
+      d.fuel > 0.1 &&
+      hazardRoll() < 0.00155 * d.heat * (0.65 + 0.35 * hazard(c.contamination))
+    )
+      ignite(d);
+    if (d.fire > 0) {
+      d.fire = hazard(d.fire + (dry ? 0.022 : -0.012) - (!d.fuel ? 0.06 : 0));
+      d.fuel = Math.max(0, d.fuel - 0.024 * d.fire);
+      flotsam.set(
+        id(c.x, c.y),
+        Math.max(flotsam.get(id(c.x, c.y)) ?? 0, d.fire),
+      );
+      if (!d.fuel) {
+        S.burned++;
+        return false;
+      }
+    }
+    return true;
+  });
+  for (const c of S.land) {
+    const k = id(c.x, c.y),
+      old = prior.get(k),
+      edges = shoreExposure(c);
+    const near = adjacent(c)
+      .map(([x, y]) => prior.get(id(x, y)))
+      .filter(Boolean);
+    const neighborFire = Math.max(0, ...near.map((n) => n.fire));
+    const beachFire = flotsam.get(k) ?? 0;
+    const pile = c.pile;
+    if (pile) {
+      pile.since ??= at;
+      pile.heat = hazard(hazard(pile.heat) + (dry ? 0.012 : -0.016));
+      pile.fuel = condition(pile.fuel);
+    }
+    c.fire = old.fire;
+    if (!c.fire && at >= (c.coolUntil ?? 0)) {
+      const hotPile =
+        pile && at - pile.since > 24 && dry && hazardRoll() < 0.002 * pile.heat;
+      const spread =
+        (neighborFire > 0.45 &&
+          dry &&
+          hazardRoll() < 0.014 * neighborFire * (0.35 + old.cont)) ||
+        (beachFire > 0.35 && hazardRoll() < 0.032 * beachFire);
+      if (hotPile || spread) ignite(c);
+    }
+    if (c.fire > 0) {
+      const fuel =
+        pile?.fuel > 0 ||
+        beachFire > 0.1 ||
+        (c.t >= 0 && condition(c.health) > 0.12);
+      c.fire = hazard(c.fire + (fuel && dry ? 0.014 : !dry ? -0.018 : -0.022));
+      if (pile) {
+        pile.fuel = Math.max(0, pile.fuel - 0.018 * c.fire);
+        if (!pile.fuel) {
+          delete c.pile;
+          S.burned++;
+          S.cleared++;
+        }
+      }
+      const damage = 0.005 * c.fire;
+      c.integrity = condition(condition(c.integrity) - damage * 0.72);
+      if (c.t >= 0) c.health = condition(condition(c.health) - damage * 1.35);
+      for (const f of ["powerLine", "pipeLine"])
+        if (c[f] !== undefined) c[f] = condition(c[f] - damage * 0.8);
+    }
+    if (w.phase === "storm" && edges) {
+      // Only exposed tiles take direct breaker damage. Interior tiles may be
+      // contaminated or lose power through a damaged coastal connection.
+      const damage = 0.0009 * edges * w.severity;
+      c.integrity = condition(condition(c.integrity) - damage);
+      if (c.t >= 0) c.health = condition(condition(c.health) - damage * 0.8);
+      for (const f of ["powerLine", "pipeLine"])
+        if (c[f] !== undefined) c[f] = condition(c[f] - damage * 0.65);
+      c.stormDamage = (c.stormDamage ?? 0) + damage;
+      S.stormDamage += damage;
+    }
+    const runoff = w.phase === "storm" ? 0.015 : 0.006;
+    const transfer = near.reduce((v, n) => v + n.cont - old.cont, 0) * runoff;
+    const local =
+      (pile?.need ? 0.0028 : 0) +
+      Math.min(2, beachJunk.get(k) ?? 0) * 0.0014 +
+      c.fire * 0.011 +
+      beachFire * 0.007 +
+      (w.phase === "storm" && edges ? 0.0005 * w.severity * edges : 0);
+    c.contamination = hazard(
+      old.cont + transfer + local - 0.00065 - (w.phase === "rain" ? 0.0004 : 0),
+    );
+    const neglected = at - (c.lastVisit ?? at) > 45;
+    const habitat = c.t === -1 ? 1 : condition(c.health) < 0.45 ? 0.4 : 0;
+    const wet =
+      w.phase === "rain" ? 0.0022 : w.phase === "storm" ? 0.0014 : 0.0005;
+    const growth = neglected
+      ? wet * (c.road ? 0.24 : 1) * habitat * (1 - 0.6 * c.contamination)
+      : -0.008;
+    c.weeds = hazard(hazard(c.weeds) + growth - c.fire * 0.035);
+  }
+  invalidateRoutes();
+}
+function hazardWork(b, urgent) {
+  const tasks = [];
+  for (const c of S.land) {
+    if (reservedTile(c, b)) continue;
+    const beach = S.debris.filter((d) => d.shoreX === c.x && d.shoreY === c.y);
+    const fire = Math.max(hazard(c.fire), ...beach.map((d) => hazard(d.fire)));
+    const cont = hazard(c.contamination),
+      weeds = hazard(c.weeds);
+    let kind, rank;
+    const important =
+      c.t >= 0 ||
+      c.road ||
+      adjacent(c).some(([x, y]) => {
+        const n = deck(x, y);
+        return n?.t === 0 || n?.t === 5;
+      });
+    const solo = liveBots().length < 2;
+    const nearCargo = beach.some((d) => !d.claimed);
+    if (urgent && fire >= (solo && !important ? 0.55 : 0.2)) {
+      kind = "extinguish";
+      rank = -fire * 18 - (important ? 4 : 0);
+    } else if (
+      !urgent &&
+      (c.t >= 0 || c.road) &&
+      cont >= (solo ? 0.74 : 0.52)
+    ) {
+      kind = "decontaminate";
+      rank = -cont * 7;
+    } else if (!urgent && weeds >= 0.86 && (important || nearCargo)) {
+      kind = "clearGrowth";
+      rank = -weeds * 5;
+    } else if (
+      !urgent &&
+      cont >= (solo ? 0.86 : 0.7) &&
+      (important || nearCargo)
+    ) {
+      kind = "decontaminate";
+      rank = -cont * 5;
+    } else continue;
+    const access =
+      kind === "extinguish" && fire > 0.35
+        ? adjacentAccess(b, c)
+        : walkable(c) && route(b, c)
+          ? c
+          : adjacentAccess(b, c);
+    if (!access) continue;
+    tasks.push({
+      c,
+      kind,
+      access,
+      rank: rank + routeDuration(b, access) * 0.6,
+    });
+  }
+  const choice = tasks.sort((a, z) => a.rank - z.rank)[0];
+  if (!choice) return false;
+  const { c, access, kind } = choice;
+  const task = { kind, x: c.x, y: c.y };
+  if (kind === "extinguish") task.supplied = networkStatus(c).pipeConnected;
+  if (kind === "decontaminate") {
+    task.filter =
+      S.stock[1] > (plans[S.next]?.[1][1] ?? 0) ||
+      (hazard(c.contamination) > 0.88 && S.stock[1] > 0);
+    if (task.filter) S.stock[1]--;
+  }
+  job(b, task, access);
+  signal(
+    kind === "extinguish"
+      ? "SUPPRESSING FIRE"
+      : kind === "clearGrowth"
+        ? "CLEARING OVERGROWTH"
+        : "CLEANING CONTAMINATION",
+  );
+  return true;
+}
+function completeHazardJob(b) {
+  const c = deck(b.job.x, b.job.y),
+    kind = b.job.kind;
+  if (c) {
+    if (kind === "extinguish") {
+      c.fire = 0;
+      c.coolUntil = S.age + 100;
+      if (c.pile) c.pile.heat = 0;
+      for (const d of S.debris)
+        if (d.shoreX === c.x && d.shoreY === c.y) {
+          d.fire = 0;
+          d.heat = 0;
+          d.coolUntil = S.age + 100;
+        }
+      S.suppressed++;
+      signal("FIRE / SUPPRESSED");
+    } else if (kind === "clearGrowth") {
+      c.weeds = 0;
+      c.lastVisit = S.age;
+      S.growthCleared++;
+      signal("DECK / GROWTH CLEARED");
+    } else {
+      c.contamination = b.job.filter ? 0.035 : 0.19;
+      S.decontaminated++;
+      signal("DECK / CLEANED");
+    }
+    invalidateRoutes();
+  }
+  idle(b);
+}
 function finish(reason) {
   S.ended = true;
   S.endReason = reason;
@@ -225,6 +588,7 @@ function migrateWear() {
   });
   S.unitSerial = Math.max(S.unitSerial ?? 0, ...S.bots.map((b) => b.unitId));
   S.serial = Math.max(S.serial ?? 0, ...(S.debris ?? []).map((d) => d.uid));
+  initializeHazards();
   if (legacy) {
     for (const d of S.debris ?? []) {
       if (!Number.isInteger(d.shoreX)) beachDebris(d);
@@ -339,6 +703,7 @@ function terrain(seed) {
 function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   S = {
     seed,
+    hazardSeed: (seed ^ 0xb7e15163) >>> 0,
     land: [],
     bots: [bot(1, 1)],
     stock: mats.map(() => 0),
@@ -377,6 +742,11 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   }
 
   migrateWear();
+  for (const c of S.land) {
+    if (c.t === -1 && !c.road && shoreExposure(c) > 0)
+      c.weeds = 0.08 + hazardRoll() * 0.17;
+    if (shoreExposure(c) > 0) c.contamination = hazardRoll() * 0.07;
+  }
   beginDesigns(seed);
   for (let i = 0; i < 6; i++) spawn();
 }
@@ -442,6 +812,7 @@ function spawn() {
     claimed: false,
   };
   if (!beachDebris(d)) return false;
+  initDebrisHazard(d);
   S.debris.push(d);
   return true;
 }
@@ -469,7 +840,7 @@ function count(t) {
 function power(t) {
   return S.land
     .filter((c) => c.t === t && operational(c))
-    .reduce((sum, c) => sum + condition(c.health), 0);
+    .reduce((sum, c) => sum + condition(c.health) * hazardEfficiency(c), 0);
 }
 function online(t) {
   return count(t) > 0;
@@ -485,7 +856,11 @@ function invalidateRoutes() {
   invalidateUtilities();
 }
 function travelFactor(c) {
-  return (0.45 + 0.55 * condition(c?.integrity)) * (c?.road ? 1.5 : 1);
+  return (
+    (0.45 + 0.55 * condition(c?.integrity)) *
+    (c?.road ? 1.5 : 1) *
+    hazardEfficiency(c)
+  );
 }
 function routeTree(b) {
   if (routesAt !== S.age) {
@@ -528,7 +903,9 @@ function reach() {
   return 37 + Math.min(18, power(3) * 6) + Math.min(12, power(13) * 8);
 }
 function speed(b) {
-  return (2.35 + Math.min(1.4, power(6) * 0.38)) * (b ? efficiency(b) : 1);
+  return (
+    (pacing.travel + Math.min(0.52, power(6) * 0.16)) * (b ? efficiency(b) : 1)
+  );
 }
 function job(b, j, c) {
   b.job = j;
@@ -585,6 +962,9 @@ function chooseSite(t, b = depot) {
       !c.road &&
       !c.site &&
       walkable(c) &&
+      hazard(c.fire) < 0.18 &&
+      hazard(c.weeds) < 0.8 &&
+      hazard(c.contamination) < 0.8 &&
       route(b, c) &&
       !reservedTile(c, b) &&
       (!(t === 16 || t === 17) || adjacent(c).some(([x, y]) => !deck(x, y))),
@@ -652,6 +1032,12 @@ function extension(b, forced = false) {
     born: S.age,
     health: 1,
     integrity: 1,
+    fire: 0,
+    weeds: 0,
+    contamination: 0,
+    lastVisit: S.age,
+    stormDamage: 0,
+    coolUntil: 0,
   };
   if (designTile(tile) === false) return false;
   S.land.push(tile);
@@ -662,6 +1048,7 @@ function extension(b, forced = false) {
   return true;
 }
 function pave(b) {
+  if (liveBots().length < 2 && !online(5)) return false;
   if (
     S.stock[0] <= (plans[S.next]?.[1][0] ?? 0) ||
     S.bots.some((u) => u.job?.kind === "pave")
@@ -860,7 +1247,7 @@ function intercept(b) {
   let best = null,
     score = Infinity;
   for (const d of S.debris) {
-    if (d.claimed || d.retry > S.age) continue;
+    if (d.claimed || d.retry > S.age || hazard(d.fire) > 0.18) continue;
     const c = deck(d.shoreX, d.shoreY);
     if (!c || !walkable(c) || !route(b, c)) continue;
     const time = routeDuration(b, c);
@@ -887,7 +1274,13 @@ function processor(b, need) {
 }
 function recovery(b) {
   for (let c of S.land) {
-    if (!c.pile || c.pile.reserved || !processor(b, c.pile.need)) continue;
+    if (
+      !c.pile ||
+      c.pile.reserved ||
+      hazard(c.fire) > 0.18 ||
+      !processor(b, c.pile.need)
+    )
+      continue;
     let access = adjacent(c)
       .map(([x, y]) => deck(x, y))
       .filter((n) => n && route(b, n))
@@ -973,6 +1366,12 @@ function manifest(b) {
   Object.assign(b.load, { kind, stages, out, need: stages[0] ?? 0 });
 }
 function sortLoad(b) {
+  const machine = deck(Math.round(b.x), Math.round(b.y));
+  if (machine && machine.t >= 0)
+    machine.contamination = hazard(
+      hazard(machine.contamination) +
+        (machine.t === 9 ? 0.14 : machine.t === 10 ? 0.08 : 0.024),
+    );
   if (b.load.need === undefined) manifest(b);
   b.load.stages ??= b.load.need ? [b.load.need] : [];
   // A processor removes exactly its own leading stage. Rejected material can
@@ -1229,6 +1628,7 @@ function maintain(b) {
   const needs = S.land.filter(
     (c) =>
       !c.pile &&
+      hazard(c.fire) < 0.25 &&
       !reservedTile(c, b) &&
       (condition(c.integrity) < 0.25 ||
         (!c.site &&
@@ -1260,9 +1660,23 @@ function maintain(b) {
 }
 function stepBot(b, dt) {
   if (!alive(b)) return;
+  const standing = deck(Math.round(b.x), Math.round(b.y));
+  if (standing) standing.lastVisit = S.age;
   if (b.path?.length && !walkable(deck(b.path[0].x, b.path[0].y))) abandon(b);
   if (b.job && !b.path?.length && !walkable(deck(b.x, b.y))) abandon(b);
   const j = b.job;
+  if (j?.kind === "haul" && !b.load && b.phase !== "return") {
+    const cargo = S.debris.find((d) => d.uid === j.uid);
+    if (!cargo || hazard(cargo.fire) > 0.18) {
+      S.lost++;
+      abandon(b);
+      return;
+    }
+  }
+  if (j?.kind === "clear" && hazard(deck(j.x, j.y)?.fire) > 0.18) {
+    abandon(b);
+    return;
+  }
   if (
     j &&
     ["refine", "fabricate", "process"].includes(j.kind) &&
@@ -1279,10 +1693,12 @@ function stepBot(b, dt) {
       return;
     }
     if (
+      !hazardWork(b, true) &&
       !fabricate(b) &&
       !maintain(b) &&
       !utilityWork(b) &&
       !recovery(b) &&
+      !hazardWork(b, false) &&
       !construct(b) &&
       !refine(b) &&
       !pave(b)
@@ -1330,7 +1746,11 @@ function stepBot(b, dt) {
       return;
     }
     b.time +=
-      (dt * efficiency(b) * (0.3 + 0.7 * condition(machine.health))) / 1.9;
+      (dt *
+        efficiency(b) *
+        (0.3 + 0.7 * condition(machine.health)) *
+        hazardEfficiency(machine)) /
+      (1.9 * pacing.work);
     if (b.time >= 1) sortLoad(b);
     return;
   }
@@ -1357,7 +1777,12 @@ function stepBot(b, dt) {
   }
   let d = S.debris.find((d) => d.uid === b.job.uid);
   if (b.job.kind === "haul" && b.phase === "out") {
-    if (!d || d.shoreX !== Math.round(b.x) || d.shoreY !== Math.round(b.y)) {
+    if (
+      !d ||
+      hazard(d.fire) > 0.18 ||
+      d.shoreX !== Math.round(b.x) ||
+      d.shoreY !== Math.round(b.y)
+    ) {
       if (d) {
         d.claimed = false;
         delete d.hooked;
@@ -1376,21 +1801,37 @@ function stepBot(b, dt) {
   b.time +=
     (dt *
       efficiency(b) *
+      hazardEfficiency(standing) *
       (["refine", "fabricate"].includes(b.job.kind)
         ? 0.3 + 0.7 * condition(deck(b.job.x, b.job.y)?.health)
         : 1)) /
-    (b.job.kind === "haul"
-      ? 1.6 / (1 + 0.28 * power(3))
-      : b.job.kind === "build"
-        ? 3 / (1 + 0.18 * power(7))
-        : b.job.kind === "extend" ||
-            b.job.kind === "pave" ||
-            ["powerline", "pipeline", "utilityRepair"].includes(b.job.kind)
-          ? 2.7
-          : b.job.kind === "fabricate"
-            ? 5
-            : 2);
+    (pacing.work *
+      (b.job.kind === "haul"
+        ? 1.6 / (1 + 0.28 * power(3))
+        : b.job.kind === "build"
+          ? 3 / (1 + 0.18 * power(7))
+          : b.job.kind === "extend" ||
+              b.job.kind === "pave" ||
+              ["powerline", "pipeline", "utilityRepair"].includes(b.job.kind)
+            ? 2.7
+            : b.job.kind === "fabricate"
+              ? 5
+              : b.job.kind === "extinguish"
+                ? b.job.supplied
+                  ? 2.2
+                  : 4
+                : b.job.kind === "decontaminate"
+                  ? b.job.filter
+                    ? 3
+                    : 5.5
+                  : b.job.kind === "clearGrowth"
+                    ? 3
+                    : 2));
   if (b.time < 1) return;
+  if (["extinguish", "clearGrowth", "decontaminate"].includes(b.job.kind)) {
+    completeHazardJob(b);
+    return;
+  }
   if (["powerline", "pipeline", "utilityRepair"].includes(b.job.kind)) {
     const c = deck(b.job.x, b.job.y);
     if (c && condition(c.integrity) > 0) {
@@ -1440,6 +1881,9 @@ function stepBot(b, dt) {
       return;
     }
     tile.pile = b.load;
+    tile.pile.since ??= S.age;
+    tile.pile.heat ??= 0;
+    tile.pile.fuel ??= 1;
     invalidateRoutes();
     S.blocked++;
     b.load = null;
@@ -1485,6 +1929,10 @@ function stepBot(b, dt) {
 function update(dt) {
   if (S.ended) return;
   S.age += dt;
+  while (S.nextHazard <= S.age) {
+    hazardStep(S.nextHazard);
+    S.nextHazard += 1;
+  }
   for (const c of S.land) {
     for (const field of ["powerLine", "pipeLine"])
       if (c[field] !== undefined)
@@ -1498,7 +1946,9 @@ function update(dt) {
       b.unitId ??= ++S.unitSerial;
       b.health = Math.max(
         0,
-        condition(b.health) - (dt * (b.job ? 1.2 : 1)) / lifetime.robot,
+        condition(b.health) -
+          (dt * (b.job ? 1.2 : 1)) / lifetime.robot -
+          dt * exposure(b),
       );
       if (!alive(b)) {
         abandon(b);
@@ -1513,7 +1963,7 @@ function update(dt) {
   S.timer -= dt;
   if (S.timer <= 0) {
     spawn();
-    S.timer = 3.2 + roll() * 3.4;
+    S.timer = 5 + roll() * 4;
   }
   for (let b of [...S.bots]) {
     if (!S.ended) stepBot(b, dt);

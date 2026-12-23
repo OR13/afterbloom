@@ -2,7 +2,7 @@
 
 [Watch the colony](https://or13.github.io/afterbloom/)
 
-A robot wakes up on a derelict ocean island. Empty stores. Wreckage washed ashore. No orders.
+A robot wakes up on a bleak, derelict ocean island. Empty stores. Wreckage washed ashore. No orders. The colony must scavenge, grow and survive its own decay.
 
 Hover or tap a robot, building, road, deck, heap, utility or beached wreckage to inspect it. Resource inventory is hidden; inspection reveals condition and what equipment is needed. Inspection and camera movement never steer the colony. Use the map zoom controls or mouse wheel/pinch to explore, and drag to pan. Press **Restart** twice within 3.5 seconds to replace the world.
 
@@ -17,6 +17,18 @@ The colony uses six resources: metal, plastic, acid, glass, alloy and circuits. 
 Robots build actual shoreline plates for new worksites and use existing available sites; they lay road lanes that speed travel. They use surplus resources to extend the island or, when necessary, construct new worksites. Blocked roads and failed deck alter routing; incomplete sites can be finished by another unit. The colony has a 120-tile limit and continues replacing redundant equipment when it cannot expand further.
 
 A colony with no viable route to shore and no way to recover gets stranded. The last scene stays available for inspection until restart. A quiet stretch of water alone never ends a run.
+
+## Storms and survival hazards
+
+Weather cycles between calm, rain and storms. Exposed shore plates, machines and
+utilities can be damaged by storm surge. Trash can ignite, fire can spread to
+neighboring surfaces and damage real machinery, contamination accumulates and
+moves, and overgrowth consumes neglected ground. Robots can autonomously fight
+fires, clear weeds, decontaminate and repair damaged infrastructure. These jobs
+compete with gathering material and building the colony. The visual treatments
+reflect actual state instead of decoration: surf beats the shore in storms,
+fires emit smoke, pollution creates dark runoff and broken equipment loses its
+working lights.
 
 ## Power and material infrastructure
 
@@ -68,5 +80,7 @@ Run `node tests/infrastructure.cjs` for utility dependency, recovery and shore s
 replacement, failed routes, terminal extinction, migration and reload.
 
 ## Playtest loop
+
+The bounded [candidate review workflow](tools/README.md) captures real gameplay before/after, runs seeded browser regression checks, and obtains two order-swapped Kimi reviews of the actual desktop and phone scenes. The reviewer is advisory; publication remains a separate verified decision.
 
 Run `node tests/progression.cjs` for six bounded, untouched seeded colonies in a real browser, including consistent replay of the same seed. It records initial topology, completed additions and roads, first replacement and advanced factory, recovered heaps and terminal reason without changing a player's saved world. Run `node tests/economy.cjs` for exact material accounting, multi-stage recovery, concurrent reservations, legacy migration, and longer advanced-factory replays. Run `node tests/visuals.cjs` for desktop, 390-pixel and 320-pixel map controls, zoom, touch and generated equipment. These are small regression samples, not statistical claims about survival rates.

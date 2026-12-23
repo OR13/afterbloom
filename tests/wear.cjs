@@ -54,7 +54,7 @@ const assert = require("node:assert/strict");
         maintain(S.bots[0]),
         "repair should be dispatched from adjacent deck",
       );
-      for (let i = 0; i < 200 && !operational(repair); i++) update(0.025);
+      for (let i = 0; i < 800 && !operational(repair); i++) update(0.025);
       fail(
         operational(repair) &&
           repair.integrity > 0.99 &&
@@ -90,7 +90,7 @@ const assert = require("node:assert/strict");
       let active = liveBots()[0];
       // The remaining robot uses a functioning mill and resources to create a replacement.
       fail(active.job?.kind === "fabricate", "replacement dispatched to mill");
-      for (let i = 0; i < 400 && liveBots().length === 1; i++) update(0.025);
+      for (let i = 0; i < 800 && liveBots().length === 1; i++) update(0.025);
       fail(
         liveBots().length === 2 && S.bots.every(alive) && S.unitSerial === 3,
         "new robot replaces visible husk",

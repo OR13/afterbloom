@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# One bounded, reversible evaluation. Does not edit or publish game code.
+set -euo pipefail
+if [[ $# -lt 3 || $# -gt 4 ]]; then
+  echo "usage: $0 BASELINE_DIR CANDIDATE_DIR OUTPUT_DIR [REFERENCE_IMAGE]" >&2; exit 2
+fi
+baseline="$(cd "$1" && pwd)"; candidate="$(cd "$2" && pwd)"
+mkdir -p "$3"; out="$(cd "$3" && pwd)"
+if [[ -n "$(ls -A "$out")" ]]; then echo "Output directory must be empty" >&2; exit 2; fi
+reference=(); if [[ $# -eq 4 ]]; then reference=(--reference "$4"); fi
+cd "$candidate"
+# Real entry point; failures block the reviewer and publication.
+for test in roads designs infrastructure survival play wear economy progression visuals; do
+  node "tests/$test.cjs" >>"$out/tests.log" 2>&1
+done
+AGE=1800 SEEDS=1,3,11,19,25,42 node tools/observe-survival.cjs "$out/survival-playtests.json"
+node tools/capture-review.cjs "$baseline" "$candidate" "$out/matched" matched
+node tools/capture-review.cjs "$baseline" "$candidate" "$out/natural" natural
+python3 tools/ollama-budget.py >"$out/balance-start.json"
+# Do not purchase credits or proceed on uncertain balances. Preserve at least
+# $5 included capacity and limit the batch to two bounded calls.
+python3 - "$out/balance-start.json" <<'PY'
+import json,sys
+if json.load(open(sys.argv[1]))["remaining"]<5: raise SystemExit("Ollama included budget low; review paused")
+PY
+python3 tools/kimi-critic.py "${reference[@]}" --a "$out/matched/baseline-1200.png" --a-phone "$out/matched/baseline-390.png" \
+  --b "$out/matched/candidate-1200.png" --b-phone "$out/matched/candidate-390.png" --output "$out/forward.json"
+python3 tools/ollama-budget.py >"$out/balance-mid.json"
+python3 - "$out/balance-start.json" "$out/balance-mid.json" <<'PY'
+import json,sys
+a,b=(json.load(open(x))["remaining"] for x in sys.argv[1:])
+if a-b>.50 or b<5: raise SystemExit("Included-balance change exceeded $0.50 or balance low; no second call")
+PY
+python3 tools/kimi-critic.py "${reference[@]}" --a "$out/matched/candidate-1200.png" --a-phone "$out/matched/candidate-390.png" \
+  --b "$out/matched/baseline-1200.png" --b-phone "$out/matched/baseline-390.png" --output "$out/reverse.json"
+python3 tools/ollama-budget.py >"$out/balance-end.json"
+python3 tools/review-gate.py "$out/forward.json" "$out/reverse.json" --output "$out/review-gate.json"

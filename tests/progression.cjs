@@ -32,7 +32,7 @@ const assert = require("node:assert/strict");
         let expanded = false;
         let valid = true;
         let maxBacklog = 0;
-        for (let i = 0; i < 36000 && !S.ended; i++) {
+        for (let i = 0; i < 144000 && !S.ended; i++) {
           update(0.025);
           if (i % 200 === 0) {
             valid &&=
