@@ -12,12 +12,12 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     oy = 65;
   const project = ([u, v, z]) => [ox + u - v, oy + (u + v) * 0.5 - z];
   const colors = [
-    ["#2a3235", "#484d48", "#73736a", "#1c282c", "#925938"],
-    ["#26353a", "#465558", "#6f7b76", "#1e2a30", "#865638"],
-    ["#342c2c", "#5a4b43", "#7d6f60", "#282126", "#975333"],
-    ["#29323f", "#484e53", "#787a74", "#202933", "#8c6143"],
-    ["#2b342b", "#4f5447", "#747969", "#202b24", "#80653a"],
-    ["#352b28", "#55463b", "#7e6c54", "#292424", "#8e4e31"],
+    ["#1d2628", "#3e4240", "#62645c", "#151d21", "#85543a"],
+    ["#1e2d30", "#3c4847", "#606b64", "#182326", "#7d4d34"],
+    ["#292526", "#4d4037", "#6b5b4c", "#211d20", "#905435"],
+    ["#222a31", "#3d4548", "#676c66", "#19232a", "#81563e"],
+    ["#242c26", "#43483d", "#62695b", "#1b241e", "#775b39"],
+    ["#2c2421", "#49392f", "#6c5a46", "#221e1e", "#805032"],
   ][rng(4) === 0 ? (theme + 1 + rng(5)) % 6 : theme];
   const [shade, face, top, seam, rust] = colors;
   const smokestacks = [];
@@ -363,7 +363,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         u + r * Math.cos((j * Math.PI * 2) / sides),
         v + r * Math.sin((j * Math.PI * 2) / sides),
       ]);
-    const sideColors = ["#826447", "#634b38", "#48382f", "#392e29"];
+    const sideColors = ["#6d5948", "#534235", "#40352e", "#2c2928"];
     const facets = vertices
       .map((v0, i) => ({ v0, v1: vertices[(i + 1) % sides], i }))
       .sort(
@@ -374,7 +374,14 @@ function oceanArchitecture(type, seed, theme, form, profile) {
           a.v1[1] -
           (b.v0[0] + b.v0[1] + b.v1[0] + b.v1[1]),
       );
-    for (const { v0, v1, i } of facets)
+    for (const { v0, v1, i } of facets) {
+      const shadeIndex = Math.max(
+        0,
+        Math.min(
+          3,
+          Math.floor((1 + Math.cos((i * Math.PI * 2) / sides + 0.5)) * 1.85),
+        ),
+      );
       poly(
         [
           [...v0, z],
@@ -382,16 +389,49 @@ function oceanArchitecture(type, seed, theme, form, profile) {
           [...v1, z + h],
           [...v0, z + h],
         ],
-        sideColors[i % 4],
+        sideColors[shadeIndex],
         edge,
-        0.28,
+        0.27,
       );
-    for (let j = 3; j < h - 1; j += 4)
-      wire(
-        vertices.map((p) => [...p, z + j]),
-        "#282e30",
-        0.37,
+      if (i === 1 || i === 2 || i === 3) {
+        const x = (v0[0] + v1[0]) * 0.5,
+          y = (v0[1] + v1[1]) * 0.5;
+        poly(
+          [
+            [x, y, z + h * 0.85],
+            [v1[0], v1[1], z + h * 0.78],
+            [v1[0], v1[1], z + h * 0.11],
+            [x, y, z + h * 0.28],
+          ],
+          "#876044aa",
+          null,
+        );
+      }
+    }
+    // External rolled bands wrap only around visible half of the vessel.
+    for (let j = 2.3; j < h - 1; j += 4.5) {
+      const vis = facets.filter(
+        ({ v0, v1 }) => (v0[0] + v1[0]) / 2 + (v0[1] + v1[1]) / 2 > u + v - 0.3,
       );
+      for (const { v0, v1 } of vis) {
+        wire(
+          [
+            [...v0, z + j],
+            [...v1, z + j],
+          ],
+          "#1a2626",
+          1.05,
+        );
+        wire(
+          [
+            [...v0, z + j + 0.35],
+            [...v1, z + j + 0.35],
+          ],
+          "#84755c",
+          0.42,
+        );
+      }
+    }
     poly(
       vertices.map((p) => [...p, z + h]),
       "#a7957d",
@@ -522,7 +562,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         [U + A, mid, ridge],
         [U, mid, ridge],
       ],
-      "#484a40",
+      "#3b4037",
       edge,
       0.5,
     );
@@ -533,7 +573,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         [U + A, V + B, eave],
         [U, V + B, eave],
       ],
-      "#625447",
+      "#51463b",
       edge,
       0.5,
     );
@@ -723,6 +763,81 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     }
     return Z + H + (decking ? 1.1 : 0);
   }
+  // Compact exterior access flight zig-zags inside the machine's footprint.
+  // Each open tread, stringer, rails and landing are separately modeled.
+  function stair(U, V, Z, A, H) {
+    const N = Math.max(4, Math.ceil(H / 0.8)),
+      width = 1.35;
+    for (let j = 0; j < N; j++) {
+      const u = U + (A * j) / N,
+        z = Z + (H * j) / N;
+      poly(
+        [
+          [u, V, z],
+          [u + A / N + 0.09, V, z],
+          [u + A / N + 0.09, V + width, z],
+          [u, V + width, z],
+        ],
+        "#51544a",
+        "#28332e",
+        0.28,
+      );
+      wire(
+        [
+          [u, V + width, z + 0.12],
+          [u + A / N, V + width, z + 0.12],
+        ],
+        "#958568",
+        0.3,
+      );
+    }
+    wire(
+      [
+        [U, V + width, Z],
+        [U + A, V + width, Z + H],
+      ],
+      "#45392c",
+      0.65,
+    );
+    wire(
+      [
+        [U, V, Z],
+        [U + A, V, Z + H],
+      ],
+      "#53605a",
+      0.55,
+    );
+    for (let j = 0; j <= N; j += 3)
+      wire(
+        [
+          [U + (A * j) / N, V + width, Z + (H * j) / N],
+          [U + (A * j) / N, V + width, Z + (H * j) / N + 1.4],
+        ],
+        "#585749",
+        0.38,
+      );
+    wire(
+      [
+        [U, V + width, Z + 1.4],
+        [U + A, V + width, Z + H + 1.4],
+      ],
+      "#8d775d",
+      0.48,
+    );
+  }
+  function catwalk(U, V, Z, A, B) {
+    prism(U, V, Z, A, B, 0.45, ["#353f3b", "#202b2b", "#57594c"]);
+    for (let j = 0.25; j < A - 0.2; j += 0.47)
+      wire(
+        [
+          [U + j, V + 0.15, Z + 0.5],
+          [U + j, V + B - 0.12, Z + 0.5],
+        ],
+        "#28332f",
+        0.32,
+      );
+    rail(U, V, Z + 0.5, A, B);
+  }
   function tank(U, V, Z, H, R) {
     stack(U, V, Z, H, R);
     smokestacks.pop();
@@ -770,8 +885,14 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     );
     return crown + 0.7;
   }
-  const w = 10 + rng(4) + Math.min(2, Math.floor(profile.width / 18)),
-    d = 9 + rng(4) + Math.min(2, Math.floor(profile.mass / 500)),
+  const w = Math.min(
+      14.1,
+      12.1 + rng(4) * 0.75 + Math.min(2, Math.floor(profile.width / 18)) * 0.45,
+    ),
+    d = Math.min(
+      14.1,
+      11.7 + rng(4) * 0.8 + Math.min(2, Math.floor(profile.mass / 500)) * 0.5,
+    ),
     u = -w / 2,
     v = -d / 2;
   const floors = [2, 1, 1, 1, 1, 2, 3, 5, 1, 1, 2, 2, 2, 4][type] ?? 1;
@@ -935,6 +1056,8 @@ function oceanArchitecture(type, seed, theme, form, profile) {
   } else if (type === 2 || type === 3) {
     crown = prism(u, v, 1.6, w, d, 4.5);
     roof(u, v, crown, w, d);
+    vents(u + 1.3, v + d + 0.08, 2.1, w * 0.54, 2.8);
+    stair(u + w * 0.64, v + d - 1.3, 1.7, w * 0.26, 3.6);
     const h = type === 2 ? 18 + rng(7) : 11 + rng(4),
       z = crown + 2;
     // Lattice tower and horizontal boom, not a rectangle.
@@ -1058,25 +1181,24 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     }
     vents(u + 1, v + d + 0.1, 2, w - 2, 2.7);
   } else {
-    const H = 5 + rng(5),
+    const H = 8 + rng(6),
       z = 1.6;
     // Vary actual assembly by role, width, roof height and orientation.
     if ([1, 4, 11].includes(type)) {
       const A = w * 0.48,
         B = d * 0.55;
       const H2 = shed(u + 1, v + d * 0.42, z, A, B, H, 0);
-      const R = 2.4 + rng(3) * 0.45,
-        H3 = 7 + rng(7) + (type === 11 ? 4 : 0);
+      const R = 2.9 + rng(3) * 0.35,
+        H3 = 15 + rng(7) + (type === 11 ? 5 : 0);
       const U = u + w * 0.7,
         V = v + d * 0.3;
       tank(U, V, z, H3, R);
-      if (form % 2 === 0)
-        tank(u + w * 0.77, v + d * 0.75, z, H3 * 0.62, 1.7 + rng(2) * 0.4);
+      tank(u + w * 0.76, v + d * 0.75, z, H3 * 0.7, 2.2 + rng(2) * 0.25);
       stack(
         u + 1.6,
         v + 0.8,
         z,
-        19 + rng(10) + (type === 11 ? 3 : 0),
+        26 + rng(10) + (type === 11 ? 3 : 0),
         1.45 + rng(2) * 0.35,
       );
       pipe(
@@ -1097,13 +1219,52 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         1.1,
       );
       prism(u + w * 0.54, v + d * 0.62, z, 2.8, 2.5, 2.6, [face, seam, top]);
+      const walkZ = z + H * 0.45;
+      catwalk(u + 1.4, v + d * 0.62, walkZ, w * 0.66, 1.6);
+      stair(u + 0.9, v + d * 0.78, z, w * 0.48, walkZ - z);
+      // End of feed pipe and flanged shutoff valve near maintenance access.
+      pipe(
+        [
+          [U - 2.2, V + d * 0.4, z + 3],
+          [U - 2.2, V + d * 0.54, z + 3],
+          [U - 2.2, V + d * 0.54, z + 5.1],
+        ],
+        0.8,
+      );
+      wire(
+        [
+          [U - 2.8, V + d * 0.54, z + 5.2],
+          [U - 1.6, V + d * 0.54, z + 5.2],
+        ],
+        "#9b7050",
+        0.65,
+      );
     } else if (type === 7 || type === 13 || type === 5 || type === 0) {
       const tall = type === 7 || type === 13;
       const A = 4.5 + rng(3),
         B = 4.4 + rng(3),
         U = u + w * 0.4,
         V = v + d * 0.22;
-      const level = frame(U, V, z, A, B, tall ? 20 + rng(12) : 9 + rng(9));
+      const level = frame(U, V, z, A, B, tall ? 27 + rng(11) : 15 + rng(9));
+      const block = prism(
+        U - 0.3,
+        V - 0.45,
+        z,
+        A + 0.6,
+        B + 0.6,
+        tall ? 9 : 6,
+        [face, shade, top],
+      );
+      vents(U + 0.45, V + B + 0.18, z + 1.1, A - 0.9, 3.1);
+      for (let j = 1; j < A - 1; j += 1.6)
+        wire(
+          [
+            [U + j, V + B + 0.19, z + 4],
+            [U + j, V + B + 0.19, block - 0.3],
+          ],
+          "#283536",
+          0.58,
+        );
       // An offset equipment room leaves negative space beneath the tower.
       const cabin = prism(
         U - 0.6,
@@ -1111,7 +1272,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         level,
         A + 1.2,
         B + 1,
-        3.3 + rng(4),
+        5.3 + rng(4),
         [face, seam, top],
       );
       for (let j = 0.5; j < A; j += 1.85) {
@@ -1139,6 +1300,9 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         "#5e6560",
         0.43,
       );
+      const ledge = z + 3.4;
+      catwalk(U - 0.5, V + B + 0.05, ledge, A + 0.85, 1.35);
+      stair(U - A * 0.35, V + B + 0.05, z, A * 0.75, ledge - z);
       if (tall) rail(U, V, level, A, B);
     } else if (type === 10) {
       const A = w * 0.78,

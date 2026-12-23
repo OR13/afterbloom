@@ -33,7 +33,9 @@ const rand = (i) => {
 };
 function box(x, y, a, b, k) {
   p.fillStyle = k;
-  p.fillRect(Math.round(x), Math.round(y), a, b);
+  // Small mechanical details use the actual bounded backing-pixel grid.
+  const d = a < 1.2 || b < 0.9 ? renderDensity : 1;
+  p.fillRect(Math.round(x * d) / d, Math.round(y * d) / d, a, b);
 }
 function line(x, y, u, v, k) {
   let n = Math.ceil(Math.max(Math.abs(u - x), Math.abs(v - y), 1));
@@ -126,7 +128,7 @@ function fit() {
   h = Math.round(innerHeight / scale);
   renderDensity = Math.max(
     1,
-    Math.min(2, Math.floor(Math.sqrt(2400000 / (w * h)))),
+    Math.min(3, Math.floor(Math.sqrt(2400000 / (w * h)))),
   );
   if (screenMap.width !== w * renderDensity)
     screenMap.width = w * renderDensity;
@@ -255,7 +257,9 @@ function sea() {
         "#08191e6c",
         1.6,
       );
-      worldStroke(crest, "#38534e62", 0.9);
+      worldStroke(crest.slice(1, 5), "#38534e50", 0.75);
+      if (Math.sin(phase + 0.91) > 0.0)
+        worldStroke(crest.slice(6), "#38534e42", 0.65);
       if (Math.sin(phase) > 0.4) {
         worldStroke(crest.slice(2, 7), "#58767262", 0.65);
         worldStroke(
@@ -592,8 +596,46 @@ function foundation(c) {
         0.7,
       );
     }
-    if (front) {
-      // Face of the supporting quay; smooth large panels and recessed vertical joints.
+    if (
+      front &&
+      c.born === undefined &&
+      !c.site &&
+      rand(c.x * 77 + c.y * 137 + a * 19 + S.art.seed) > 0.32
+    ) {
+      // Ancient uneven concrete ring at the rock edge, chipped and missing
+      // large slabs; newer engineered extensions are the only regular quay.
+      const n = c.x * 77 + c.y * 137 + a * 19 + S.art.seed;
+      const pts = [
+        [a, b],
+        [u, v],
+        [u, v + 3 + rand(n + 21) * 2],
+        [a + (u - a) * 0.69, b + (v - b) * 0.69 + 5 + rand(n + 3) * 3],
+        [a + (u - a) * 0.37, b + (v - b) * 0.37 + rand(n + 7) * 2.5 + 3],
+        [a, b + 5],
+      ];
+      worldPoly(pts, "#343932", "#1b2424", 0.65);
+      const f = 0.3 + rand(n + 14) * 0.35,
+        tx = a + (u - a) * f,
+        ty = b + (v - b) * f;
+      worldStroke(
+        [
+          [tx, ty + 0.4],
+          [tx - 0.2, ty + 2.5],
+          [tx + 1.3, ty + 4.4],
+        ],
+        "#1c2423",
+        0.65,
+      );
+      worldStroke(
+        [
+          [a, b + 0.7],
+          [a + (u - a) * 0.37, b + (v - b) * 0.37 + 0.7],
+        ],
+        "#656258",
+        0.55,
+      );
+    } else if (front && c.born !== undefined) {
+      // The supporting face belongs only to newly engineered quay platforms.
       worldPoly(
         [
           [a, b],
@@ -757,7 +799,7 @@ function surfacePrint(c) {
   const seed =
     (Math.imul(c.x + 79, 91771) ^ Math.imul(c.y + 193, 8179) ^ S.art.seed) >>>
     0;
-  const variant = seed % 12;
+  const variant = seed % 24;
   const tone = c.look?.tone ?? 0;
   const key = [tone, variant, road, paved, mask, c.t === -1].join("/");
   if (surfacePrints.has(key)) return surfacePrints.get(key);
@@ -765,7 +807,7 @@ function surfacePrint(c) {
   sheet.width = 33 * artScale;
   sheet.height = 17 * artScale;
   const q = sheet.getContext("2d");
-  const field = ["#3c3c34", "#363e3d", "#3a3f37"][tone];
+  const field = ["#343329", "#2c3836", "#343931"][tone];
   for (let yy = 0; yy < sheet.height; yy++)
     for (let xx = 0; xx < sheet.width; xx++) {
       const x = xx / artScale - 16,
@@ -793,11 +835,11 @@ function surfacePrint(c) {
           if ((Math.floor((a + 0.5) * 8) + Math.floor((b + 0.5) * 8)) % 5 === 0)
             k = "#3f4848";
         } else {
-          k = "#222f38";
-          if (rand(variant * 47 + x * 11 + y * 81) < 0.08) k = "#29353c";
+          k = "#26302e";
+          if (rand(variant * 47 + x * 11 + y * 81) < 0.08) k = "#303832";
           // Longitudinal traction grooves on straight segments; uninterrupted junctions.
-          if ((u > 0.26 && v < 0.06) || (v > 0.26 && u < 0.06)) k = "#29363d";
-          if (u > 0.42 || v > 0.42) k = "#222f38";
+          if ((u > 0.26 && v < 0.06) || (v > 0.26 && u < 0.06)) k = "#303832";
+          if (u > 0.42 || v > 0.42) k = "#26302e";
         }
       } else if (!paved && c.t === -1 && u < 0.34 && v < 0.34) {
         // Alternate removable service hatches, chequer plates and slotted grating.
@@ -809,13 +851,53 @@ function surfacePrint(c) {
           k = Math.floor((a + 0.5) * 14) % 3 === 0 ? "#4a5149" : "#373d38";
         }
       }
-      if (!paved && u < 0.44 && v < 0.44) {
+      if (!paved && variant % 3 === 1 && u < 0.44 && v < 0.44) {
         const grit = rand(variant * 51 + xx * 17 + yy * 23);
         const crust =
           Math.sin((a + variant * 0.06) * 19 + Math.sin(b * 18)) *
           Math.cos(b * 11);
-        if (crust > 0.35 && grit > 0.4) k = grit > 0.92 ? "#604934" : "#48382a";
+        if (crust > 0.44 && grit > 0.78)
+          k = grit > 0.92 ? "#604934" : "#48382a";
         else if (crust < -0.7 && grit > 0.72) k = "#5b594c";
+      }
+      // Plate failure exposes concrete aggregate and wet-black standing water.
+      // Stains and fractured edges vary across cells rather than repeating a grid.
+      if (u < 0.46 && v < 0.46) {
+        const seamNoise =
+          Math.sin((a + variant * 0.081) * 12 + Math.sin(b * 13)) *
+          Math.cos((b - variant * 0.037) * 19);
+        const basin =
+          Math.sin((a + variant * 0.11) * 7) *
+          Math.cos((b + variant * 0.07) * 9.4);
+        const chip = rand(
+          variant * 173 + Math.floor(xx / 2) * 31 + Math.floor(yy / 2) * 73,
+        );
+        if (!road && basin > 0.38) {
+          k =
+            seamNoise > 0.57
+              ? "#5b4a37"
+              : seamNoise < -0.42
+                ? "#383229"
+                : "#484034";
+          if (chip > 0.97) k = "#645441";
+        }
+        if (basin < -0.47 && seamNoise < 0.33) {
+          k = basin < -0.68 ? "#1b2524" : "#2b3630";
+          if (Math.abs(basin + 0.5) < 0.036 && seamNoise > -0.58) k = "#596054";
+        }
+        if (variant % 4 === 0 && !paved && (u > 0.22 || v > 0.23)) {
+          const clast = Math.sin(a * 43 + Math.cos(b * 15)) * Math.sin(b * 45);
+          if (clast > 0.43 && chip > 0.24)
+            k = chip > 0.66 ? "#65584a" : "#504338";
+          else if (clast < -0.75) k = "#222827";
+        }
+        if (
+          paved &&
+          roadShape(a, b, mask, 0.24) &&
+          Math.sin(a * 24 + variant) * Math.cos(b * 17) > 0.62
+        ) {
+          k = chip > 0.62 ? "#514738" : "#3c3b32";
+        }
       }
       q.fillStyle = k;
       q.fillRect(xx, yy, 1, 1);
@@ -825,10 +907,103 @@ function surfacePrint(c) {
     surfacePrints.delete(surfacePrints.keys().next().value);
   return sheet;
 }
+function shoreRubble(land) {
+  for (const c of land) {
+    if (c.born !== undefined || c.site) continue;
+    edges(c, (a, b, u, v, front) => {
+      if (!front) return;
+      const key = c.x * 327 + c.y * 191 + a * 43 + v * 17 + S.art.seed;
+      const f = 0.22 + rand(key + 2) * 0.42,
+        x = a + (u - a) * f,
+        y = b + (v - b) * f;
+      const z = shoreDepth(x, y) + 2;
+      const xx = x + Math.sign(u - a) * 2,
+        yy = y + z;
+      // A sloped muddy embankment with heavy clasts at the waterline.
+      worldPoly(
+        [
+          [xx - 10, yy - 1],
+          [xx - 5, yy - 7],
+          [xx + 2, yy - 8],
+          [xx + 11, yy - 2],
+          [xx + 8, yy + 3],
+          [xx - 3, yy + 4],
+        ],
+        "#2c322a",
+        "#1b2424",
+        0.52,
+      );
+      for (let j = 0; j < 6; j++) {
+        const h = rand(key + j * 17 + 1),
+          ox = (h - 0.5) * 18,
+          oy = (rand(key + j * 37) - 0.5) * 5;
+        worldPoly(
+          [
+            [xx + ox - 1.9, yy + oy - 0.3],
+            [xx + ox - 1, yy + oy - 2.3],
+            [xx + ox + 1.4, yy + oy - 1.6],
+            [xx + ox + 2.1, yy + oy + 0.4],
+            [xx + ox - 0.8, yy + oy + 1],
+          ],
+          j % 3 === 0 ? "#5a4b3c" : j % 3 === 1 ? "#3b4037" : "#4e493d",
+          "#1c2725",
+          0.35,
+        );
+      }
+      // Battered sheet and severed rebar lie among the rubble. This permanent
+      // embankment isn't a selectable or harvestable resource.
+      p.save();
+      p.translate(xx - 1, yy - 1.2);
+      p.scale(0.58, 0.58);
+      junk(0, 0, [6, 2, 5, 3][Math.floor(rand(key + 12) * 4)]);
+      if (rand(key + 7) > 0.35)
+        junk(8, 2, [1, 5, 7, 4][Math.floor(rand(key + 21) * 4)]);
+      if (rand(key + 8) > 0.7)
+        junk(-11, 2, [4, 3, 1][Math.floor(rand(key + 98) * 3)]);
+      p.restore();
+      worldStroke(
+        [
+          [xx - 8, yy + 1],
+          [xx - 4, yy + 2.1],
+          [xx - 1, yy + 2.1],
+        ],
+        "#77857b6d",
+        0.47,
+      );
+    });
+  }
+}
 function ground(c) {
   let [x, y] = grid(c.x, c.y),
     n = c.x * 97 + 21 * c.y + S.art.seed;
   p.drawImage(surfacePrint(c), x - 16, y - 8, 33, 17);
+  if (c.t < 0 && !c.road && !c.site && !c.pile && rand(n + 73) > 0.57) {
+    const u = (rand(n + 44) - 0.5) * 8,
+      v = (rand(n + 636) - 0.5) * 3,
+      a = 3.7 + rand(n + 72) * 3.3;
+    worldPoly(
+      [
+        [x + u - a, y + v],
+        [x + u - a * 0.5, y + v - 2],
+        [x + u + 0.6, y + v - 2.3],
+        [x + u + a, y + v + 0.6],
+        [x + u + a * 0.5, y + v + 2.3],
+        [x + u - a * 0.32, y + v + 1.9],
+      ],
+      "#172523d2",
+      "#303b33",
+      0.43,
+    );
+    worldStroke(
+      [
+        [x + u - a * 0.5, y + v - 1.8],
+        [x + u + 0.7, y + v - 2],
+        [x + u + 1.9, y + v - 1.5],
+      ],
+      "#6871658e",
+      0.4,
+    );
+  }
   const wear = 1 - condition(c.integrity);
   for (let j = 0; j < Math.floor(wear * 26); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
@@ -847,7 +1022,7 @@ function ground(c) {
   }
   edges(c, (a, b, u, v, front) => {
     line(a, b, u, v, "#111418");
-    line(a, b - 1, u, v - 1, "#585c56");
+    line(a, b - 1, u, v - 1, "#494e48");
     for (let j = 4; j < 16; j += 8) {
       const tx = a + ((u - a) * j) / 16;
       const ty = b + ((v - b) * j) / 16;
@@ -855,7 +1030,12 @@ function ground(c) {
       box(tx - 1, ty - 3, 2, 1, "#777363");
     }
     // Exposed edges get actual safety rails, with a break at shoreline machinery.
-    if (!c.site && c.t === -1 && !c.road) {
+    if (
+      !c.site &&
+      c.t === -1 &&
+      !c.road &&
+      (c.born !== undefined || rand(n + a * 71) > 0.81)
+    ) {
       worldStroke(
         [
           [a, b - 3],
@@ -1127,7 +1307,7 @@ function structure(c) {
   p.save();
   p.filter =
     "brightness(" +
-    ((running ? 0.63 : 0.43) + (running ? 0.37 : 0.24) * health) +
+    ((running ? 0.57 : 0.37) + (running ? 0.34 : 0.24) * health) +
     ") saturate(" +
     (0.35 + 0.65 * health) +
     ")";
@@ -1144,7 +1324,17 @@ function structure(c) {
       (network?.generation ?? 0) > 0;
     const wet = network?.needsPipe && network.piped;
     const color = wet ? "#9eae69" : powerActive ? "#80b9bf" : "#e1a867";
-    halo(sx, sy, 3, color + "38");
+    halo(sx, sy, 3.8, color + "49");
+    worldPoly(
+      [
+        [sx - 0.25, sy + 0.2],
+        [sx + 0.45, sy + 0.2],
+        [sx + 5.3, sy + 8.2],
+        [sx - 0.7, sy + 8.2],
+      ],
+      powerActive ? "#9ab7b215" : "#e5be7713",
+    );
+
     box(sx - 0.4, sy - 0.35, 0.85, 0.65, color);
     // The practical lamp projects a short pool onto the entry threshold.
     worldStroke(
@@ -1209,8 +1399,8 @@ function structure(c) {
         const f = (t * 0.28 + j * 0.066) % 1;
         const xx = x - 32 + sx - f * 22 + Math.sin(f * 6 + j) * f * 3.3;
         const yy = y - 67 + sy - f * 24;
-        const r = 1.25 + f * 4;
-        halo(xx, yy, r, "rgba(122,129,124," + 0.14 * (1 - f) * health + ")");
+        const r = 2.1 + f * 6;
+        halo(xx, yy, r, "rgba(10,16,16," + 0.28 * (1 - f) * health + ")");
       }
     }
   }
@@ -1243,9 +1433,20 @@ function scrap(d) {
 function junk(x, y, shape) {
   const n = Math.abs(shape),
     variant = n % 8;
+  // Salvage of one material family is not one identical icon. Preserve its
+  // seeded appearance, but mirror, tilt and scale each real fragment.
+  p.save();
+  p.translate(x, y);
+  p.rotate((rand(n + 17) - 0.5) * 0.22);
+  const size = 0.8 + rand(n * 39 + 19) * 0.44;
+  p.scale(
+    (rand(n + 91) > 0.5 ? -1 : 1) * size,
+    size * (0.88 + rand(n + 31) * 0.24),
+  );
+  x = y = 0;
   const edge = "#172128",
-    rust = "#86614d",
-    light = "#887e68",
+    rust = "#6b4c38",
+    light = "#716654",
     steel = "#465557";
   const poly = (pts, k) =>
     worldPoly(
@@ -1282,7 +1483,7 @@ function junk(x, y, shape) {
         [2, 0.2],
         [-4, -0.2],
       ],
-      "#7f786b",
+      "#625c51",
     );
     stroke(
       [
@@ -1290,7 +1491,7 @@ function junk(x, y, shape) {
         [2, -1.3],
         [5, -2],
       ],
-      "#b4ab92",
+      "#746e5d",
       0.6,
     );
     poly(
@@ -1300,7 +1501,7 @@ function junk(x, y, shape) {
         [2, -6.4],
         [-2, -6.8],
       ],
-      "#98988a",
+      "#6d756d",
     );
     poly(
       [
@@ -1349,7 +1550,7 @@ function junk(x, y, shape) {
         [1, 0],
         [-4, -1],
       ],
-      "#797b70",
+      "#5f665c",
     );
     for (let j of [-4, 0, 3])
       stroke(
@@ -1379,44 +1580,88 @@ function junk(x, y, shape) {
       0.5,
     );
   } else if (variant === 2) {
-    // Twisted truss with open negative space.
-    stroke(
+    // Torn folded corrugated roofing, I-beam and twisted cable: irregular
+    // solids rather than a repetitive white X of lattice sprites.
+    poly(
       [
-        [-7, -1],
-        [-6, -6],
-        [6, -4],
-        [5, 0],
-        [-7, -1],
+        [-6, -0.7],
+        [-4, -5],
+        [-1, -4.6],
+        [2, -6.3],
+        [6, -2.4],
+        [4, 0.6],
+        [-2, 1.5],
       ],
-      steel,
-      1.6,
+      "#51483f",
     );
-    for (let j = -5; j < 5; j += 3) {
+    poly(
+      [
+        [-4, -5],
+        [-1, -4.6],
+        [1, -1.5],
+        [-2, 1.5],
+        [-6, -0.7],
+      ],
+      "#3f4843",
+    );
+    for (let j = 0; j < 4; j++) {
       stroke(
         [
-          [j, -5],
-          [j + 2, -0.7],
+          [-4.3 + j * 0.91, -3.7 + j * 0.04],
+          [-4 + j * 1.1, -1.1 + j * 0.37],
         ],
-        rust,
-        0.85,
-      );
-      stroke(
-        [
-          [j, -0.7],
-          [j + 2, -4.2],
-        ],
-        "#99a09a",
-        0.64,
+        j % 2 ? "#252f2e" : "#766955",
+        0.52,
       );
     }
     poly(
       [
-        [-5, -5],
-        [-1, -8],
-        [2, -5],
-        [0, -3],
+        [2, -6.3],
+        [6, -2.4],
+        [4, 0.6],
+        [1, -1.5],
       ],
-      "#8b8574",
+      "#6d5140",
+    );
+    stroke(
+      [
+        [2.2, -5.8],
+        [3.9, -2.7],
+        [3.9, -0.2],
+      ],
+      "#332e29",
+      0.79,
+    );
+    stroke(
+      [
+        [-7, 1],
+        [-3, -0.5],
+        [3, 1.1],
+        [6, 0.5],
+      ],
+      "#1b2425",
+      1.4,
+    );
+    stroke(
+      [
+        [-7, 0.7],
+        [-3, -0.8],
+        [3, 0.8],
+        [6, 0.2],
+      ],
+      "#77664f",
+      0.58,
+    );
+    stroke(
+      [
+        [-5, -1],
+        [-3, -2.4],
+        [-1.1, -0.8],
+        [-0.8, 0.6],
+        [-3, 0.8],
+      ],
+      "#3b3028",
+      0.64,
     );
   } else if (variant === 3) {
     // Broken cargo enclosure and delaminating sheets.
@@ -1427,7 +1672,7 @@ function junk(x, y, shape) {
         [6, -4],
         [0.5, -2],
       ],
-      "#8b7864",
+      "#6d5b49",
     );
     poly(
       [
@@ -1475,59 +1720,47 @@ function junk(x, y, shape) {
       steel,
     );
   } else if (variant === 4) {
-    // Cracked monitors on a half buried electronics rack.
-    poly(
-      [
-        [-6, -1],
-        [-3, -3],
-        [4, -2],
-        [6, 0],
-        [0, 2],
-      ],
-      "#3f4034",
-    );
-    for (const [u, v, scale] of [
-      [-4, -2, 1],
-      [1, -0.2, 0.8],
+    // Two old cathode-ray monitors, visible deep moulded backs, smashed
+    // curved glass and vent slots. Their perspective and tilt differ.
+    for (const [u, v, sc] of [
+      [-4, -1.7, 1],
+      [2.4, 0.9, 0.72],
     ]) {
+      const pt = (a, b) => [u + a * sc, v + b * sc];
       poly(
-        [
-          [u - 1.8 * scale, v - 4 * scale],
-          [u + 2.1 * scale, v - 3.7 * scale],
-          [u + 2.1 * scale, v - 0.2],
-          [u - 1.8 * scale, v],
-        ],
-        "#686d60",
+        [pt(-3.3, -5), pt(0.8, -6.7), pt(3.5, -5.1), pt(-0.2, -3.7)],
+        "#736a5b",
       );
       poly(
-        [
-          [u - 1.35 * scale, v - 3.4 * scale],
-          [u + 1.5 * scale, v - 3.2 * scale],
-          [u + 1.5 * scale, v - 0.8],
-          [u - 1.35 * scale, v - 0.95],
-        ],
-        "#263b3c",
+        [pt(-0.2, -3.7), pt(3.5, -5.1), pt(3.5, -1.3), pt(-0.2, 0.1)],
+        "#3a433e",
       );
+      poly(
+        [pt(-3.3, -5), pt(-0.2, -3.7), pt(-0.2, 0.1), pt(-3.3, -1.3)],
+        "#625e4f",
+      );
+      poly(
+        [pt(-2.9, -4.35), pt(-0.65, -3.45), pt(-0.65, -0.63), pt(-2.9, -1.55)],
+        "#202b2c",
+      );
+      stroke([pt(-2.65, -3.82), pt(-0.9, -3.17)], "#8c9b8b", 0.3);
       stroke(
-        [
-          [u - 0.25, v - 3.3 * scale],
-          [u - 0.5, v - 2 * scale],
-          [u + 0.5, v - 1.2],
-        ],
-        "#87958a",
-        0.35,
+        [pt(-2, -3.65), pt(-1.9, -2.85), pt(-1.05, -2.36), pt(-1.6, -1.85)],
+        "#758278",
+        0.33,
+      );
+      for (let a = 0.2; a < 2.9; a += 0.48)
+        stroke(
+          [pt(a, -3.55 - a * 0.35), pt(a, -2.55 - a * 0.35)],
+          "#222f31",
+          0.35,
+        );
+      stroke(
+        [pt(1.5, -0.95), pt(2.8, -0.4), pt(3.35, 0), pt(1.5, 0.65)],
+        rust,
+        0.51,
       );
     }
-    stroke(
-      [
-        [1, 0],
-        [4, -1],
-        [6, 1],
-        [3, 2],
-      ],
-      "#975c3c",
-      0.55,
-    );
   } else if (variant === 5) {
     // Tire carcasses and torn cable.
     for (const [u, v, r] of [
@@ -1622,7 +1855,7 @@ function junk(x, y, shape) {
           [u - 1.4, v - h + 0.8],
           [u + 1.4, v - h + 0.8],
         ],
-        "#998568",
+        "#796952",
         0.75,
       );
       stroke(
@@ -1639,7 +1872,7 @@ function junk(x, y, shape) {
           [u, v - h - 0.55],
           [u + 1.4, v - h],
         ],
-        "#b39a70",
+        "#826c53",
         0.45,
       );
     }
@@ -1651,22 +1884,40 @@ function junk(x, y, shape) {
     p.fillStyle = j === 1 ? light : steel;
     p.fillRect(x + dx, y + dy - 0.5, 1.2, 0.55);
   }
+  p.restore();
 }
 function dump(c, x, y) {
   let seed = c.pile.shape;
   junk(x - 5, y, seed);
   junk(x + 4, y + 1, seed + 1);
   junk(x, y - 5, seed + 4);
-  for (let i = -6; i <= 6; i += 4)
-    line(x + i, y + 4, x + i + 2, y + 2, "#eda24c");
+  // Piles remain visually distinct by their silhouette and processing clues;
+  // no high-contrast game-like warning stripes.
   // The actual material hints at the recovery process; no floating warning icon.
   if (c.pile.need === 9) {
     box(x - 5, y - 7, 4, 3, "#657949");
     box(x - 4, y - 8, 2, 1, "#a9ad62");
     box(x + 2, y - 2, 5, 1, "#7e9256");
   } else if (c.pile.need === 10) {
-    line(x - 7, y - 5, x - 3, y - 9, "#8bb5b2");
-    line(x - 3, y - 9, x + 1, y - 5, "#bdd0c4");
+    worldPoly(
+      [
+        [x - 7, y - 5],
+        [x - 3, y - 9],
+        [x + 1, y - 5],
+        [x - 3, y - 2],
+      ],
+      "#466661",
+      "#263a39",
+      0.6,
+    );
+    worldStroke(
+      [
+        [x - 6.8, y - 5],
+        [x - 3, y - 8.7],
+      ],
+      "#78948a",
+      0.48,
+    );
   } else if (c.pile.need === 8) {
     line(x - 6, y - 6, x + 5, y - 4, "#ada383");
     line(x - 5, y - 4, x + 4, y - 2, "#171a20");
@@ -1730,7 +1981,19 @@ function drawScrap(d) {
         0.4,
       );
   }
-  junk(x, y, d.shape);
+  // Distinguish actual recoverable heaps by unusually large heavy pieces,
+  // mixed with a second smaller object at the contact point.
+  p.save();
+  p.translate(x, y);
+  p.scale(0.65, 0.65);
+  junk(-8, 2, d.shape + 4);
+  p.restore();
+  p.save();
+  p.translate(x, y);
+  p.scale(1.08, 1.08);
+  p.filter = "brightness(.84) saturate(.82)";
+  junk(0, 0, d.shape);
+  p.restore();
   if (d.fire > 0.015) flame(x, y - 2, d.fire, d.uid);
   if (d.claimed && !d.hooked)
     worldStroke(
@@ -1987,7 +2250,7 @@ function groundLighting(c) {
     p.save();
     p.translate(x - 2, y + 1);
     p.scale(1, 0.46);
-    halo(0, 0, 13, "rgba(235,169,91," + 0.39 * condition(c.health) + ")");
+    halo(0, 0, 16, "rgba(181,173,113," + 0.46 * condition(c.health) + ")");
     p.restore();
   } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
     p.save();
@@ -2193,7 +2456,7 @@ function spriteHit(item, x, y) {
     dy = y - item.y;
   if (item.kind === 0 && (Math.abs(dx) > 34 || dy < -68 || dy > 10))
     return false;
-  if (item.kind === 1 && (Math.abs(dx) > 14 || dy < -13 || dy > 8))
+  if (item.kind === 1 && (Math.abs(dx) > 17 || dy < -15 || dy > 9))
     return false;
   if (item.kind === 2 && (Math.abs(dx) > 10 || dy < -15 || dy > 5))
     return false;
@@ -2248,6 +2511,7 @@ function draw() {
         true,
       );
   land.forEach(foundation);
+  shoreRubble(land);
   land.forEach(ground);
   land.forEach(hazardGround);
   land.forEach(castShadow);
