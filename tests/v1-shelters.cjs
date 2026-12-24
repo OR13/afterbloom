@@ -46,7 +46,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.reload();await p.waitForFunction(()=>afterbloomV1?.ready);
  const restored=await p.evaluate(id=>{const a=afterbloomV1,S=a.sim.state,w=S.wildlife.find(w=>w.id===id);return {w,den:S.wildlifeShelters.find(d=>d.id===w.shelterId),age:S.age,ids:S.wildlife.map(w=>w.id)};},report.resident.id);
  assert.deepEqual(restored,{w:report.resident,den:report.den,age:report.age,ids:report.ids});
- const occlusion=await p.evaluate(async id=>{const a=afterbloomV1,T=await import('/v1/vendor/three/three.module.min.js'),draw=a.world.ecology.counts().rendered.find(q=>q.id===id);
+ const occlusion=await p.evaluate(async id=>{const a=afterbloomV1,T=await import(new URL('vendor/three/three.module.min.js',location.href)),draw=a.world.ecology.counts().rendered.find(q=>q.id===id);
    a.scene.updateMatrixWorld(true);const ray=new T.Raycaster(new T.Vector3(draw.x,draw.y+2,draw.z),new T.Vector3(0,-1,0));
    const hits=ray.intersectObjects(a.world.root.children,true).filter(h=>h.object.isMesh);
    return {roof:hits[0]?.point.y,rayFrom:draw.y,animalHit:hits.some(h=>h.object.name==='Rat bodies'),first:hits[0]?.object.name};
