@@ -1,6 +1,11 @@
 # Afterbloom evaluation loop
 
 Run each candidate in a clean worktree, never on a player's browser profile.
+The root index redirects to the latest version (currently v0); version-local
+code/assets live in that directory. The versioning suite checks the redirect,
+query/fragment preservation, same-origin saves, and file launch. For a future
+major renderer revision copy v0 into a new version directory and update the
+root redirect only after the new version is ready. Leave older version URLs intact.
 The captures are from the actual browser entry point. `matched` mode migrates
 the same synthetic, naturally grown baseline state into the candidate so the
 art comparison isn't confused by slower/faster industrial progress. `natural`

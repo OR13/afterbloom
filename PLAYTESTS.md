@@ -731,3 +731,15 @@ Full simulation reports for the six progression seeds, the five extended
 economy seeds and eight collision/finite-scrap replays were byte-identical
 to the preceding amber/fire revision. The visual response changes don't
 consume any material or randomness.
+
+## Versioned entry point
+
+The existing playable game was moved, without any changes to its runtime
+HTML, JavaScript or image bytes, under v0/. The repository root redirects
+to v0/ on HTTP(S), retaining query and fragment, and to v0/index.html for
+local file playback. A script-free fallback redirects too. Same-origin
+browser storage retains the previous key, so the move preserves current
+colony saves; a real HTTP origin fixture verified equality of the saved
+land, robots, stock, age and visual seed in desktop and phone viewports.
+The model training helper resolves its output relative to its own
+version-local source. Prior version URLs remain independently playable.

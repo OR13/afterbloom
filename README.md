@@ -44,12 +44,12 @@ availability; inventory remains hidden.
 
 ## Development
 
-Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root. Saves stay in this browser and origin. The waste simulation uses a separate save from earlier versions.
+Open index.html (redirects to the latest) or v0/index.html directly, or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root. The root automatically redirects to the latest playable version, currently [v0](https://or13.github.io/afterbloom/v0/). Each version lives in a distinct, self-contained directory, and prior version URLs remain playable; advance the root redirect and canonical/fallback links together only when a later version is ready. Existing saves stay in this browser and origin; the v0 migration retains its existing save key.
 
-- src/sim.js runs the seeded simulation, routing and decisions.
-- src/game.js draws the colony, connected roads, rock foundations, industrial equipment, salvage and pixel instruments.
-- src/architecture.js translates each seeded shell into high-density isometric architectural parts, including roof equipment and process-specific structures.
-- src/train.py fits a small radial-basis image model to original industrial studies. Run from the repository root with Pillow and NumPy to regenerate src/model.js. The model interpolates sprites with WebGL 2 or CPU. Colony behavior is rule-based.
+- v0/src/sim.js runs the seeded simulation, routing and decisions.
+- v0/src/game.js draws the colony, connected roads, rock foundations, industrial equipment, salvage and pixel instruments.
+- v0/src/architecture.js translates each seeded shell into high-density isometric architectural parts, including roof equipment and process-specific structures.
+- v0/src/train.py fits a small radial-basis image model to original industrial studies. Run from the repository root with Pillow and NumPy to regenerate v0/src/model.js. The model interpolates sprites with WebGL 2 or CPU. Colony behavior is rule-based.
 - With Chrome and Playwright installed, run `node tests/play.cjs` or supply the deployment URL. It tests pointer and touch inspection, unresolved cargo, a quiet tide, blocked routes, recovery, stranding, save and restart.
 
 ## Sector artwork

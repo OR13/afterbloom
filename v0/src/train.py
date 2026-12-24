@@ -1,6 +1,7 @@
 """Train the local decoder on simple industrial shells, independent of function."""
 import math, numpy as np, base64, io
 from PIL import Image,ImageDraw
+from pathlib import Path
 
 def art(t,v):
  # Luminance encodes the material ramp. All forms share one deck anchor.
@@ -54,4 +55,4 @@ arr=np.clip(np.round(w/2)+80,0,255).astype('uint8')
 im=Image.fromarray(arr.reshape(-1,256)).convert('RGB')
 import io
 b=io.BytesIO();im.save(b,format='PNG',optimize=True)
-open('src/model.js','w').write("const weights='data:image/png;base64,"+base64.b64encode(b.getvalue()).decode()+"';")
+Path(__file__).with_name('model.js').open('w').write("const weights='data:image/png;base64,"+base64.b64encode(b.getvalue()).decode()+"';")
