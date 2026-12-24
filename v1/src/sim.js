@@ -402,7 +402,8 @@ function hazardStep(at) {
     c.fire = old.fire;
     if (!c.fire && at >= (c.coolUntil ?? 0)) {
       const hotPile =
-        pile && at - pile.since > 24 && dry && hazardRoll() < 0.002 * pile.heat;
+        pile && at - pile.since > 24 && dry &&
+        hazardRoll() < 0.002 * pile.heat * Math.max(...pileLoads(c).map(q=>q.abandoned?(q.combustibility??.1):1));
       const spread =
         (neighborFire > 0.45 &&
           dry &&
@@ -573,6 +574,7 @@ function hazardWork(b, urgent, interrupt = false) {
     task.filter =
       S.stock[1] > (plans[S.next]?.[1][1] ?? 0) ||
       (hazard(c.contamination) > 0.88 && S.stock[1] > 0);
+    task.filter=task.filter&&replacementBudget(b,[0,1]);
     if (task.filter) S.stock[1]--;
   }
   job(b, task, access);
@@ -916,6 +918,72 @@ function terrain(seed) {
   }
   return cells;
 }
+// Abandoned shoreline industry already contains physical scrap when a new
+// colonist arrives. These are finite, staged loads, never stock credited by
+// the renderer or a renewable spawn. Existing saves never enter this path.
+function seedScrapyard(seed) {
+  let rng = (seed ^ 0x3ab8cc19) >>> 0;
+  const next = () => (rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const manifestFamilies = [
+    ["Bent ferrous plate", [8], 0],
+    ["Crushed motor housing", [8], 0],
+    ["Flattened steel drums", [8], 0],
+    ["Broken conduit bundle", [8, 9], 1],
+    ["Cracked steel brackets", [8], 0],
+    ["Fused polymer offcuts", [9], 1],
+    ["Resin-caked wiring", [9], 1],
+    ["Weathered insulation", [9], 1],
+    ["Leaking chemical drums", [9], 2],
+    ["Corroded filter banks", [8], 0],
+    ["Shattered monitor glass", [8, 10], 3],
+    ["Laminate glazing", [9, 10], 3],
+    ["Spent alloy chassis", [8, 11], 4],
+    ["Salt-damaged control board", [8, 10, 12], 5],
+  ];
+  const origin = S.bots[0], selected = [], initialFree = S.land.filter(traversable).length;
+  const initialShore = S.land.filter(c => traversable(c) && shoreExposure(c) > 0).length;
+  const target = Math.min(6, Math.max(5, Math.floor(initialFree * .15)));
+  let loose = 0;
+  for (let k = 0; k < target; k++) {
+    // Exactly the same connectivity and machine-frontage guard used for
+    // paid construction. Do not take roads, the robot, or all usable shore.
+    const free = S.land.filter(traversable), shore = free.filter(c => shoreExposure(c)>0);
+    const candidates = free.filter(c =>
+      !c.road && (c.x !== origin.x || c.y !== origin.y) &&
+      route(origin,c) && canOccupy(c) &&
+      selected.every(p=>adjacent(p).some(([x,y])=>{const q=deck(x,y);return q!==c&&traversable(q);})) &&
+      free.length > Math.max(17, initialFree-target) &&
+      (!shoreExposure(c) || shore.length > Math.max(6, Math.ceil(initialShore*.68)))
+    ).map(c => {
+      const nearest = selected.length ? Math.min(...selected.map(q => Math.hypot(q.x-c.x,q.y-c.y))) : 3;
+      const toYard = Math.hypot(c.x-origin.x,c.y-origin.y);
+      // Some foreground waste, other heaps along quiet industrial margins.
+      // A soft repulsion avoids either a line or a perfect ring of piles.
+      const near = k<2 ? -Math.abs(toYard-2)*1.35 : -Math.abs(toYard-3.1)*.38;
+      return {c,rank:near+Math.min(3,nearest)*.48+next()*2.6+shoreExposure(c)*.28};
+    }).sort((a,b)=>b.rank-a.rank);
+    const c = candidates[0]?.c;if(!c)break;
+    selected.push(c);
+    const n = k<2?5:3+Math.floor(next()*3);
+    for(let j=0;j<n;j++){
+      // Just three directly recoverable pieces, one of each starter input.
+      // Everything else competes for actual processing buildings and time.
+      let kind, stages, material;
+      if(j===0 && loose<3){material=loose++;kind=["Loose metal fittings","Loose polymer fragments","Sealed acid canister"][material];stages=[];}
+      else {const family=manifestFamilies[Math.floor(next()*manifestFamilies.length)];kind=family[0];stages=family[1].slice();material=family[2];}
+      const uid=++S.serial,shape=Math.floor(next()*10000);
+      putPile(c,{
+        uid,shape,kind,stages,need:stages[0]??0,out:[[material,1]],
+        source:"abandoned",abandoned:true,combustibility:[.025,.075,.11,.025,.04,.08][material],since:0,heat:next()*.12,fuel:.83+next()*.17,
+      });
+    }
+    // Salt-weathered, long-neglected patches, still safely accessible and
+    // repairable. Existing ecology/hazards continue evolving as usual.
+    c.contamination=Math.max(c.contamination||0,.08+next()*.16);
+    c.weeds=Math.max(c.weeds||0,.18+next()*.28);
+  }
+  S.abandonedScrapyard = {initialHeaps:selected.length,initialLoads:S.land.reduce((n,c)=>n+pileLoads(c).filter(q=>q.abandoned).length,0)};
+}
 function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
   S = {
     seed,
@@ -991,6 +1059,7 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
       c.weeds = 0.08 + hazardRoll() * 0.17;
     if (shoreExposure(c) > 0) c.contamination = hazardRoll() * 0.07;
   }
+  seedScrapyard(seed);
   beginDesigns(seed);
   for (let i = 0; i < 4; i++) spawn();
 }
@@ -1245,6 +1314,22 @@ function level() {
 function afford(t) {
   return plans[t][1].every((n, i) => S.stock[i] >= n);
 }
+// Keep the material for one actual replacement only while the yard's
+// remaining crew is vulnerable, a mill is accessible/operational, and no
+// replacement is already paid for. This is a spending decision, not stock
+// creation; healthy crews and legacy saves retain the original budget.
+function replacementReserve(b) {
+  if(!S.abandonedScrapyard||S.bots.some(u=>u.job?.kind==="fabricate"))return false;
+  const units=liveBots(),health=units.map(u=>condition(u.health)).sort((a,z)=>z-a);
+  const endangered=(units.length===1&&health[0]<.78)||
+    (units.length===2&&health[0]<.62)||
+    (units.length===3&&health[0]<.39);
+  return endangered&&!!processor(b,5);
+}
+function replacementBudget(b,cost) {
+  if(!replacementReserve(b))return true;
+  return [2,1].every((reserve,i)=>!(cost[i]>0)||S.stock[i]-cost[i]>=reserve);
+}
 function count(t) {
   return S.land.filter((c) => c.t === t && operational(c)).length;
 }
@@ -1488,7 +1573,7 @@ function extension(b, forced = false) {
   const cost = plans[S.next]?.[1] ?? plans[3][1];
   // Consume reclaimed industrial material, never an ingredient reserved for
   // an otherwise affordable building except when a new foundation is required.
-  const options = [0, 1].filter((i) => S.stock[i] > (forced ? 0 : cost[i]));
+  const options = [0, 1].filter((i) => S.stock[i] > (forced ? 0 : cost[i]) && replacementBudget(b,i?[0,1]:[1,0]));
   if (!options.length) return false;
   const mat = options.sort((a, z) => S.stock[z] - S.stock[a])[0];
   // Exposed lanes prefer a connection to a road; an independent frontier
@@ -1546,6 +1631,7 @@ function pave(b) {
   if (liveBots().length < 2 && !online(5)) return false;
   if (
     S.stock[0] <= (plans[S.next]?.[1][0] ?? 0) ||
+    !replacementBudget(b,[1,0]) ||
     S.bots.some((u) => u.job?.kind === "pave")
   )
     return false;
@@ -1634,7 +1720,7 @@ function construct(b) {
   // expand if materials are in surplus; a missing empty site requires a road.
   if (S.extensions < Math.floor((S.placed + 2) / 2) && extension(b))
     return true;
-  if (!afford(t)) return false;
+  if (!afford(t) || !replacementBudget(b,plans[t][1])) return false;
   let c = chooseSite(t, b);
   if (!c) {
     // Allow an already-built road to become a factory frontage, but preserve
@@ -1716,7 +1802,7 @@ function refine(b) {
     });
   }
   for (const recipe of recipes) {
-    if (!want[recipe.m]) continue;
+    if (!want[recipe.m] || !replacementBudget(b,recipe.cost)) continue;
     const machine = processor(b, recipe.machine);
     if (!machine) continue;
     if (
@@ -1924,6 +2010,10 @@ function stash(b) {
   job(b, { kind: "stash", x: c.x, y: c.y }, access);
   return true;
 }
+function scrapyardConstruction(b) {
+  return !!(S.abandonedScrapyard && afford(S.next) &&
+    S.land.some(c=>c.pile&&pileLoads(c).some(q=>q.abandoned)) && construct(b));
+}
 function recovery(b) {
   for (let c of S.land) {
     if (
@@ -1933,9 +2023,14 @@ function recovery(b) {
       hazard(c.fire) > 0.18
     )
       continue;
-    const index = pileLoads(c).findIndex((load) =>
-      processor(b, load.need ?? 0),
+    const loads=pileLoads(c),eligible=loads.map((load,index)=>({load,index})).filter(({load})=>
+      processor(b, load.need??0) &&
+      // An old industrial heap is a known stored manifest. Do not carry a
+      // half-processed object across the island solely to reject it again.
+      (!load.abandoned || (load.stages||[]).every(stage=>processor(b,stage)))
     );
+    const missing=plans[S.next]?.[1]||[],useful=load=>(load.out||[]).some(([m,count])=>(missing[m]||0)>(S.stock[m]||0));
+    const index=(eligible.find(q=>q.load.abandoned&&useful(q.load))||eligible[0])?.index??-1;
     if (index < 0) continue;
     let access = adjacent(c)
       .map(([x, y]) => deck(x, y))
@@ -1949,6 +2044,17 @@ function recovery(b) {
   return false;
 }
 function discard(b, need) {
+  if (S.abandonedScrapyard) {
+    // The abandoned yard has actual storage heaps. Return a rejected load
+    // to an accessible, not-full pile rather than spreading an arbitrary
+    // obstruction across another road or the last usable shore.
+    const spot=S.land.filter(c=>c.pile&&!c.pile.reserved&&!c.site&&
+      c.t===-1&&pileLoads(c).length<5&&!reservedTile(c,b)&&hazard(c.fire)<.18)
+      .map(c=>({c,access:adjacentAccess(b,c)})).filter(q=>q.access)
+      .sort((a,z)=>routeDuration(b,a.access)-routeDuration(b,z.access))[0];
+    if(spot){job(b,{kind:"dump",x:spot.c.x,y:spot.c.y,need},spot.access);
+      signal("REJECTED / TO HEAP");return;}
+  }
   // Leave the last step clear for the robot to retreat along the same path.
   const available = S.land.filter(
     (c) => c.t === -1 && walkable(c) && route(b, c),
@@ -1957,7 +2063,11 @@ function discard(b, need) {
     (c) =>
       !reservedTile(c, b) &&
       (Math.round(b.x) !== c.x || Math.round(b.y) !== c.y) &&
-      !occupiedByRoute(c, b),
+      !occupiedByRoute(c, b) &&
+      (!S.abandonedScrapyard || (canOccupy(c) &&
+        S.land.filter(n=>n!==c&&traversable(n)&&shoreExposure(n)>0&&route(b,n)).length>=2 &&
+        S.land.filter(n=>n.pile).every(n=>adjacent(n).some(([x,y])=>{const q=deck(x,y);return q!==c&&traversable(q);}))
+      )),
   );
   if (!spots.length) {
     if (available.length) {
@@ -2265,7 +2375,9 @@ function utilityWork(b) {
     }
   }
   if (!choices.length) return false;
-  const { c, access, field, mat } = choices.sort((a, z) => a.rank - z.rank)[0];
+  const choice=choices.sort((a,z)=>a.rank-z.rank).find(q=>replacementBudget(b,q.mat?[0,1]:[1,0]));
+  if(!choice)return false;
+  const { c, access, field, mat } = choice;
   S.stock[mat]--;
   const repair = c[field] !== undefined;
   job(
@@ -2337,6 +2449,8 @@ function maintain(b) {
       c.t >= 0 &&
       condition(c.health) < repairThreshold(c) &&
       S.stock[1] >= 1;
+    if(!replacementBudget(b,[1,building?1:0])&&!(condition(c.integrity)<.035||
+      (building&&[0,5].includes(c.t)&&condition(c.health)<.14)))continue;
     S.stock[0]--;
     if (building) S.stock[1]--;
     job(b, { kind: "repair", x: c.x, y: c.y, building }, access);
@@ -2411,6 +2525,7 @@ function stepBot(b, dt) {
       !fabricate(b) &&
       !maintain(b) &&
       !utilityWork(b) &&
+      !scrapyardConstruction(b) &&
       !recovery(b) &&
       !salvage(b) &&
       !hazardWork(b, false) &&
@@ -2679,8 +2794,11 @@ function stepBot(b, dt) {
   }
   if (b.job.kind === "dump") {
     const tile = deck(b.job.x, b.job.y);
+    const intoHeap=S.abandonedScrapyard&&tile?.t===-1&&tile.pile&&!tile.site&&
+      !tile.pile.reserved&&pileLoads(tile).length<5&&hazard(tile.fire)<.18&&
+      Math.abs(tile.x-b.x)+Math.abs(tile.y-b.y)===1;
     if (
-      !traversable(tile) ||
+      (!intoHeap&&!traversable(tile)) ||
       reservedTile(tile, b) ||
       occupiedByRoute(tile, b)
     ) {
@@ -2721,7 +2839,7 @@ function stepBot(b, dt) {
     return;
   }
   if (d) {
-    b.load = { shape: d.shape };
+    b.load = { shape: d.shape, uid:d.uid, source:'drift' };
     S.debris.splice(S.debris.indexOf(d), 1);
   } else b.carry = b.job.m;
   b.phase = "return";

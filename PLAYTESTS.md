@@ -766,3 +766,64 @@ version-local source. Prior version URLs remain independently playable.
 - Real suppression, not cosmetic: healthy uncontained structure collapsed after 64 simulated seconds, one finite wreck, no stock mint, both utilities lost, permanent char footprint and blocked foundation. Actual autonomous extinguish/work reduced ignition .9→.8797 before finishing at zero; 33 water streaks, 12 steam billows, bounded flames/embers and lights. After suppression, flames/jet/lights zero. Actual burning cargo has localized effects; clearing/reset removes them. Tested desktop and touch at 1200/390 without shader errors.
 - Two real uninterrupted 5400 s seeds (19 and 25): 7/8 new units, 5/6 failures, 3 live robots in each sector at the end; 57/51 land tiles; up to 33/32 traffic-worn cells, 15/22 overgrown cells, 6/5 real occupied scrap piles; 5/7 wreck bundles created, 4 each stashed and 4 each recovered. All 4 assembly stages, stages 0–4 (and stripped stage 5 in seed19), actual carried loads and carcasses rendered during the longitudinal simulation. Naturally occurring construction, destroyed Unit 01 and replacement Unit 05 were captured in seed25. No simulation economy or wear-rate change.
 - Full regression: versioning, v1 keyboard/touch movement, real winch, four identical 1800 s progression records, context restore, AUTO controls/restart, geometry, ecology, weather, new lifecycle/repair/fire tests, original v0 gameplay. Additional focused rerun after final cargo/signature/weather-light changes. Local mature 45-tile Chrome 1200/390 frame callbacks 162/161 over 3 s; p95 16.7/16.8 ms (not a physical handset or GPU throughput benchmark). No paid model calls or v0 changes.
+
+## Scrapyard arrival, auto overview and physical shoreline retrieval (2026-12-23)
+
+The initial sector is an abandoned yard, not clean bare soil. The five actual
+starting heaps contain 20–24 unique finite one-unit loads across 23 tested
+seeds. Three loads are directly recoverable; most require their actual
+processing chain. Starting inventory is still zero. All free cells,
+heap frontages and machine access remain connected, with 12–18 reachable
+shore tiles; new seed viewpoints contain both industry and a visible heap.
+After five simulated minutes of seed 19, actual abandoned load records
+decreased from 21 to 12. Existing saved worlds are not reseeded. Rejected
+material returns to reachable heaps; the narrow replacement reserve protects
+two metal and one plastic only when an operational reachable mill can make
+a replacement and the colony's remaining units are endangered. It is an
+allocation policy, not additional inventory or immortality.
+
+Natural 90-minute browser simulation, no injected stock or hazards:
+
+| Seed | Surviving robots | Births | Failures | Wrecks recovered | Result |
+|---:|---:|---:|---:|---:|---|
+| 19 | 3 | 8 | 6 | 5 | Survived |
+| 25 | 4 | 8 | 5 | 5 | Survived |
+| 777 | 0 | — | — | — | Extinct at 44m33s (baseline stranded at 33m31s) |
+
+Seeds 19/25 separately passed the full rendered lifecycle check, including
+all four real commissioning stages, all six wear stages, visible disabled
+units, finite carried loads, 30 tracked cells each, peak overgrowth 18/21,
+166/16 actual fire samples and actual recovery. Four 30-minute replays
+passed deterministic progression, no invalid or diagonal movement, and
+zero building clipping. Larger seeded rocks, irregular low debris, vegetation
+colonies, wet mineral patches and metre-scale closed piles add coherent detail
+without modifying the physical stock ledger. Five-load measured mound height
+1.355 m, one-load .437 m; sampled ground interpolation remains exact up to
+floating-point precision. Four fixture tiles had 12,681 finite triangles,
+15 precisely shared-edge vertices, and tread patches within .0101 m of ground.
+Puddles are clipped to the depressed terrain and reflect cloudy sky/rain.
+
+AUTO zoom keeps the single AUTO control; desktop wheel/plus/minus and
+actual CDP mobile pinch zoom from sensor to high orbit and back. The whole
+seed19 land footprint fits the camera at maximum zoom on 1200/390/320
+viewports (maximum projected absolute x .484/.745/.741), the selected
+robot remains visible overhead, no movement inputs are issued, and toggling
+AUTO off restores the sensor view. The old v0 restart and independent saves
+remain unchanged.
+
+Three seeded live haul checks measured maximum cargo displacements .093,
+.070 and .068 m per 25 ms; maximum pickup handoff jump less than .001 m.
+The connected hook targets a real mesh vertex, and rope samples and cargo
+vertices clear the measured terrain. The active haul is reproducible
+after save/reload and removed on transfer/reset. The float samples the
+same wave model as the rendered sea (weather severity transitions can
+differ slightly). The constrained animation is not a general physics solver.
+
+Waterline field extracted from 3,535 actual shore segments for seed19;
+directional swell/chop, localized broken surf, rain and actual cargo wakes
+are visible. Ground-depth local fog and a distance-to-island overview mask
+leave the island legible and distant periphery black. Actual host Chrome
+320/390/1200 viewport tests passed WebGL and grounded rain tests. Callback
+p95 approximately 16.7–16.8 ms in sampled desktop/mobile-view runs, not a
+physical-device benchmark. Matched before/after actual renders were checked
+at sensor/chase, with no new paid calls or external assets.

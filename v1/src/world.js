@@ -1,4 +1,4 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject} from './terrain.js?v=lifecycle4';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject} from './terrain.js?v=scrapyard1';
 import {createEcologyView} from './ecology-view.js?v=relief3';
 import {createFireView} from './fire-view.js?v=lifecycle4';
 // All positions derive from the running colony: one simulation tile is four metres.
@@ -10,6 +10,18 @@ const add=(a,b)=>a.map((n,i)=>n+b[i]), sub=(a,b)=>a.map((n,i)=>n-b[i]), mul=(a,s
 function hash(x,y,z=0){let n=Math.imul(x,1597334677)^Math.imul(y,3812015801)^Math.imul(z,2798796415);n=Math.imul(n^(n>>>16),2246822507);return ((n^(n>>>13))>>>0)/4294967296;}
 function random(x,y,z){let n=(hash(x,y,z)*4294967296)>>>0;return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);}
 function noise(x,y,period,seed){x=((x%period)+period)%period;y=((y%period)+period)%period;const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j;const u=a*a*(3-2*a),v=b*b*(3-2*b);return mix(mix(hash(i,j,seed),hash((i+1)%period,j,seed),u),mix(hash(i,(j+1)%period,seed),hash((i+1)%period,(j+1)%period,seed),u),v);}
+// The same wave model as the sea shader: a float is buoyant, rather than
+// sliding at an arbitrary Y independently of the rendered storm.
+const seaAt=(x,z,t,storm)=>{const a=x*.22+z*.13,b=-x*.12+z*.33;
+ return -1.5+(.66+storm*1.32)*(.30*Math.sin(a-t*1.17+.55*Math.sin(b*.39+t*.14))+
+ .18*Math.sin(b-t*1.48+.43*Math.sin(a*.42))+.095*Math.sin(x*.49-z*.37-t*1.93));};
+const smoothHaul=u=>{u=clamp(u);return u*u*(3-2*u);};
+function debrisXZ(d){
+ if(d.drift)return [d.drift.u*T,d.drift.v*T];
+ if(Number.isFinite(d.x)&&Number.isFinite(d.y))return [(d.x/32+d.y/16)*T,(d.y/16-d.x/32)*T];
+ if(Number.isFinite(d.shoreX)){const v=DIR[d.shoreSide||0];return[(d.shoreX+.65*v[0])*T,(d.shoreY+.65*v[1])*T];}
+ return null;
+}
 const choice=(r,arr)=>arr[Math.floor(r()*arr.length)];
 const wearStage=(h=1,salvaged=false)=>h<=0?(salvaged?5:4):h<.22?3:h<.46?2:h<.72?1:0;
 function mixHex(a,b,f){const x=a.replace('#',''),z=b.replace('#','');return '#'+[0,2,4].map(i=>Math.round(mix(parseInt(x.slice(i,i+2),16),parseInt(z.slice(i,i+2),16),f)).toString(16).padStart(2,'0')).join('');}
@@ -489,7 +501,17 @@ function smallMachines(THREE,mats,cache,kind,seed=0){
    if(seed%3!==1)scrapObject(B,(r()<.5?-.28:.28),.018,(r()-.5)*.4,r,.30+r()*.18,seed%2?4:7,0);
  }
  else if(kind==='rotor'){for(let i=0;i<3;i++){const a=TAU*i/3,side=[0,-Math.sin(a),Math.cos(a)],end=[0,Math.cos(a)*1.65,Math.sin(a)*1.65],base=[0,Math.cos(a)*.21,Math.sin(a)*.21];B.poly('metal',[add(base,mul(side,-.12)),add(base,mul(side,.13)),add(end,mul(side,.024)),sub(end,mul(side,.040))],'#b2b2a1');}B.rod('metal',[-.12,0,0],[.14,0,0],.16,'#787d6f',8);}
- return B.finish(kind);
+ const mesh=B.finish(kind);
+ if(kind==='cargo'){
+   // Choose an actual low shoulder / side vertex of the generated junk, not
+   // its invisible centre. The very same attachment transfers into gripper.
+   const anchor=[0,.10,.20];let best=Infinity,winner=null;
+   mesh.traverse(o=>{const p=o.geometry?.attributes.position;if(!p)return;
+     for(let i=0;i<p.count;i++){const a=[p.getX(i),p.getY(i),p.getZ(i)],d=(a[0]-anchor[0])**2+(a[1]-anchor[1])**2*4+(a[2]-anchor[2])**2;
+       if(d<best){best=d;winner=a;}}});
+   mesh.userData.haulAnchor=winner||anchor;
+ }
+ return mesh;
 }
 export function createWorld({scene,THREE,sim}){
  const root=new THREE.Group(),moving=new THREE.Group();root.name='Afterbloom / live salvage colony';root.add(moving);scene.add(root);
@@ -527,9 +549,17 @@ export function createWorld({scene,THREE,sim}){
     vec3 R=reflect(normalize(basinPoint-cameraPosition),normalize(vec3(.022*sin(basin.x*7.2+wetClock*.7),1.,.019*cos(basin.y*6.4-wetClock*.55))));
     vec2 scud=R.xz/max(.22,R.y+.18)*2.8+basin*.044+vec2(wetClock*.012,wetClock*.003);
     float cloud=waterNoise(scud)*.64+waterNoise(scud*2.7)*.26+waterNoise(scud*6.0)*.10;
-    float f=.07+.85*pow(1.-v,3.2);
-    vec3 reflected=mix(wetSky*vec3(.49,.61,.72),wetSky*vec3(.99,1.02,1.05),smoothstep(.26,.80,cloud))*(.69+wetDay*.25)+vec3(.008,.021,.033)*wetDay;
-    outgoingLight=mix(outgoingLight*.50,reflected,f)+vec3(.055,.076,.084)*ripple*(.20+.80*wetDay);
+    // Even at normal incidence muddy water reflects diffuse storm sky;
+    // the old grazing-only blend made near puddles look like holes.
+    float f=mix(.055,.19,wetDay)+mix(.84,.61,wetDay)*pow(1.-v,3.2);
+    vec3 reflectedSky=max(wetSky,vec3(.096,.093,.088)*wetDay);
+    float cloudBand=smoothstep(.32,.67,cloud*.74+waterNoise(scud*.64+3.7)*.26);
+    vec3 reflected=mix(reflectedSky*vec3(.36,.47,.58),reflectedSky*vec3(1.16,1.23,1.30),cloudBand)*(.74+wetDay*.26);
+    // Variable reflection intensity follows the slanted cloud bank; isolated
+    // rain glints emerge from the liquid surface, not from the mud around it.
+    float shimmer=pow(clamp(.5+.5*sin(scud.x*7.1+scud.y*3.8+wetClock*.43),0.,1.),10.)*cloudBand;
+    vec3 glint=vec3(.095,.11,.105)*(ripple*(.22+1.15*wetDay)+shimmer*(.03+.15*wetDay)*f);
+    outgoingLight=mix(outgoingLight*.60,reflected,f)+glint;
     #include <opaque_fragment>`);};
 
  mats.bulb=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,color:0xfff6d8,toneMapped:false});
@@ -551,7 +581,28 @@ export function createWorld({scene,THREE,sim}){
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`});const haze=new THREE.Points(pgeo,smokeMat);haze.frustumCulled=false;haze.renderOrder=3;moving.add(haze);
- const lineCoords=new Float32Array(4*13*2*3),lineGeo=new THREE.BufferGeometry(),lineMat=new THREE.LineBasicMaterial({color:0xb0a17a});
+ const maxHauls=16,ropeSections=24,cargoScale=.65,lineCoords=new Float32Array(maxHauls*ropeSections*2*3),lineGeo=new THREE.BufferGeometry(),lineMat=new THREE.LineBasicMaterial({color:0x8e8976});
+ const hookMat=new THREE.MeshStandardMaterial({color:0x998f7b,roughness:.58,metalness:.65});
+ const hookPath=new THREE.CatmullRomCurve3([[0,0,0],[-.05,.014,0],[-.067,.06,0],[-.018,.097,0],[.018,.073,0],[.018,.145,0]].map(p=>new THREE.Vector3(...p)));
+ const hookGeo=new THREE.TubeGeometry(hookPath,13,.016,5,false),eyeGeo=new THREE.TorusGeometry(.026,.009,5,10);
+ const hooks=Array.from({length:maxHauls},()=>{const g=new THREE.Group(),j=new THREE.Mesh(hookGeo,hookMat),eye=new THREE.Mesh(eyeGeo,hookMat);
+   eye.position.set(.018,.161,0);g.add(j,eye);g.name='Salvage grappling hook';g.visible=false;moving.add(g);return g;});
+ const eyeLocal=new THREE.Vector3(.018,.161,0),gripLocal=new THREE.Vector3(.265,.163,-.671),up=new THREE.Vector3(0,1,0);
+ const hauls=[],haulSupportCache=new WeakMap();
+ function gripping(g){g.updateMatrixWorld(true);return g.localToWorld(gripLocal.clone());}
+ function groundAt(x,z){ // do not mistake sampleTerrainHeight's outside-map 0 for dry land
+   const cx=Math.round(x/T),cz=Math.round(z/T);
+   if(terrainCells.has(cx+','+cz))return surfaceHeight(x,z);
+   return -Infinity;
+ }
+ function supportAt(x,z,t,storm){return Math.max(groundAt(x,z)+.014,seaAt(x,z,t,storm)+.035);}
+ function carryPose(model,robot){
+   const grip=gripping(robot);
+   model.scale.setScalar(cargoScale);
+   model.rotation.set(0,robot.rotation.y,0);
+   const anchor=new THREE.Vector3(...model.userData.haulAnchor).multiplyScalar(cargoScale).applyQuaternion(model.quaternion);
+   return {grip,center:grip.clone().sub(anchor)};
+ }
  lineGeo.setAttribute('position',new THREE.BufferAttribute(lineCoords,3).setUsage(THREE.DynamicDrawUsage));const ropes=new THREE.LineSegments(lineGeo,lineMat);ropes.frustumCulled=false;moving.add(ropes);
  const disposeGeo=g=>g?.traverse(o=>{if(o.geometry)o.geometry.dispose();});
  const pileCount=c=>c.pile?1+(c.pile.more?.length||0):0;
@@ -601,6 +652,10 @@ export function createWorld({scene,THREE,sim}){
    }
    const dx=b.x-g.userData.bx,dz=b.y-g.userData.bz,movingNow=Math.hypot(dx,dz)>.0001;
    if(b===b0&&Number.isFinite(b.v1Yaw)&&!b.job&&!S.v1Auto)g.rotation.y=b.v1Yaw;else if(movingNow)g.rotation.y=Math.atan2(-dx,-dz);
+   if(b.job?.kind==='haul'&&b.phase==='work'&&health>0){
+    const d=S.debris.find(q=>q.uid===b.job.uid&&q.hooked),p=d&&debrisXZ(d);
+    if(p)g.rotation.y=Math.atan2(b.x*T-p[0],b.y*T-p[1]);
+   }
    const x=b.x*T,z=b.y*T,gy=surfaceHeight(x,z),sn=Math.sin(g.rotation.y),cs=Math.cos(g.rotation.y),span=.34,side=l.ear===1?1:-1;
    const pitch=Math.atan2(surfaceHeight(x-span*sn,z-span*cs)-surfaceHeight(x+span*sn,z+span*cs),span*2);
    const roll=Math.atan2(surfaceHeight(x+span*cs,z-span*sn)-surfaceHeight(x-span*cs,z+span*sn),span*2);
@@ -608,13 +663,16 @@ export function createWorld({scene,THREE,sim}){
    g.rotation.order='YXZ';g.rotation.x=clamp(pitch,-.35,.35)+(health<=0?-.12:limp*.7);
    g.position.set(x,gy-.031+(health>0&&movingNow?Math.max(-.008,limp*.35):health<=0?-.04:0),z);
    g.rotation.z=health>0?clamp(roll,-.35,.35)+side*(.15*(1-health)+limp):side*.66;
-   g.userData.bx=b.x;g.userData.bz=b.y;g.visible=b!==b0||!sim.firstPerson||health<=0;
+   g.userData.bx=b.x;g.userData.bz=b.y;g.visible=b!==b0||!sim.firstPerson||health<=0||!!((S.v1Auto||sim.manual.pending==="auto")&&S.v1AutoZoom>0);
    // Carried finite material is attached to the actual working gripper, not
    // an extra resource object. The load vanishes only when the ledger moves it.
    if(health>0&&b.load){
     loadIds.add(id);const raw=(b.load.shape??b.load.uid??0)%32,shape=b.load.source==='robot'?raw-raw%8+3:b.load.source==='building'?raw-raw%8+6:raw,uid=b.load.uid??b.load.shape??0;let o=carried.get(id);
     if(!o||o.uid!==uid){if(o)moving.remove(o.g);const model=prefab('cargo',shape);o={g:model,uid};carried.set(id,o);moving.add(model);}
-    o.g.position.set(x+.27*cs-.51*sn,gy+.23,z-.27*sn-.51*cs);o.g.rotation.set(.16,g.rotation.y+.29,-.12);o.g.scale.setScalar(.55);
+    const pose=carryPose(o.g,g);o.g.position.copy(pose.center);
+    // First-person camera needs the same physical gripped load, even though
+    // its own chassis is purposefully hidden in sensor view.
+    o.g.visible=true;
    }
    // Actual paid fabrication work gradually assembles a neutral chassis on
    // the real accessible deck; it becomes a uniquely designed unit only
@@ -631,7 +689,7 @@ export function createWorld({scene,THREE,sim}){
   for(const [k,g] of actors)if(!units.has(k)){actors.delete(k);retire(g);}
   for(const [k,o] of carried)if(!loadIds.has(k)){moving.remove(o.g);carried.delete(k);}
   for(const [k,o] of assembly)if(!assemblyIds.has(k)){moving.remove(o.g);assembly.delete(k);}
-  let count=0,ropeCount=0;const put=(p,r,col,s)=>{if(count>=maxHaze)return;particles.set(p,count*3);tint.set(col,count*3);psize[count]=r;aOpacity[count]=s;count++;};
+  let count=0,ropeCount=0,hookCount=0;hauls.length=0;for(const h of hooks)h.visible=false;const put=(p,r,col,s)=>{if(count>=maxHaze)return;particles.set(p,count*3);tint.set(col,count*3);psize[count]=r;aOpacity[count]=s;count++;};
   for(const [j,p] of stacks.entries())for(let i=0;i<10;i++){let u=(clock*.14+i*.10+j*.17)%1;put([p[0]+u*u*2.5,p[1]+u*2.85,p[2]+u*.58+Math.sin(i*1.11+clock*.43)*u*.18],.45+u*1.35,[.12,.14,.132],.14*Math.sin(PI*u));}
   for(const b of bots)if(b.phase==='work'&&['build','repair','pave','powerline','pipeline','fabricate'].includes(b.job?.kind)&&(Math.sin(clock*4.1+b.unitId)>0)){const ex=b.x*T,ez=b.y*T,ey=surfaceHeight(ex,ez);for(let j=0;j<4;j++){const u=(clock*1.8+j*.23)%1;put([ex+.28+u*.70*Math.cos(j*2.27),ey+.50+u*.5-u*u*.86,ez+.32+u*.49*Math.sin(j*2.27)],.04*(1-u*.6),[1,.57,.11],.85*(1-u));}}
   for(const b of bots)if((b.health??1)>0&&(b.health??1)<.46&&b.job){
@@ -642,16 +700,68 @@ export function createWorld({scene,THREE,sim}){
   }
   ecology.update(clock);
   const goods=new Set();for(const d of S.debris||[]){const id=d.uid??d;goods.add(id);let g=cargo.get(id);if(!g){g=prefab('cargo',(d.shape??d.uid??0)%32);cargo.set(id,g);moving.add(g);}
-   let x=0,z=0;const drift=d.drift;if(drift){x=drift.u*T;z=drift.v*T;}else if(Number.isFinite(d.x)&&Number.isFinite(d.y)){x=(d.x/32+d.y/16)*T;z=(d.y/16-d.x/32)*T;}else if(Number.isFinite(d.shoreX)){const vec=DIR[d.shoreSide||0];x=(d.shoreX+.65*vec[0])*T;z=(d.shoreY+.65*vec[1])*T;}else{g.visible=false;continue;}
-   const phase=clock+.23*(d.uid||0),w=-1.46+Math.sin(x*.22+z*.13-clock*1.17+.55*Math.sin((-x*.12+z*.33)*.39+clock*.14))*.24+.10*Math.sin(-x*.12+z*.33-clock*1.48);
-   const b=d.hooked?bots.find(b=>b.job?.kind==='haul'&&b.job.uid===d.uid&&b.phase==='work'):null;let y=w;
-   if(b&&ropeCount+13*2<=lineCoords.length/3){const k=clamp(((b.time||0)-.18)/.82),pull=k*k*(3-2*k),cast=clamp((b.time||0)/.18),dx=x-b.x*T,dz=z-b.y*T,l=Math.hypot(dx,dz)||1,gr=[b.x*T+dx/l*.39,surfaceHeight(b.x*T,b.y*T)+.40,b.y*T+dz/l*.39];x=mix(x,gr[0],pull);z=mix(z,gr[2],pull);y=mix(y,gr[1],pull);const end=[mix(gr[0],x,cast),mix(gr[1],y,cast),mix(gr[2],z,cast)];let p=gr;for(let j=1;j<=12;j++){let f=j/12,q=gr.map((a,i)=>mix(a,end[i],f));q[1]-=.16*(1-pull)*Math.sin(PI*f);lineCoords.set(p,ropeCount++*3);lineCoords.set(q,ropeCount++*3);p=q;}}
-   g.visible=true;g.position.set(x,y,z);g.rotation.set(.09*Math.sin(phase*.74),.49*(d.shape??1),.095*Math.sin(phase*.64));}
+   const origin=debrisXZ(d);if(!origin){g.visible=false;continue;}
+   const [sx,sz]=origin,phase=clock+.23*(d.uid||0),rot=.49*(d.shape??1);
+   g.scale.setScalar(cargoScale);g.rotation.set(.055*Math.sin(phase*.74),rot,.068*Math.sin(phase*.64));
+   g.position.set(sx,seaAt(sx,sz,clock,storm)-.025,sz);g.visible=true;
+   const b=d.hooked?bots.find(b=>b.job?.kind==='haul'&&b.job.uid===d.uid&&b.phase==='work'&&(b.health??1)>0):null;
+   const robot=b&&actors.get(b.unitId??b);
+   if(!robot||hookCount>=maxHauls)continue;
+   const progress=clamp(b.time||0),castEnd=.17,cast=clamp(progress/castEnd),pull=smoothHaul((progress-.49)/.51);
+   // A single stable, actual robot transform supplies the winch mouth.
+   // Debris remains stationary during hook payout; only a latched line moves it.
+   const originalRotation=g.quaternion.clone(),initialY=g.position.y,dest=carryPose(g,robot),start=new THREE.Vector3(sx,initialY,sz);
+   const finishRotation=g.quaternion.clone();g.quaternion.copy(originalRotation).slerp(finishRotation,pull);
+   g.position.copy(start).lerp(dest.center,pull);
+   // The shore is a tall basalt / steel edge, so reel first lifts the
+   // bundle vertically against the face before dragging it across the deck.
+   // Evaluate the swept footprint along the pull path *before* crossing the
+   // edge instead of switching instantly from ocean Y to deck Y.
+   const vx=dest.center.x-sx,vz=dest.center.z-sz,L=Math.hypot(vx,vz)||1;
+   // Static terrain and origin stay fixed during a haul. Recompute only
+   // after terrain replacement or a meaningful change to the gripper.
+   let record=haulSupportCache.get(d);
+   if(!record||record.terrain!==terrainCells||Math.hypot(vx-record.vx,vz-record.vz)>.035){
+     let ground=-Infinity;
+     for(let j=0;j<=8;j++)for(const side of [-.28,0,.28]){
+       const f=j/8,a=sx+vx*f-vz/L*side,c=sz+vz*f+vx/L*side;
+       ground=Math.max(ground,groundAt(a,c));
+     }
+     record={terrain:terrainCells,vx,vz,ground};haulSupportCache.set(d,record);
+   }
+   const ground=record.ground;
+   const highest=Math.max(dest.center.y+.035,Number.isFinite(ground)?ground+.055:dest.center.y);
+   const hoist=smoothHaul((progress-castEnd)/(.54-castEnd));
+   const settle=smoothHaul((progress-.86)/.14);
+   const supportY=mix(initialY,highest,hoist);
+   g.position.y=mix(supportY,dest.center.y,settle);
+   // Match the exact mesh vertex throughout casting, tension and transfer.
+   g.updateMatrixWorld(true);const attach=g.localToWorld(new THREE.Vector3(...g.userData.haulAnchor)),grip=dest.grip;
+   const hook=hooks[hookCount++],tip=grip.clone().lerp(attach,smoothHaul(cast));
+   if(progress<castEnd)tip.y+=Math.sin(PI*cast)*Math.min(.45,.18+grip.distanceTo(attach)*.10);
+   hook.position.copy(tip);const toward=grip.clone().sub(tip);
+   hook.quaternion.setFromUnitVectors(up,toward.lengthSq()>1e-7?toward.normalize():up);
+   hook.visible=progress>.002&&progress<.9999;hook.updateMatrixWorld(true);
+   const eye=hook.localToWorld(eyeLocal.clone());
+   // Catenary-like slack at payout, drawn taut during loaded drag; a wet
+   // cable can sag to, but not cut through, the rendered ground or water.
+   const span=grip.distanceTo(eye),sag=span*(progress<castEnd?.15*(1-cast)+.045:.012+.025*(1-hoist));
+   let prev=grip,cable=[];
+   if(hook.visible&&span>.02)for(let j=1;j<=ropeSections;j++){
+     const f=j/ropeSections,q=grip.clone().lerp(eye,f);
+     const free=q.y-4*f*(1-f)*sag;
+     // Endpoints are exact attachment transforms; no artificial floor lift
+     // at the two endpoints. Only intermediate cable is constrained.
+     if(j<ropeSections)q.y=Math.max(free,supportAt(q.x,q.z,clock,storm));
+     cable.push(q.toArray());lineCoords.set(prev.toArray(),ropeCount++*3);lineCoords.set(q.toArray(),ropeCount++*3);prev=q;
+   }
+   hauls.push({uid:d.uid,robot:b.unitId,progress,pull,grip:grip.toArray(),hook:tip.toArray(),anchor:attach.toArray(),eye:eye.toArray(),cargo:g.position.toArray(),target:dest.center.toArray(),span,sag,ground,castEnd,cable});
+  }
   for(const [k,g] of cargo)if(!goods.has(k)){moving.remove(g);cargo.delete(k);}
   fireView.update(clock);
   pgeo.setDrawRange(0,count);for(const k of Object.keys(pgeo.attributes))pgeo.attributes[k].needsUpdate=true;smokeMat.uniforms.tick.value=clock;
   lineGeo.setDrawRange(0,ropeCount);lineGeo.attributes.position.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,ecology,fireView,get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,ecology,fireView,get haulPhysics(){return hauls.map(h=>({...h}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();hookGeo.dispose();eyeGeo.dispose();hookMat.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
 }

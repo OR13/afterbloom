@@ -33,23 +33,29 @@ function initialV1(seed) {
   const center=buildings.reduce((v,c)=>({x:v.x+c.x/buildings.length,y:v.y+c.y/buildings.length}),{x:0,y:0});
   // Begin in a real unobstructed yard with a useful view of the factory
   // cluster. It is a seeded physical starting point, not a free camera.
-  const candidates=S.land.filter(c=>traversable(c)&&route(b,c)).map(c=>{
-    const distance=Math.hypot(c.x-center.x,c.y-center.y);
-    const nearest=Math.min(...buildings.map(k=>Math.hypot(c.x-k.x,c.y-k.y)));
-    const targetYaw=Math.atan2(c.x-center.x,c.y-center.y);
-    let views=0;
-    for(const k of buildings){
-      const yaw=Math.atan2(c.x-k.x,c.y-k.y);
-      const angle=Math.abs(Math.atan2(Math.sin(yaw-targetYaw),Math.cos(yaw-targetYaw)));
-      if(angle<.56)views++;
-    }
-    const score=views*2.1-Math.abs(distance-3.1)*1.4+Math.min(2,nearest)*.8+(c.road?.3:0);
-    return {c,score,distance,nearest};
-  }).filter(q=>q.distance>1.7&&q.distance<5.0&&q.nearest>1.3)
-    .sort((a,z)=>z.score-a.score);
+  const heaps=S.land.filter(c=>c.pile?.abandoned);
+  const heading=(c,q)=>Math.atan2(c.x-q.x,c.y-q.y), angle=(u,v)=>Math.abs(Math.atan2(Math.sin(u-v),Math.cos(u-v)));
+  const sight=(c,q)=>{
+    const length=Math.hypot(q.x-c.x,q.y-c.y),steps=Math.max(3,Math.ceil(length*5));
+    for(let j=1;j<steps;j++){const x=Math.round(c.x+(q.x-c.x)*j/steps),y=Math.round(c.y+(q.y-c.y)*j/steps),d=deck(x,y);if(d&&d!==c&&d!==q&&d.t>=0&&!d.site)return false;}
+    return true;
+  };
+  const candidates=S.land.filter(c=>traversable(c)&&route(b,c)).flatMap(c=>{
+    const distance=Math.hypot(c.x-center.x,c.y-center.y),nearest=Math.min(...buildings.map(k=>Math.hypot(c.x-k.x,c.y-k.y)));
+    if(distance<=1.7||distance>=5.0||nearest<=1.3)return [];
+    const visibleNearbyHeaps=heaps.filter(k=>Math.hypot(c.x-k.x,c.y-k.y)>=1.2&&Math.hypot(c.x-k.x,c.y-k.y)<4.5&&sight(c,k));
+    const targets=[center,...buildings,...visibleNearbyHeaps.flatMap(k=>buildings.map(q=>({x:k.x*.55+q.x*.45,y:k.y*.55+q.y*.45})))];
+    return targets.map(target=>{
+      const yaw=heading(c,target);
+      const views=buildings.filter(k=>angle(heading(c,k),yaw)<.56&&sight(c,k)).length;
+      const visibleHeaps=heaps.filter(k=>{const d=Math.hypot(c.x-k.x,c.y-k.y);return d>=1.2&&d<4.9&&angle(heading(c,k),yaw)<.58&&sight(c,k);});
+      const foreground=visibleHeaps.length?Math.min(...visibleHeaps.map(k=>Math.abs(Math.hypot(c.x-k.x,c.y-k.y)-2.35))):3;
+      const score=(views*3.0)+Math.min(3,visibleHeaps.length)*2.15-foreground*1.35-Math.abs(distance-3.1)*1.1+Math.min(2,nearest)*.65+(c.road?.3:0);
+      return {c,yaw,score,views,heaps:visibleHeaps.length};
+    });
+  }).sort((a,z)=>{const ar=a.views>0&&a.heaps>0,br=z.views>0&&z.heaps>0;return Number(br)-Number(ar)||z.score-a.score;});
   if(candidates.length){b.x=candidates[0].c.x;b.y=candidates[0].c.y;}
-  const dx=center.x-b.x,dz=center.y-b.y;
-  manual.firstPerson=true;manual.yaw=Math.atan2(-dx,-dz);manual.pitch=0.10;
+  manual.firstPerson=true;manual.yaw=candidates[0]?.yaw??heading(b,center);manual.pitch=0.06;
   b.v1Yaw=manual.yaw;S.v1Yaw=manual.yaw;S.v1Pitch=manual.pitch;
   manual.pending=null;
   save();
@@ -120,7 +126,7 @@ function takeWork(b) {
     nearest.d.claimed=true;job(b,{kind:"haul",uid:nearest.d.uid},nearest.c);
     signal("WINCH / RECOVERY");return true;
   }
-  if(fabricate(b)||maintain(b)||utilityWork(b)||recovery(b)||salvage(b)||
+  if(fabricate(b)||maintain(b)||utilityWork(b)||scrapyardConstruction(b)||recovery(b)||salvage(b)||
     hazardWork(b,false)||construct(b)||refine(b)||pave(b))return true;
   intercept(b);
   if(!b.job)signal("NO ACCESSIBLE WORK");

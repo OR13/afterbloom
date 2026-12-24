@@ -1,6 +1,7 @@
 // Metres, Y-up. Shared global lattice, so adjacent generated tiles cannot open
 // cracks during growth. Physical relief, foundations, and crawler support share
 // this exact surface, not independent visual and collision heightfields.
+const liteVisual=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
 const TILE=4, N=14, STEP=TILE/N, TAU=Math.PI*2, DIR=[[0,-1],[1,0],[0,1],[-1,0]];
 const mix=(a,b,t)=>a+(b-a)*t, clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 function H(x,z,s){let a=Math.imul(x|0,1597334677)^Math.imul(z|0,3812015801)^Math.imul(s|0,2798796415);a=Math.imul(a^(a>>>16),2246822507);return ((a^(a>>>13))>>>0)/4294967296;}
@@ -24,6 +25,7 @@ function stone(B,x,y,z,rx,ry,rz,r,tone,kind='rock',crawlerSupport=null){
  if(crawlerSupport){polys.push(cap);const vertices=[...base,...rim,...top],tris=polys.flatMap(p=>p.slice(1,-1).map((v,i)=>[p[0],v,p[i+2]]));crawlerSupport.push({xmin:Math.min(...vertices.map(p=>p[0])),xmax:Math.max(...vertices.map(p=>p[0])),zmin:Math.min(...vertices.map(p=>p[2])),zmax:Math.max(...vertices.map(p=>p[2])),tris});}
 
 }
+const numAge=(age,when)=>Number.isFinite(age)?age-when:1000;
 const get=(cells,i,j)=>cells.get(i+','+j);
 const floorTile=v=>Math.floor((v+N/2)/N);
 function cellAround(cells,i,j){return get(cells,floorTile(i),floorTile(j));}
@@ -83,8 +85,8 @@ export function foundationHeight(c,cells,seed){
  return c?relief(c.x*TILE,c.y*TILE,seed):0;
 }
 function basin(c,seed){
- if(!c||c.t>=0||c.pile||c.site||c.born!==undefined||H(c.x,c.y,seed+887)>.88)return null;
- const r=rand(c.x,c.y,seed+981),angle=r()*TAU,rx=.65+r()*.29,rz=.42+r()*.24,phase=r()*TAU;
+ if(!c||c.t>=0||c.pile||c.site||c.born!==undefined||H(c.x,c.y,seed+887)>.94)return null;
+ const r=rand(c.x,c.y,seed+981),angle=r()*TAU,rx=.72+r()*.38,rz=.48+r()*.31,phase=r()*TAU;
  // Prefer natural lee pockets at the shoulders, keeping primary traversal
  // lines open. Evaluate all four quadrants in the actual coarse relief.
  let best=null;
@@ -92,7 +94,7 @@ function basin(c,seed){
    const x=c.x*TILE+sx*(.67+r()*.13),z=c.y*TILE+sz*(.67+r()*.13);
    let rim=Infinity,crest=-Infinity;
    for(let i=0;i<16;i++){const a=i*TAU/16,u=Math.cos(a)*rx*1.03,v=Math.sin(a)*rz*1.03,yy=relief(x+u*Math.cos(angle)-v*Math.sin(angle),z+u*Math.sin(angle)+v*Math.cos(angle),seed);rim=Math.min(rim,yy);crest=Math.max(crest,yy);}
-   const score=(crest-rim)+r()*.095;if(!best||score<best.score)best={x,z,angle,rx,rz,phase,level:rim-.030,depth:.065+r()*.039,score};
+   const score=(crest-rim)+r()*.095;if(!best||score<best.score)best={x,z,angle,rx,rz,phase,level:rim-.030,depth:.094+r()*.043,score};
  }
  return best.score>.79?null:best;
 }
@@ -199,7 +201,7 @@ export function sampleCrawlerHeight(x,z,cells,seed){
 function tuft(B,x,y,z,r,strength,wet,overgrown,burn=0){
  const stemColors=burn>.30?['#51483b','#494638','#444839','#5a5141']:wet?['#596041','#535d42','#65664b','#404c38']:['#646148','#58604a','#515943','#68664a'];
  const leafColors=burn>.30?['#63523b','#5c573c','#4b4b34','#7a674b']:wet?['#626e46','#5c6948','#46563b','#80784e']:['#646a48','#747353','#515c42','#85734d'];
- const count=overgrown?10+Math.floor(strength*6):6+Math.floor(strength*6),scale=overgrown?.26+.26*strength:.14+.27*strength;
+ const count=Math.max(5,Math.floor((overgrown?10+Math.floor(strength*6):6+Math.floor(strength*6))*(liteVisual?.74:1))),scale=overgrown?.26+.26*strength:.14+.27*strength;
  const base=[x,y,z];
  function frond(a,h,reach,w,col){
    const cs=Math.cos(a),sn=Math.sin(a),side=[-sn,0,cs],leaf=(u,v)=>[x+cs*u+side[0]*v,y,z+sn*u+side[2]*v];
@@ -215,7 +217,7 @@ function tuft(B,x,y,z,r,strength,wet,overgrown,burn=0){
  for(let j=0;j<count;j++){const a=angle+TAU*j/count+r()*.65,h=scale*(.42+r()*.69),reach=h*(.28+r()*.83),w=(overgrown?.013:.006)+r()*.014;
    frond(a,h,reach,w,choice(r,leafColors));}
  // Bushier coastal scrub, plant silhoutte and secondary articulated leaves.
- if(overgrown){for(let k=0;k<3;k++){
+ if(overgrown){for(let k=0;k<(liteVisual?2:3);k++){
   const a=angle+k*TAU/3,dx=Math.cos(a),dz=Math.sin(a),h=scale*(.66+r()*.33),P=[x+dx*.087,y+h*.55,z+dz*.087],Q=[x+dx*.17,y+h,z+dz*.17];
   B.rod('detail',base,P,.009,choice(r,stemColors),4);B.rod('detail',P,Q,.006,choice(r,stemColors),3);
   for(const s of [-1,1]){const side=[-dz*s,0,dx*s],m=[P[0]+dx*.045+side[0]*.048,P[1]+.035,P[2]+dz*.045+side[2]*.048],tip=[m[0]+side[0]*.074,m[1]+.032,m[2]+side[2]*.074],u=[m[0]-dx*.025,m[1]-.008,m[2]-dz*.025],v=[m[0]+dx*.028,m[1]+.01,m[2]+dz*.028];B.tri('detail',P,u,m,choice(r,leafColors));B.tri('detail',P,m,v,choice(r,leafColors));B.tri('detail',u,tip,m,choice(r,leafColors));B.tri('detail',m,tip,v,choice(r,stemColors));}
@@ -273,8 +275,9 @@ function drawTracks(B,ground,roads,seed,c,deck){
 // is transformed around a measured base so support comes from sampled terrain.
 // Never creates a stock entry: pile mass/readable models are views of the
 // simulation's existing load records and any purely decorative edge litter.
-export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0){
- const a=r()*TAU,co=Math.cos(a),si=Math.sin(a),P=([u,h,v])=>[x+size*(u*co-v*si),y+size*h,z+size*(u*si+v*co)];
+export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0){
+ const a=r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(tilt),st=Math.sin(tilt);
+ const P=([u,h,v])=>{const Y=h*ct-v*st,V=h*st+v*ct;return [x+size*(u*co-V*si),y+size*Y,z+size*(u*si+V*co)];};
  const oxide=burn>.45?'#493d33':choice(r,['#815c41','#806751','#72786a','#62645a','#667376']);
  const trim=burn>.45?'#35332c':'#77766a',dark='#333c39',rubber='#242b29',black='#202623';
  function solid(k,A,C,col){const pts=[...A,...C],mid=pts.reduce((a,b)=>a.map((v,i)=>v+b[i]/pts.length),[0,0,0]);
@@ -312,11 +315,149 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0){
   box(-.29,.018,-.23,.58,.28,.46,oxide);box(-.23,.298,-.18,.46,.022,.36,trim);
   for(let j=0;j<3;j++)box(-.24,.067+j*.074,.229,.48,.023,.025,dark);
   for(const u of [-.171,.171])rod([u,.015,.22],[u,.321,.23],.017,dark,4);
+ }else if(type===8){ // torn synthetic refuse sack, folded seam and knotted neck
+  const tone=burn>.45?'#34312b':choice(r,['#393d32','#45493e','#505347','#3e4946','#555344']),n=8;
+  const A=[],M=[],C=[];for(let j=0;j<n;j++){const a=j*TAU/n,k=.79+r()*.18;
+    A.push([Math.cos(a)*.25*k,.018,Math.sin(a)*.20*k]);M.push([Math.cos(a)*.30*k,.14+r()*.045,Math.sin(a)*.24*k]);
+    C.push([Math.cos(a)*.17*k+.023,.24+r()*.052,Math.sin(a)*.12*k-.024]);}
+  solid('detail',A,M,tone);solid('detail',M,C,tone);
+  for(let j=0;j<4;j++)rod(M[j*2],C[j*2],.009,burn>.45?'#554e40':'#65665a',3,'detail');
+  rod([.023,.26,-.024],[.052,.34,-.041],.052,tone,5,'detail');
+  rod([.027,.303,-.041],[.078,.308,-.036],.018,'#74705b',3,'detail');
+ }else if(type===9){ // crushed appliance carcass — broken enamel side plates and grille
+  const lo=[[-.40,.025,-.25],[.33,.018,-.22],[.39,.026,.20],[-.29,.015,.24]],hi=[[-.30,.25,-.19],[.23,.17,-.23],[.29,.20,.13],[-.26,.29,.17]];
+  solid('metal',lo,hi,oxide);box(-.27,.08,.20,.48,.13,.026,dark);
+  for(let i=0;i<6;i++)rod([-.24+i*.07,.10,.227],[-.24+i*.07,.19,.224],.012,trim,3,'detail');
+  const p0=[-.36,.05,-.22],p1=[-.22,.33,-.22],p2=[.21,.28,-.23],p3=[.37,.09,-.21];B.poly('metal',[p0,p1,p2,p3].map(P),choice(r,['#77796d','#706b59','#626a61']));
+ }else if(type===10){ // torn tarpaulin and sheet fragments, low noninteractive litter
+  const A=[[-.39,.012,-.18],[-.16,.034,-.27],[.16,.025,-.17],[.40,.014,.02],[.22,.06,.22],[-.16,.045,.28],[-.37,.011,.12]],center=[-.02,.087,.015],tone=burn>.45?'#4a4034':choice(r,['#555a4c','#716957','#474f49','#555747']);
+  for(let j=0;j<A.length;j++)B.tri('detail',P(center),P(A[j]),P(A[(j+1)%A.length]),j%3===0?'#5e5a49':tone);
+  rod(A[2],center,.008,'#78715f',3,'detail');rod(A[5],center,.008,'#343b35',3,'detail');
+ }else if(type===11){ // crushed short cans, snapped cable and industrial bottle
+  rod([-.23,.042,-.08],[-.09,.055,-.04],.050,oxide,6);rod([-.10,.055,-.04],[-.084,.055,-.04],.045,trim,6);
+  rod([.08,.039,.13],[.27,.048,.13],.039,'#545b51',5);rod([.27,.048,.13],[.317,.043,.13],.019,'#7e826d',5);
+  rod([-.28,.017,.20],[.015,.033,.02],.013,rubber,4,'detail');rod([.015,.033,.02],[.28,.014,-.18],.014,rubber,4,'detail');
  }else { // snapped tubular frame, flanges & loose cabling
   for(let j=0;j<3;j++){const z=-.23+j*.21;rod([-.37,.10,z],[.29,.13,z+.04],.047,oxide,7);rod([.29,.13,z+.04],[.315,.13,z+.04],.061,trim,8);}
   rod([-.28,.08,-.26],[-.23,.18,.23],.035,trim,5);rod([.14,.06,-.23],[.21,.115,.27],.027,dark,5);
  }
  function oxidE(){return burn>.45?'#493e32':trim;}
+}
+// Heap geometry is a view of actual blocked pile loads. Fine crushed waste
+// forms the compacted mass; recognizable components are nested into its
+// sampled upper surface. Taking, burning or clearing a load changes volume.
+function wasteType(entry,r){
+ const k=String(entry.kind||'').toLowerCase();
+ if(entry.origin==='robot'||k.includes('chassis')||k.includes('motor'))return 3;
+ if(entry.origin==='building'||k.includes('filter'))return 6;
+ if(k.includes('glass')||k.includes('glazing')||k.includes('monitor'))return 0;
+ if(k.includes('drum')||k.includes('canister'))return 1;
+ if(k.includes('polymer')||k.includes('resin'))return 8;
+ if(k.includes('board'))return 5;
+ if(k.includes('fitting')||k.includes('conduit')||k.includes('wiring'))return 7;
+ if(k.includes('plate')||k.includes('laminate'))return 4;
+ return Math.floor(r()*10);
+}
+function drawHeap(B,c,cells,seed){
+ const x=c.x*TILE,z=c.y*TILE,entries=[c.pile,...(c.pile.more||[])];
+ const actual=entries.filter(Boolean),headFuel=clamp(c.pile.fuel??1),mass=actual.reduce((n,q)=>n+Math.max(.12,clamp(q.fuel??1))*(.45+.55*headFuel),0);
+ const visible=actual.slice(0,8),scale=clamp(Math.sqrt(mass),.42,2.62),radius=clamp(.39+scale*.52,.53,1.59),height=clamp(.15+Math.pow(mass,.83)*.30,.20,1.47);
+ const r=rand(c.x,c.y,seed+345032),angle=r()*TAU,CX=x+(r()-.5)*.16,CZ=z+(r()-.5)*.16;
+ const burn=clamp(Math.max(c.fire||0,1-headFuel)),palette=burn>.48?['#34342d','#40392f','#4b4032','#48453b','#363e38']:['#45493f','#5a5546','#565e55','#65503c','#4b5046','#4b554e','#70614d'];
+ const core=[];
+ function face(a,b,d,col){
+   B.tri('detail',a,b,d,col);core.push([a,b,d]);
+   // Compressed refuse is not homogeneous stone: broken sheet edges,
+   // oxide patches, torn dark polymer and circuit flakes cover its facets.
+   // All tiny pieces are fixed to the actual sloping side, not floating.
+   const fragments=liteVisual?3:5;
+   for(let k=0;k<fragments;k++){
+    const u=.12+r()*.57,v=.07+r()*(.81-u),span=.06+r()*.17;
+    const P=(j,l,h=.008)=>[a[0]+(b[0]-a[0])*j+(d[0]-a[0])*l,a[1]+(b[1]-a[1])*j+(d[1]-a[1])*l+h,a[2]+(b[2]-a[2])*j+(d[2]-a[2])*l];
+    const U=Math.min(.86-v,u+span),V=Math.min(.90-U,v+span*.72);
+    if(U<=u||V<=v)continue;
+    const p0=P(u,v),p1=P(U,v+.009),p2=P(U-.012,V,.021),p3=P(u+.01,V);
+    const shard=burn>.45?choice(r,['#333a33','#413d34','#514537','#62513e']):choice(r,['#323b37','#71614d','#655b4d','#777568','#715038','#444b44','#53605a']);
+    B.tri('metal',p0,p1,p2,shard);B.tri('metal',p0,p2,p3,shard);
+   }
+ }
+ function mound(cx,cz,rad,high,seedly){
+  const rr=rand(c.x,c.y,seedly),n=10,phase=rr()*TAU,rings=[];
+  const levels=[0,.28,.73,1.0],width=[1.0,.87,.51,.18];
+  const rays=Array.from({length:n},()=>.77+.28*rr());
+  for(let j=0;j<levels.length;j++){
+   const ring=[];for(let k=0;k<n;k++){
+    const a=phase+TAU*k/n,dist=rad*width[j]*rays[k]*(.91+rr()*.15),u=cx+Math.cos(a)*dist,v=cz+Math.sin(a)*dist*(.76+.13*rr());
+    const yy=sampleTerrainHeight(u,v,cells,seed)+(j===0?-.018:high*levels[j]*(.80+.22*rr()));
+    ring.push([u,yy,v]);
+   }rings.push(ring);
+  }
+  for(let j=0;j<rings.length-1;j++)for(let k=0;k<n;k++){
+   const l=(k+1)%n,a=rings[j][k],b=rings[j][l],d=rings[j+1][k],e=rings[j+1][l],col=choice(rr,palette);
+   face(a,d,b,col);face(b,d,e,rr()<.32?choice(rr,palette):col);
+  }
+  const p=[cx+.05, sampleTerrainHeight(cx,cz,cells,seed)+high*.96,cz-.035];
+  for(let k=0;k<n;k++)face(rings.at(-1)[k],p,rings.at(-1)[(k+1)%n],choice(rr,palette));
+ }
+ mound(CX,CZ,radius,height,seed+401121);
+ if(mass>2.2){
+   const off=.47+radius*.10;
+   const u=CX+Math.cos(angle)*off,v=CZ+Math.sin(angle)*off;
+   mound(u,v,radius*.64,height*.65,seed+903319);
+ }
+ function heapY(u,v){
+  let h=sampleTerrainHeight(u,v,cells,seed);
+  for(const [p,q,r] of core){
+   const U=q[0]-p[0],V=q[2]-p[2],X=r[0]-p[0],Z=r[2]-p[2],den=U*Z-V*X;if(Math.abs(den)<1e-8)continue;
+   const a=((u-p[0])*Z-(v-p[2])*X)/den,b=(U*(v-p[2])-V*(u-p[0]))/den;
+   if(a>=-1e-5&&b>=-1e-5&&a+b<=1.00001)h=Math.max(h,p[1]+a*(q[1]-p[1])+b*(r[1]-p[1]));
+  }return h;
+ }
+ const placed=[];
+ for(const [j,entry] of visible.entries()){
+  const id=entry.uid??entry.shape??j,pr=rand(c.x,c.y,seed+39121+id*719),fuel=clamp(entry.fuel??1),heat=clamp(Math.max(burn,1-fuel));
+  const hero=wasteType(entry,pr),count=3+Math.floor(fuel*3);
+  for(let k=0;k<count;k++){
+   const rr=rand(c.x,c.y,seed+96217+id*767+k*257),baseAngle=angle+j*TAU/Math.max(1,visible.length)+k*2.399963,outer=k===0? .58+rr()*.17:k===1?.18+rr()*.25:k===2?.82+rr()*.15:.38+rr()*.52;
+   const type=k===0?hero:k===1?choice(rr,[0,1,2,4,8,9]):k===2?choice(rr,[4,6,7,9]):choice(rr,[4,5,7,8,10,11]);
+   const baseSize=(k===0?1.32+rr()*.45:k===1?1.03+rr()*.28:k===2?.88+rr()*.37:.51+rr()*.38);
+   const size=baseSize*(.73+.27*fuel)*(.70+.30*headFuel),objRad=[.43,.35,.32,.44,.46,.36,.38,.42,.36,.43,.40,.30][type]*size;
+   let best=null;
+   for(let a=0;a<15;a++){
+    const ang=baseAngle+(a===0?0:(rr()-.5)*TAU),rad=radius*outer*(.85+.26*rr());
+    let u=CX+Math.cos(ang)*rad,v=CZ+Math.sin(ang)*rad;
+    if(Math.max(Math.abs(u-x),Math.abs(v-z))+objRad>1.84)continue;
+    const h=heapY(u,v);
+    const sep=placed.length?Math.min(...placed.map(p=>{
+      const horizontal=Math.hypot(p.u-u,p.v-v)-p.radius-objRad;
+      return Math.max(horizontal,Math.abs(h-p.h)*.85-.15);
+    })):1;
+    const score=sep-(a*.007);if(!best||score>best.score)best={u,v,h,score};
+    if(score>.015)break;
+   }
+   if(!best||(k>1&&best.score<-.34))continue;
+   const {u,v,h}=best,tilt=(rr()-.5)*(k===1?.55:.36);
+   placed.push({u,v,h,radius:objRad});
+   scrapObject(B,u,h-.055,v,rr,size,type,heat,tilt);
+  }
+ }
+ // A low ground-level apron of fragments visibly tapers away from the
+ // accumulated mass. It is part of this same load pile, not new inventory.
+ // Long plates and torn polymer drape over the compressed faces. This
+ // breaks up the underlying core into a dense irregular junk silhouette.
+ const skins=Math.min(liteVisual?11:15,Math.ceil(mass*(liteVisual?2.4:2.8)));
+ for(let i=0;i<skins;i++){
+   const rr=rand(c.x,c.y,seed+55213+i*801),a=angle+i*2.399963,R=radius*(.47+.36*rr()),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
+   if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.46)continue;
+   const Y=heapY(U,V),sz=.67+rr()*.44;
+   scrapObject(B,U,Y-.045,V,rr,sz,choice(rr,[4,4,7,9,10]),burn,(rr()-.5)*.62);
+ }
+ const fringe=Math.min(liteVisual?16:20,Math.ceil(mass*(liteVisual?3.6:4.2)));
+ for(let i=0;i<fringe;i++){
+  const rr=rand(c.x,c.y,seed+33859+i*1823),a=angle+i*2.399963,R=radius*(1.02+rr()*.16),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
+  if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.71)continue;
+  const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11]),burn,(rr()-.5)*.16);
+ }
 }
 function damageTone(x,z,seed,c){
  const hurt=clamp(1-(c.integrity??1)),fire=clamp(Math.max(c.fire||0,c.fireCollapsedAt!==undefined?.75:0,c.coolUntil>0?hurt*.65:0,c.pile?1-(c.pile.fuel??1):0));
@@ -326,12 +467,14 @@ function damageTone(x,z,seed,c){
 }
 function terrainTone(x,z,seed,c,roads,b){
  const s=noise(x*.21,z*.21,seed+389),s2=noise(x*.62,z*.62,seed+71),s3=noise(x*4.7,z*4.7,seed+139),[road,rut]=route(x,z,roads);
- const wet=clamp((.70-s*.54-s2*.27)*1.68+rut*.24+(1-clamp(basinDist(x,z,b)))*.21);
+ const deposit=noise(x*.38+3.1,z*.38-8.4,seed+801),edgeMoist=1-smooth((basinDist(x,z,b)-.78)/.84);
+ const wet=clamp((.73-s*.53-s2*.28)*1.70+rut*.25+edgeMoist*.32+deposit*.09);
  const damp=wet*.85,grit=s3*(1-road)*.9;
  const acid=clamp(c.contamination||0),{hurt:dead,char}=damageTone(x,z,seed,c);
- const moss=clamp((noise(x*.72,z*.72,seed+678)-.43)*2.1)*(c.weeds||.03)*(1-road)*1.3;
- const mottled=.70+.30*noise(x*2.1,z*2.1,seed+441);const base=mix(78,98,s)+grit*7-damp*18-road*5*mottled-rut*13*mottled-dead*12-char*30;
- return rgb(base+5+acid*7-moss*12+char*4,base+4+acid*8+moss*8,base-3+wet*7-acid*3-moss*14-char*3);
+ const moss=clamp((noise(x*.49,z*.49,seed+678)-.36)*2.1)*(.12+(c.weeds||.03)*.79)*(1-road)*1.3;
+ const salt=clamp((deposit-.58)*2.4)*(1-wet)*(1-road)*.9,stain=clamp((.47-deposit)*2.6)*(c.pile?.65:.30)*(1-road);
+ const mottled=.70+.30*noise(x*2.1,z*2.1,seed+441);const base=mix(73,97,s)+grit*7-damp*27-edgeMoist*9-road*5*mottled-rut*13*mottled-dead*12-char*30+salt*11-stain*15;
+ return rgb(base+5+acid*7-moss*12+char*4+stain*9,base+4+acid*8+moss*10-stain*4,base-3+wet*7-acid*3-moss*14-char*3-stain*5);
 }
 export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  const x=c.x*TILE,z=c.y*TILE,ix=c.x*N-N/2,iz=c.y*N-N/2,R=rand(c.x,c.y,seed+913),deck=c.born!==undefined,ns=DIR.map(([dx,dz])=>get(cells,c.x+dx,c.y+dz));
@@ -370,6 +513,19 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     const near=tri.some(p=>basinDist(p[0],p[2],b)<1.16);if(!near)continue;
     const under=clip(clip(tri,p=>p[1]-waterY),p=>basinDist(p[0],p[2],b)-1.08);
     if(under.length>=3)B.poly('wet',under.map(p=>[p[0],waterY+.0015,p[2]]),'#454640');
+   }
+ }
+ // Damp rims collect short reeds and washed gravel. The water itself remains
+ // a mesh clipped to the concave ground; nothing gets scattered over the pool.
+ if(b&&!deck){
+   const rr=rand(c.x,c.y,seed+77103);
+   for(let j=0;j<18;j++){
+    const a=TAU*j/18+rr()*.25,R=1.09+rr()*.19,u=Math.cos(a)*b.rx*R,v=Math.sin(a)*b.rz*R;
+    const X=b.x+u*Math.cos(b.angle)-v*Math.sin(b.angle),Z=b.z+u*Math.sin(b.angle)+v*Math.cos(b.angle);
+    if(Math.abs(X-x)>1.76||Math.abs(Z-z)>1.76||route(X,Z,roads)[0]>.28)continue;
+    const Y=sampleTerrainHeight(X,Z,cells,seed),m=.035+rr()*.07;
+    if(j%3===0)tuft(B,X,Y+.003,Z,rr,.15+(c.weeds||.03)*.55,true,false,damageTone(X,Z,seed,c).char);
+    else stone(B,X,Y-.012,Z,m*1.35,m*.33,m*.85,rr,choice(rr,PEBBLE),'detail');
    }
  }
  // Exposed sides are connected faceted escarpments, with fractured bedrock
@@ -447,30 +603,62 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
   // Settled slate sheets and low scree deposits collect at the shoulders;
   // they are grounded in the real relief and avoid traffic, water and
   // service entrances. Scale is comparable to the palm of a crawler.
-  if(!deck)for(let j=0;j<5;j++){
-    const R=rand(c.x,c.y,seed+110009+j*431),ang=TAU*R(),radius=1.37+R()*.39,u=x+radius*Math.cos(ang),v=z+radius*Math.sin(ang);
-    if(route(u,v,roads)[0]>.15||basinDist(u,v,b)<1.1||R()>.55)continue;
+  if(!deck)for(let j=0;j<7;j++){
+    const R=rand(c.x,c.y,seed+110009+j*431),ang=(j%4+.5)*Math.PI/2+(R()-.5)*.70,radius=1.45+R()*.40,u=x+radius*Math.cos(ang),v=z+radius*Math.sin(ang);
+    if(route(u,v,roads)[0]>.15||basinDist(u,v,b)<1.1||R()>.73)continue;
     const fringe=ns.some((q,i)=>!q&&(DIR[i][0]*(u-x)+DIR[i][1]*(v-z)>1));
-    if(!fringe&&noise(u*.35,v*.35,seed+389)<.46)continue;
-    for(let k=0;k<(fringe?9:5);k++){
+    if(!fringe&&noise(u*.25,v*.25,seed+389)<.39)continue;
+    for(let k=0;k<(fringe?8:6);k++){
       const pu=u+(R()-.5)*.67,pv=v+(R()-.5)*.61,py=sampleTerrainHeight(pu,pv,cells,seed);
-      if(route(pu,pv,roads)[0]>.25||Math.abs(pu-x)>1.91||Math.abs(pv-z)>1.91)continue;
-      const m=.10+Math.pow(R(),1.4)*.32;
-      stone(B,pu,py-.018,pv,m*(1.35+R()*.65),m*(.31+R()*.31),m*(.72+R()*.56),R,choice(R,ROCK),'rock',shoulderSupport);
+      if(route(pu,pv,roads)[0]>.25||Math.abs(pu-x)>1.91||Math.abs(pv-z)>1.91||Math.min(Math.abs(pu-x),Math.abs(pv-z))<.66)continue;
+      const m=.13+Math.pow(R(),1.5)*.37;
+      stone(B,pu,py-.018,pv,m*(1.35+R()*.67),m*(.31+R()*.27),m*(.73+R()*.57),R,choice(R,ROCK),'rock',shoulderSupport);
     }
   }
   // Tangible damaged material collects in corners, not arbitrarily atop routes.
-  if(!deck)for(let j=0;j<24;j++){
+  if(!deck)for(let j=0;j<28;j++){
    const R=rand(c.x,c.y,seed+43081+j*177),u=x+(R()-.5)*3.52,v=z+(R()-.5)*3.52,[track]=route(u,v,roads),dist=basinDist(u,v,b);
    const coast=ns.some((q,i)=>!q&&DIR[i][0]*(u-x)+DIR[i][1]*(v-z)>1.05),damp=dist<1.85,area=noise(u*.90,v*.90,seed+931);
    const hazard=clamp(c.weeds||0),burn=damageTone(u,v,seed,c).char;
-   const density=clamp(.045+hazard*1.20+area*.13+(coast?.13:0)+(damp?.08:0))*(1-clamp(track/.48))*(1-burn*.80);
+   const recentlyCleared=c.lastVisit>0&&hazard<.035&&numAge(state?.age,c.lastVisit)<18;
+   const density=clamp((recentlyCleared?.03:.12)+hazard*1.13+area*.24+(coast?.15:0)+(damp?.13:0))*(1-clamp(track/.48))*(1-burn*.80);
    if(dist<1.08||R()>density)continue;
-   const growth=clamp(.13+hazard*.83+area*.11+(damp?.09:0))*(1-.52*burn),bushy=hazard>.34||((coast||damp)&&hazard>.12)||R()<hazard*.55;
+   const growth=clamp(.18+hazard*.83+area*.16+(damp?.11:0))*(1-.52*burn),bushy=hazard>.34||((coast||damp)&&hazard>.12)||R()<(.20+.44*hazard)*area;
    for(let k=0;k<(bushy?3:1);k++){
     const U=u+(R()-.5)*(.14+growth*.20),V=v+(R()-.5)*(.14+growth*.20);
     if(dist<1.08||Math.abs(U-x)>1.84||Math.abs(V-z)>1.84||route(U,V,roads)[0]>.39||basinDist(U,V,b)<1.04)continue;
     tuft(B,U,sampleTerrainHeight(U,V,cells,seed)+.003,V,R,growth,damp,bushy,burn);
+   }
+  }
+  // Dense scrub colonies are contiguous rather than uniformly seeded grass.
+  // Mature salt brush, reeds and dry stems occupy neglected rock shoulders;
+  // travelled approaches and recently cleared ground remain visibly open.
+  if(!deck)for(let j=0;j<4;j++){
+   const R=rand(c.x,c.y,seed+102303+j*1879),angle=(j+.5)*Math.PI/2+(R()-.5)*.5,U=x+Math.cos(angle)*1.53,V=z+Math.sin(angle)*1.53;
+   const damp=basinDist(U,V,b)<2.2,shore=ns.some((q,i)=>!q&&DIR[i][0]*(U-x)+DIR[i][1]*(V-z)>.8),area=noise(U*.29,V*.29,seed+931),hazard=clamp(c.weeds||0);
+   const burned=damageTone(U,V,seed,c).char,cleared=c.lastVisit>0&&hazard<.035&&numAge(state?.age,c.lastVisit)<18;
+   if(cleared||route(U,V,roads)[0]>.22||basinDist(U,V,b)<1.12||R()>.24+area*.27+(shore?.21:0)+(damp?.14:0)+hazard*.25||burned>.65)continue;
+   const n=3+Math.floor(R()*5),growth=clamp(.28+area*.17+hazard*.44+(damp?.08:0));
+   for(let k=0;k<n;k++){
+    const X=U+(R()-.5)*.58,Z=V+(R()-.5)*.48;
+    if(Math.max(Math.abs(X-x),Math.abs(Z-z))>1.77||Math.min(Math.abs(X-x),Math.abs(Z-z))<.65||route(X,Z,roads)[0]>.25||basinDist(X,Z,b)<1.09)continue;
+    const Y=sampleTerrainHeight(X,Z,cells,seed);
+    tuft(B,X,Y+.004,Z,R,growth*(.63+.35*R()),damp,k%3!==1,burned);
+   }
+  }
+  // Weather-beaten surface litter in two or three coherent washes per tile.
+  // These are tiny flat noninteractive fragments, deliberately unlike the
+  // large sortable heaps; no future route is blocked or stocked by them.
+  if(!deck)for(let j=0;j<4;j++){
+   const R=rand(c.x,c.y,seed+121001+j*1031),angle=(j+.5)*Math.PI/2+(R()-.5)*.55,u=x+Math.cos(angle)*1.62,v=z+Math.sin(angle)*1.62;
+   const patch=noise(u*.36,v*.36,seed+801);if(patch<.32||basinDist(u,v,b)<1.13)continue;
+   const n=Math.floor((4+patch*6)*(liteVisual?.76:1));
+   for(let k=0;k<n;k++){
+    const U=u+(R()-.5)*.88,V=v+(R()-.5)*.74;
+    if(Math.min(Math.abs(U-x),Math.abs(V-z))<.64||Math.max(Math.abs(U-x),Math.abs(V-z))>1.78||route(U,V,roads)[0]>.30||basinDist(U,V,b)<1.10)continue;
+    const Y=sampleTerrainHeight(U,V,cells,seed),size=k<2?.56+R()*.25:.26+R()*.37;
+    const type=k<2?choice(R,[4,5,10]):choice(R,[4,10,10,11]);
+    scrapObject(B,U,Y-.007,V,R,size,type,Math.max(.16,damageTone(U,V,seed,c).char),(R()-.5)*.09);
    }
   }
   const facing=ns.findIndex(q=>q?.t>=0&&!q.site);
@@ -478,12 +666,12 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const [nx,nz]=DIR[facing],P=(u,t,h)=>{const X=x+nx*t+nz*u,Z=z+nz*t-nx*u;return [X,sampleTerrainHeight(X,Z,cells,seed)+h,Z];};
    const p=[P(-1.1,1.43,.014),P(1.1,1.43,.014),P(1.1,1.79,.014),P(-1.1,1.79,.014)];
    B.poly('metal',p,'#333c38');for(let i=0;i<19;i++){const u=-1.05+i*.116;B.rod('metal',P(u,1.43,.031),P(u,1.79,.031),.014,'#646c62',4);}
-   for(let j=0;j<5;j++){const R=rand(c.x,c.y,seed+75101+j*583),p=P((j%2?1:-1)*(1.00+R()*.48),1.24+R()*.41,.005);if(basinDist(p[0],p[2],b)<1.05)continue;scrapObject(B,...p,R,.42+R()*.47,Math.floor(R()*8),damageTone(p[0],p[2],seed,c).char);}
+   for(let j=0;j<5;j++){const R=rand(c.x,c.y,seed+75101+j*583),p=P((j%2?1:-1)*(1.00+R()*.48),1.24+R()*.41,.005);if(basinDist(p[0],p[2],b)<1.05)continue;scrapObject(B,...p,R,.39+R()*.43,choice(R,[4,5,7,10,11]),damageTone(p[0],p[2],seed,c).char);}
   }else if(H(c.x,c.y,seed+55007)<.80){
    for(let j=0;j<5;j++){const R=rand(c.x,c.y,seed+98071+j*163),u=x+(R()<.5?-1:1)*(1.04+R()*.46),v=z+(R()<.5?-1:1)*(1.04+R()*.46);
     // Fixed quadrant props never pop back onto a road when its visual wear
     // erodes: only weeds/grit and the actual stored loads respond to traffic.
-    if(basinDist(u,v,b)>1.13){const type=j%3===0?Math.floor(R()*8):[4,5,7][Math.floor(R()*3)],size=.30+R()*.40;scrapObject(B,u,sampleTerrainHeight(u,v,cells,seed)-.007,v,R,size,type,damageTone(u,v,seed,c).char);}
+    if(basinDist(u,v,b)>1.13){const type=j%3===0?choice(R,[4,7,10,11]):[4,5,7][Math.floor(R()*3)],size=.28+R()*.38;scrapObject(B,u,sampleTerrainHeight(u,v,cells,seed)-.007,v,R,size,type,damageTone(u,v,seed,c).char);}
    }
   }
  }
@@ -491,29 +679,11 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  // Loading, harvesting, burning or collapse changes only actual represented
  // mass/condition. Loose decoration is never an economy input.
  if(c.pile){
-  const entries=[c.pile,...(c.pile.more||[])],n=Math.min(5,entries.length),placed=[];
-  for(const [j,entry] of entries.slice(0,n).entries()){
-   const ident=entry.uid??entry.shape??j,pr=rand(c.x,c.y,seed+81021+ident*719),burn=clamp(Math.max(c.fire||0,1-(entry.fuel??1),1-(c.pile.fuel??1))),origin=entry.origin;
-   const a=pr()*TAU,reach=.16+.20*j,px=x+Math.cos(a)*reach,pz=z+Math.sin(a)*reach;
-   const count=3+Math.floor(Math.min(entry.fuel??1,c.pile.fuel??1)*3);
-   for(let k=0;k<count;k++){
-     const ir=rand(c.x,c.y,seed+91201+ident*719+k*5567),
-       type=k===0&&origin==='robot'?3:k===0&&origin==='building'?6:k===0?Math.floor(ir()*4):k%2?Math.floor(ir()*8):4,original=k===0?1.24:.49+ir()*.60,
-       radius=[.39,.35,.30,.46,.47,.35,.38,.41][type]*original,small=type===4||type===5;
-     // Reserve ground footprints, so bulky salvaged drums/CRT cases cannot
-     // inexplicably intersect another large case through its centre. Flat
-     // sheets are allowed slightly under the edge of an adjacent item.
-     let best=null;for(let t=0;t<20;t++){
-      const u=t<5?px+(ir()-.5)*1.7:x+(ir()-.5)*2.62,v=t<5?pz+(ir()-.5)*1.7:z+(ir()-.5)*2.62;
-      if(Math.max(Math.abs(u-x),Math.abs(v-z))+radius>1.78)continue;
-      const sep=placed.length?Math.min(...placed.map(p=>Math.hypot(p.u-u,p.v-v)-p.radius-radius)):1;
-      const score=sep+(small?.12:.03);
-      if(!best||score>best.score)best={u,v,score};
-      if(score>.02)break;
-     }
-     if(!best||(best.score<-.18&&k>0))continue;
-     const {u:U,v:V}=best,Y=sampleTerrainHeight(U,V,cells,seed)-.006;
-     placed.push({u:U,v:V,radius});scrapObject(B,U,Y,V,ir,original*(1-.35*burn),type,burn);
+  drawHeap(B,c,cells,seed);
+  if(!deck){const pr=rand(c.x,c.y,seed+551119),growth=clamp(.21+(c.weeds||0)*.79),burn=damageTone(x,z,seed,c).char;
+   for(let j=0;j<17;j++){const a=j*2.399963+pr()*.3,dist=1.40+pr()*.29,U=x+Math.cos(a)*dist,V=z+Math.sin(a)*dist;
+     if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.77||pr()>.46+growth*.40)continue;
+     const Y=sampleTerrainHeight(U,V,cells,seed);tuft(B,U,Y+.004,V,pr,growth*.7,false,growth>.35,burn);
    }
   }
  }else if((c.wrecked&&(c.health??0)<=0)||c.site){

@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=lifecycle4";
-import {createAtmosphere} from "./weather.js?v=lifecycle4";
+import {createWorld} from "./world.js?v=scrapyard1";
+import {createAtmosphere} from "./weather.js?v=scrapyard1";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -11,12 +11,24 @@ const focus=()=>viewport.focus({preventScroll:true});
 const showNotice=(text)=>{$("noticeText").textContent=text;$("notice").hidden=false;};
 const isAuto=()=>!!(sim.state?.v1Auto||sim.manual.pending==="auto");
 let restartUntil=0,armed=false,deadline=0,holdTimer=0,lastTap=null;
+const zoomTouches=new Map();
+let pinchSpan=0,pinchGesture=false,overviewHeading=null;
+const autoZoom=()=>Math.max(0,Math.min(1,Number(sim.state?.v1AutoZoom)||0));
+function zoomBy(delta){
+  if(!isAuto()||!sim.state||!Number.isFinite(delta))return false;
+  const previous=autoZoom(),next=Math.max(0,Math.min(1,previous+delta));
+  if(previous===0&&next>0)overviewHeading=sim.manual.yaw;
+  sim.state.v1AutoZoom=next;if(next===0)overviewHeading=null;
+  return next!==previous;
+}
+function touchSpan(){if(zoomTouches.size!==2)return 0;const [a,b]=[...zoomTouches.values()];return Math.hypot(a.x-b.x,a.y-b.y);}
+
 const restart=$("reset");
 function resetFace(){const q=restart.querySelector("canvas").getContext("2d");q.clearRect(0,0,13,13);q.fillStyle=armed?"#ff995d":"#b2c3c9";["0000111110000","0001000001000","0010000000100","0100000000010","0100000000010","0100000000010","1111100000010","0000000000010","0000000000100","0001000001000","0000111110000"].forEach((row,y)=>[...row].forEach((pixel,x)=>{if(pixel==="1")q.fillRect(x,y+1,1,1)}));restart.setAttribute("aria-label",armed?"Confirm restart":"Restart");}
 function revealRestart(){restartUntil=performance.now()+8000;restart.hidden=false;resetFace();}
 function refreshRestart(){restart.hidden=!(sim.state?.ended||performance.now()<restartUntil);}
-function clearManual(){keys.clear();joystick={x:0,z:0,id:null};$("stick").style.transform="";lookDrag=null;dragging=false;lastTap=null;clearTimeout(holdTimer);sim.manual.x=sim.manual.z=0;if(document.pointerLockElement)document.exitPointerLock();}
-function modeUI(){const active=isAuto();document.body.classList.toggle("auto",active);document.body.classList.toggle("ended",!!sim.state?.ended);$("auto").setAttribute("aria-pressed",String(active));$("auto").textContent=active?"AUTO ON":"AUTO";$("auto").setAttribute("aria-label",active?"Turn autonomous mode off":"Turn autonomous mode on");}
+function clearManual(){keys.clear();joystick={x:0,z:0,id:null};$("stick").style.transform="";lookDrag=null;dragging=false;lastTap=null;zoomTouches.clear();pinchSpan=0;pinchGesture=false;clearTimeout(holdTimer);sim.manual.x=sim.manual.z=0;if(document.pointerLockElement)document.exitPointerLock();}
+function modeUI(){const active=isAuto();document.body.classList.toggle("auto",active);document.body.classList.toggle("ended",!!sim.state?.ended);$("auto").setAttribute("aria-pressed",String(active));$("auto").textContent=active?"AUTO ON":"AUTO";$("auto").setAttribute("aria-label",active?"Turn autonomous mode off (scroll or pinch to zoom)":"Turn autonomous mode on");$("auto").title=active?"Scroll / pinch to zoom · − / + keys":"Autonomous mode";}
 const ray=new THREE.Raycaster();
 function emptyBackground(e){if(!camera||!world)return false;const r=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera);world.root.updateMatrixWorld(true);const limit=ray.ray.direction.y<-.00001?(-1.5-ray.ray.origin.y)/ray.ray.direction.y:Infinity;return !ray.intersectObject(world.root,true).some(h=>h.object.isMesh&&h.distance<limit+.4&&h.object.visible&&(!h.object.parent||h.object.parent.visible));}
 let interacted=false;
@@ -42,7 +54,10 @@ function installControls(canvas){
     if(e.metaKey||e.ctrlKey||e.altKey||e.target instanceof HTMLButtonElement||e.target instanceof HTMLAnchorElement)return;
     if(e.code==="KeyR"&&!e.repeat){e.preventDefault();revealRestart();return;}
     if(e.code==="Tab"&&!e.repeat&&e.target===viewport){e.preventDefault();auto();return;}
-    if(isAuto())return;
+    if(isAuto()){
+      if(["Minus","NumpadSubtract","Equal","NumpadAdd"].includes(e.code)){e.preventDefault();zoomBy((e.code==="Minus"||e.code==="NumpadSubtract") ? .12 : -.12);}
+      return;
+    }
     if(movement.has(e.code)){e.preventDefault();keys.add(e.code);updateInput();}
     else if(!e.repeat){
       if(e.code==="KeyE"||e.code==="Space"){e.preventDefault();act();}
@@ -55,14 +70,27 @@ function installControls(canvas){
   addEventListener("blur",()=>{keys.clear();joystick.x=joystick.z=0;updateInput()});
   // Desktop clicks engage true mouse look if the browser grants it, but
   // drag-to-look works without permission and is the default on touch.
+  canvas.addEventListener("wheel",e=>{
+    if(!isAuto())return;
+    e.preventDefault();const dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1);
+    zoomBy(Math.max(-.28,Math.min(.28,dy*.0018)));
+  },{passive:false});
   canvas.addEventListener("pointerdown",e=>{
     if(e.button!==0&&e.pointerType==="mouse")return;
+    if(isAuto()&&e.pointerType==="touch"){
+      zoomTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(zoomTouches.size>1){pinchGesture=true;pinchSpan=touchSpan();lookDrag=null;dragging=false;lastTap=null;clearTimeout(holdTimer);canvas.setPointerCapture?.(e.pointerId);e.preventDefault();return;}
+    }
     focus();dragging=true;lookDrag={id:e.pointerId,x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false,type:e.pointerType,started:performance.now()};
     canvas.setPointerCapture?.(e.pointerId);e.preventDefault();
     clearTimeout(holdTimer);
     if(e.pointerType==="touch"&&emptyBackground(e))holdTimer=setTimeout(()=>{if(lookDrag?.id===e.pointerId&&!lookDrag.moved){lookDrag.moved=true;revealRestart();}},700);
   });
   canvas.addEventListener("pointermove",e=>{
+    if(isAuto()&&zoomTouches.has(e.pointerId)){
+      zoomTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      if(pinchGesture){const newSpan=touchSpan();if(pinchSpan>2&&newSpan>2)zoomBy(-Math.log(newSpan/pinchSpan)*.88);pinchSpan=newSpan;e.preventDefault();return;}
+    }
     if(document.pointerLockElement===canvas){turn(e.movementX,e.movementY,.0026);return;}
     if(!lookDrag||lookDrag.id!==e.pointerId)return;
     const dx=e.clientX-lookDrag.x,dy=e.clientY-lookDrag.y;
@@ -71,6 +99,10 @@ function installControls(canvas){
     lookDrag.x=e.clientX;lookDrag.y=e.clientY;
   });
   const endLook=e=>{
+    if(zoomTouches.has(e.pointerId)){
+      zoomTouches.delete(e.pointerId);
+      if(pinchGesture){pinchSpan=0;clearTimeout(holdTimer);if(!zoomTouches.size)pinchGesture=false;return;}
+    }
     clearTimeout(holdTimer);if(lookDrag?.id!==e.pointerId)return;
     if(!isAuto()&&lookDrag.type==="touch"&&!lookDrag.moved&&e.type==="pointerup"&&performance.now()-lookDrag.started<300){
       const tap={x:e.clientX,y:e.clientY,t:performance.now()};
@@ -103,7 +135,7 @@ function installControls(canvas){
     if(!armed){armed=true;revealRestart();deadline=setTimeout(()=>{armed=false;resetFace()},3500);return;}
     const wasAuto=isAuto();armed=false;restartUntil=0;clearManual();sim.reset();
     if(wasAuto){sim.state.v1Auto=true;sim.manual.pending=null;}
-    sim.save();$("notice").hidden=true;lastPos=null;lastSave=-1;lastUI=-1;resetFace();refreshRestart();modeUI();focus();
+    sim.save();$("notice").hidden=true;overviewHeading=null;lastPos=null;lastSave=-1;lastUI=-1;resetFace();refreshRestart();modeUI();focus();
   };
 }
 function viewCamera(dt){
@@ -120,7 +152,31 @@ function viewCamera(dt){
   if(lastPos){const speed=next.distanceTo(lastPos)/Math.max(.001,dt);manualOffset+=Math.min(speed,7)*dt*3.9;
     next.y+=reduced?0:Math.min(.027,speed*.005)*Math.sin(manualOffset);}
   lastPos=next.clone();camera.rotation.order="YXZ";
-  if(sim.firstPerson){
+  const zoom=isAuto()?autoZoom():0;
+  if(zoom>0){
+    // Camera-only zoom: from the active chassis to a real bird's-eye view.
+    // Use a stable heading so the island does not spin with every robot turn.
+    overviewHeading??=yaw;const heading=overviewHeading,land=sim.state.land;
+    const minX=Math.min(...land.map(c=>c.x*T))-T/2,maxX=Math.max(...land.map(c=>c.x*T))+T/2;
+    const minZ=Math.min(...land.map(c=>c.y*T))-T/2,maxZ=Math.max(...land.map(c=>c.y*T))+T/2;
+    const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,wx=maxX-minX,wz=maxZ-minZ;
+    const target=new THREE.Vector3(cx,world.surfaceHeight(cx,cz)+.6,cz);
+    const horizontal=Math.abs(Math.cos(heading))*wx+Math.abs(Math.sin(heading))*wz;
+    const depth=Math.abs(Math.sin(heading))*wx+Math.abs(Math.cos(heading))*wz;
+    const halfFov=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+    const colonyFrame=Math.max(horizontal/(2*halfFov*camera.aspect),(depth*.92+6)/(2*halfFov))*1.16;
+    const farHeight=Math.max(14,colonyFrame*.92),farDistance=Math.max(9,colonyFrame*.39);
+    const blend=THREE.MathUtils.smoothstep(zoom,0,.9);
+    const center=next.clone().lerp(target,blend);
+    const height=THREE.MathUtils.lerp(.32,farHeight,Math.pow(zoom,.85));
+    const back=THREE.MathUtils.lerp(.7,farDistance,zoom);
+    camera.position.set(center.x+Math.sin(heading)*back,center.y+height,center.z+Math.cos(heading)*back);
+    const cell=sim.deck(Math.round(camera.position.x/T),Math.round(camera.position.z/T));
+    const safeY=world.surfaceHeight(camera.position.x,camera.position.z)+(cell?.t>=0?7:.4);
+    camera.position.y=Math.max(camera.position.y,safeY);
+    const closeAim=next.clone().add(new THREE.Vector3(-Math.sin(yaw)*1.4,Math.sin(pitch)*1.3,-Math.cos(yaw)*1.4));
+    camera.lookAt(closeAim.lerp(target,blend));
+  }else if(sim.firstPerson){
     camera.position.copy(next);camera.rotation.set(pitch,yaw,0,"YXZ");camera.up.set(0,1,0);
   }else{
     const center=next.clone().add(new THREE.Vector3(0,.20,0)),
@@ -174,7 +230,7 @@ window.afterbloomV1={
     for(let left=seconds;left>0;left-=.025)sim.update(Math.min(.025,left));
     world.update(.025,sim.state.age);viewCamera(.025);atmosphere.update(.025,sim.state.age);atmosphere.render();refreshUI();
   },
-  act,auto,view,reset(seed){sim.reset(seed);lastPos=null;refreshUI()},
+  act,auto,view,reset(seed){sim.reset(seed);lastPos=null;overviewHeading=null;refreshUI()},
   pause(){stopped=true;cancelAnimationFrame(frame)},
   resume(){if(stopped){stopped=false;last=0;frame=requestAnimationFrame(animate)}}
 };
