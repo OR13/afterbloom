@@ -189,16 +189,22 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         vec2 wind=normalize(vec2(.82,.57)),side=vec2(-wind.y,wind.x);
         float along=dot(p,wind),across=dot(p,side);
         float fine=mix(1.-smoothstep(11.,76.,dist),.79,overview);
-        float packet=vnoise(vec2(along*.13,across*.26)-vec2(t*.18,0.));
-        float ridgeJitter=(packet-.5)*2.3;
-        float chop=along*2.36-t*3.65+.46*sin(across*.63+.43*t)+ridgeJitter;
+        // Crest groups are long across the wind and shorter in the
+        // propagation direction. Their slowly bending phase couples the
+        // reflected light, steep front and whitecap to the same wave.
+        float packet=vnoise(vec2(along*.21,across*.16)-vec2(t*.145,0.));
+        float ridgeJitter=(packet-.5)*2.1;
+        float chop=along*1.74-t*2.93+.69*sin(across*.63+.18*t)+ridgeJitter;
         float c2=along*3.9+across*.94-t*5.6+.34*sin(along*.49+across*.34);
         float c3=along*6.3-across*1.25-t*7.8+.38*sin(across*.81+.13*t);
-        float c4=along*10.8+across*2.1-t*10.3+ridgeJitter*1.2;
-        float power=(.45+.55*storm)*(.50+.5*packet);
-        grad+=fine*power*((.075+.108*storm)*wind*cos(chop)
-          +.092*(wind+side*.24)*cos(c2)+.058*(wind-side*.20)*cos(c3)
-          +.024*(wind+side*.19)*cos(c4));
+        float c4=along*10.8+across*2.1-t*10.3+ridgeJitter;
+        float power=(.38+.62*storm)*(.43+.57*packet);
+        // Bound harmonics steepen the leeward face; long fronts are still
+        // separated by dark, broad troughs rather than isolated bright cells.
+        float front=cos(chop)+(.14+.24*storm)*cos(2.*chop-.6);
+        grad+=fine*power*((.095+.165*storm)*wind*front
+          +.060*(wind+side*.24)*cos(c2)+.027*(wind-side*.20)*cos(c3)
+          +.012*(wind+side*.19)*cos(c4));
         // Raindrop rings travel away from fixed surface impacts before dissolving.
         // Their normals, not painted dots, catch the cold sky and nearby lamps.
         vec2 rc=p*2.17, ri=floor(rc), rf=fract(rc)-.5;
@@ -212,10 +218,10 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // Dark cold water under a diffuse, broken sky reflection.
         // Keep the storm a graphite-green/blue, with only the grazing
         // sky highlights reading as the polluted amber atmosphere.
-        vec3 dark=mix(vec3(.003,.010,.014),vec3(.018,.055,.064),day);
+        vec3 dark=mix(vec3(.003,.010,.014),vec3(.012,.039,.042),day);
         float cloudsInReflection=clouds(r.xz/(max(.0,r.y)+.22)*1.22+vec2(.008*t,seed*.34));
-        vec3 skyShade=mix(vec3(.016,.027,.033),vec3(.065,.135,.158),day);
-        vec3 skyLight=mix(vec3(.035,.052,.057),vec3(.22,.31,.34),day);
+        vec3 skyShade=mix(vec3(.016,.027,.033),vec3(.048,.095,.105),day);
+        vec3 skyLight=mix(vec3(.035,.052,.057),vec3(.18,.245,.255),day);
         vec3 reflected=mix(skyShade,skyLight,smoothstep(.20,.84,cloudsInReflection));
         reflected=mix(reflected,haze*.62,(1.-smoothstep(.02,.42,r.y))*(.12+.15*day));
         reflected*=1.-.42*storm;
@@ -230,7 +236,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           *(.24+.76*packet)*(.18*pow(reflectedDeck,16.)+.40*pow(reflectedDeck,58.));
         // Shadowed troughs and wind-facing crests retain coherent
         // surface texture even from the downward overview.
-        col*=.58+.44*clamp(.5+.5*cos(chop),0.,1.)+.20*packet;
+        col*=.62+.38*clamp(.5+.5*front,0.,1.)+.16*packet;
         // From above, rain-roughened moving crests and their shadowed
         // troughs read as broken water rather than a diffuse blue halo.
         float wavePlate=pow(max(0.,sin(chop+.42*sin(c2))),8.);
@@ -269,11 +275,15 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         float warp=vnoise(adv*1.7+vec2(27.,19.));
         float splinter=vnoise(vec2(fa*2.8+.7*warp,fb*8.4+2.1*warp+1.5*sin(fa*1.4+fb*.8)));
         float fragments=vnoise(vec2(fa*6.1,fb*3.2)+14.);
-        float filament=smoothstep(.51,.79,splinter)*smoothstep(.30,.72,fragments);
+        // Ridged, domain-warped foam threads connect intermittent
+        // breaking surf into thin irregular lace instead of square flecks.
+        float folded=vnoise(vec2(fa*2.4+warp*.91,fb*3.7+1.55*warp+spume));
+        float lace=1.-smoothstep(.025,.090,abs(folded-.49));
+        float filament=(.66*smoothstep(.51,.79,splinter)+.40*lace)*smoothstep(.30,.72,fragments);
         float shoalPhase=shoreDist*1.20+min(depth,3.)*.52-along*.72+t*(1.86+.42*storm);
         float inletNoise=vnoise(p*.56+vec2(14.,-5.));
-        float shoalCrest=pow(max(0.,cos(shoalPhase+inletNoise*3.6)),15.);
-        float incoming=pow(max(0.,sin(chop+.55*sin(across*.48))),9.);
+        float shoalCrest=pow(max(0.,cos(shoalPhase+inletNoise*3.6+.45*warp)),18.);
+        float incoming=pow(max(0.,sin(chop+.18*cos(c2))),13.);
         // Steepening wave fronts are weighted toward surf depths; depth,
         // incident swell and the textured actual rock line vary the runup.
         float breakZone=(1.-smoothstep(1.1,3.5,shoreDist))*(.30+.70*shoal);
@@ -293,9 +303,13 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // Bottom detail stays anchored in the seabed, not the moving foam.
         float bottom=clouds(p*.68);
         col=mix(col,shallowColor*(.58+.62*bottom)+col*.28,shallows*.86);
-        float foamLine=incoming*smoothstep(.50,.78,packet)*smoothstep(.16,.43,s+packet*.15);
-        float ridgeFoam=smoothstep(.40,.57,s)*(1.-smoothstep(.57,.66,s));
-        float crest=(foamLine*.34+ridgeFoam*.10)*(.12+.88*storm)*(.12+.88*filament);
+        // Narrow, connected whitecaps only on breaking wave fronts,
+        // with the short pieces blown off into windward streaks.
+        float crestGate=smoothstep(.53,.77,packet)*smoothstep(.08,.40,s+packet*.15);
+        float foamLine=incoming*crestGate;
+        float windTear=vnoise(vec2(along*.56-t*.22,across*1.12)+vec2(19.,5.));
+        float trailing=pow(max(0.,sin(chop-.30)),21.)*crestGate*filament;
+        float crest=(foamLine*(.11+.22*smoothstep(.30,.72,windTear))+trailing*.12)*(.10+.90*storm);
         // Actual floating objects contribute small broken standing wakes;
         // no extra objects or coast-independent white rectangles.
         for(int j=0;j<6;j++){
@@ -335,19 +349,26 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // between swells. Grazing specular highlights look like broad neon
         // stripes at this distance, so integrate the short-wave relief
         // separately from the large-swell reflection.
-        float capillary=dot(p,vec2(-5.4,3.2))-t*4.6+3.7*spume;
-        float twist=vnoise(p*1.55+vec2(-t*.027,t*.045));
-        float rippleField=.5+.11*sin(c2+5.5*packet+1.8*twist)+.095*sin(c3+4.*spume)
-          +.07*sin(c4+splinter*3.8)+.10*sin(capillary+5.*twist);
-        float packetDetail=.64*vnoise(p*.85+vec2(.08*t,-.12*t))+.36*vnoise(p*2.3+vec2(-.09*t,.05*t));
-        float flecks=smoothstep(.48,.79,rippleField)*(.38+.62*packetDetail);
-        float longTrough=.91+.09*(.5+.5*cos(chop+3.2*spume));
-        vec3 deepOverview=mix(vec3(.008,.019,.024),vec3(.034,.064,.078),day);
-        vec3 shoreOverview=mix(vec3(.014,.030,.029),vec3(.049,.091,.093),day);
+        // Fresnel and wave-face relief resolve coherent travelling
+        // wave trains from high above. Fine capillary texture has much
+        // lower contrast than the rounded front: no mottled blue carpet.
+        float capillary=dot(p,vec2(-5.4,3.2))-t*4.6+2.2*spume;
+        float rippleField=.54+.10*sin(c2+2.1*packet)+.055*sin(c3)+.028*sin(c4)+.026*sin(capillary);
+        float crossPhase=along*2.22+across*1.29-t*3.74+.75*sin(across*.86-along*.47)+spume*1.6;
+        float crossFace=.5+.5*cos(crossPhase);
+        float face=smoothstep(-.62,.94,front);
+        float trough=smoothstep(-.83,.05,cos(chop+.87));
+        float ridge=pow(max(0.,sin(chop+.28*cos(c2))),5.);
+        float crossRidge=pow(max(0.,sin(crossPhase+.43*sin(c3))),4.);
+        float detail=smoothstep(.25,.72,spume*.55+packet*.45);
+        float glints=(ridge*(.10+.70*detail)+crossRidge*(.22+.35*packet))*(.20+.80*smoothstep(.32,.67,rippleField));
+        vec3 deepOverview=mix(vec3(.008,.018,.021),vec3(.018,.038,.044),day);
+        vec3 shoreOverview=mix(vec3(.014,.029,.027),vec3(.035,.072,.067),day);
         vec3 overhead=mix(deepOverview,shoreOverview,shallows*.86);
-        overhead*=longTrough*(.77+.23*rippleField+.30*packetDetail);
-        overhead+=vec3(.035,.043,.045)*flecks*(.12+.34*day+.21*storm);
-        overhead=mix(overhead,col*.42,.05+.09*storm);
+        overhead*=(.64+.18*face+.08*trough+.20*crossFace)*(.79+.34*rippleField);
+        overhead+=vec3(.027,.044,.043)*glints*(.18+.46*day+.38*storm);
+        overhead+=vec3(.017,.026,.027)*smoothstep(.49,.76,rippleField)*(.19+.81*splinter)*(.24+.53*day+.25*storm);
+        overhead=mix(overhead,col*.37,.06+.09*storm);
         // Keep local whitecaps/wash legible even as the deep water goes
         // nearly black. No diffuse emissive rim painted around the island.
         overhead=mix(overhead,foam*mix(.55,.85,daylightSea),clamp((wash+crest)*1.06,0.,.72));
