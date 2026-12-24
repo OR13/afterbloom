@@ -1396,3 +1396,37 @@ lighting/weather, heap profiles, coverage, traffic, physical pools,
 desktop/touch play, manual work, AUTO zoom, context recovery,
 30-minute seeded evolution, versioning and v0 smoke gates passed.
 Frozen v0 byte-identical.
+
+### Marine haze continuity (`marine1`)
+
+Dec 24: the local Qwen4 / OpenCode ACP text review identified differing
+asymptotic colours for the finite 288m sea mesh and far sky. Both shaders
+now converge on the same marine haze in the lower hemisphere, while a
+smooth camera-distance and mesh-boundary extinction term preserves
+nearby water and the separate island-relative AUTO overview. This is an
+optical correction, not a new ocean or fluid simulation. Actual local
+model image input did not work: the recommendation was code-based,
+followed by independent paired in-game render inspection.
+
+Tested the actual postprocessed framebuffer looking over the exposed
+shore, five sampled columns around the projected mean mesh boundary
+(19 vertical pixels, mean of maximum adjacent RGB-channel changes).
+Desktop 1200 and touch 390/320, three seeds (19 calm day, 25 storm day,
+777 rainy night). On 0–255 channel units, the mean largest discontinuity
+fell 36.56–40.56 to 2.24–2.40 (calm), 16.92–20.84 to 5.80–6.92 (storm),
+and 8.24–8.96 to 2.32–3.12 (night rain). This local visual measurement
+includes sensor grain and rain; not a proof of invisible boundaries at
+arbitrary view angles. No change to saved state. Matched actual fresh/
+mature manual sensor/chase and day/storm/night AUTO captures at desktop
+1200 and touch 390/320 had no page or GL errors. The formerly hard,
+angular grey boundary softens into the surrounding haze; nearby surf,
+weather and island-relative darkness remain visually intact.
+Host Chrome matched frame callback p95 16.7–16.8ms, 180–181 callbacks
+per 3s; baseline 1.48–1.82s vs candidate 1.48–1.79s seeded rebuild
+across viewports. Physical phone untested. All local pure terrain/coast/
+distance/rock/seam/water/fabric/metal/heaps/wetland/battered tests,
+the new horizon regression, actual mechanics, seven physical hauls,
+wave train, surf, day/night, local fog, lighting, weather, contact,
+heaps, coverage, track, water cut, scrapyard, geometry, grown coast,
+shelters, play/work/AUTO/context, 30-minute evolution, versioning
+and v0 smoke passed. Frozen v0 unchanged. No paid model calls.

@@ -1,4 +1,4 @@
-import {coastlineSegments} from "./terrain.js?v=settled1";
+import {coastlineSegments} from "./terrain.js?v=marine1";
 // The salvage bot's weather station. All space-dependent effects use metres (4 m / tile).
 // Film grain, optics and water on the lens are applied AFTER the lit 3-D world is drawn.
 const noise = `
@@ -14,6 +14,10 @@ float clouds(vec2 p) {
   mat2 m=mat2(1.51,1.21,-1.21,1.51);
   return .55*vnoise(p)+.28*vnoise(m*p+7.)+.13*vnoise(m*m*p+19.)+.04*vnoise(m*m*m*p+11.);
 }
+`;
+// Shared asymptotic extinction colour for the finite sea and infinite sky.
+const marineHorizon = `
+vec3 horizonColor(vec3 haze) { return haze*.31+vec3(.005,.007,.009); }
 `;
 const wavelengths = `
 float swell(vec2 p, float t) {
@@ -143,7 +147,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
   const skyMat=new T.ShaderMaterial({uniforms:u,depthWrite:false,depthTest:false,side:T.BackSide,
     vertexShader:`varying vec3 ray; void main(){ray=position; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.); gl_Position=p.xyww;}`,
     fragmentShader:`varying vec3 ray; uniform float t,day,storm,flash,seed;uniform vec3 haze;
-      ${noise}
+      ${noise} ${marineHorizon}
       void main(){vec3 d=normalize(ray); float h=max(.0,d.y);
         // Two differently moving decks of scud; horizon opacity hides the projection seam.
         vec2 q=d.xz/(h+.13)*1.45+vec2(seed,seed*.34);
@@ -165,8 +169,9 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         col+=flash*vec3(.20,.24,.31)*pow(max(dot(d,normalize(vec3(.6,.15,-.8))),0.),6.)*(.5+c);
         // The far horizon is charcoal so the darkened water joins it
         // without a hard black wall. The amber cloud deck is preserved.
-        vec3 marineHaze=haze*.31+vec3(.005,.007,.009);
-        col=mix(marineHaze,col,smoothstep(.005,.155,h)*.86+.14);
+        // The entire lower hemisphere shares the sea's asymptote. The
+        // growing cloud deck above the horizon retains its weather.
+        col=mix(horizonColor(haze),col,smoothstep(.005,.155,h));
         gl_FragColor=vec4(col,1.);}`
   });
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat); sky.frustumCulled=false;sky.renderOrder=-100; group.add(sky);
@@ -179,7 +184,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
       gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
     fragmentShader:`varying vec3 wp; uniform float t,day,storm,density,flash,seed,wet,gust,overview; uniform vec3 haze;
       uniform sampler2D shore,island,bedHeight; uniform vec4 tileBox,lamps[4],wakes[6]; uniform vec2 lampDirs[6]; uniform vec3 lampTint[4];
-      ${noise} ${wavelengths}
+      ${noise} ${wavelengths} ${marineHorizon}
       void main(){
         vec2 p=wp.xz; vec3 e=cameraPosition-wp;float dist=length(e);vec3 v=normalize(e);
         float a=.66+storm*1.32; float s=swell(p,t);
@@ -337,6 +342,11 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         col=mix(col,col*.46+dark*.27,offshore*.76);
         float maritime=offshore*(1.-exp(-max(0.,dist-3.)*.061));
         vec3 outColor=mix(col,mix(haze,marineHaze,.43+.57*offshore),max(fogFactor,maritime*.91));
+        // The distant finite mesh must meet the sky even at its corners
+        // or when the robot is near the shore. Preserve the nearby water.
+        float horizonFade=max(smoothstep(45.,122.,dist),
+          smoothstep(88.,143.5,max(abs(p.x),abs(p.y))));
+        outColor=mix(outColor,horizonColor(haze),horizonFade*(1.-overview));
         // From the high autonomous overview, fog belongs to the
         // island and local coast. Darken water beyond its true edge
         // rather than blanketing the island with camera-distance haze.
