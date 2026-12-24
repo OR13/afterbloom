@@ -30,15 +30,19 @@ const assert = require("node:assert/strict");
           S.age=at; S.weather.phase=phase; S.weather.severity=severity;t=S.age;
           const frozen=JSON.stringify(S);draw();
           const img=read();
-          let sum=0,samples=0,transparent=0;
+          let sum=0,samples=0,transparent=0,landR=0,landB=0;
           for(const c of S.land) {
             const [x,y]=grid(c.x,c.y);
             if(x+X<0||x+X>=w||y+Y<0||y+Y>=h)continue;
             sum+=lum(img,x,y);samples++;
+            const i=4*(Math.floor((y+Y)*renderDensity)*img.width+
+              Math.floor((x+X)*renderDensity));
+            landR+=img.data[i]; landB+=img.data[i+2];
           }
           for(let i=3;i<img.data.length;i+=4) if(img.data[i]!==255)transparent++;
           return {day:daylight(),fog:fogIntensity(),land:sum/samples,
             near:lum(img,u,v),far:lum(img,0,140),transparent,
+            landR:landR/samples,landB:landB/samples,
             state:JSON.stringify(S)===frozen};
         }
         const night=matte(2580,"calm",.11),day=matte(2460,"calm",.11);
@@ -51,7 +55,19 @@ const assert = require("node:assert/strict");
         const killed=all.filter(buildingFixtureOn).map(c=>[c.x,c.y]);
         // The same actual fog layer is transparent at every atlas boundary
         // and changes over a few visual seconds, independently of state.
-        const sheets=fogBankSheets();
+        const coldSheets=fogBankSheets(), warmSheets=daylightFogSheets(1);
+        const originalNightPalette=daylightFogSheets(0)===coldSheets;
+        let alphaDiff=0, warmInterior=0;
+        for(let j=0;j<coldSheets.length;j++){
+          const cold=coldSheets[j], warm=warmSheets[j];
+          const a=cold.getContext("2d").getImageData(0,0,cold.width,cold.height).data;
+          const b=warm.getContext("2d").getImageData(0,0,warm.width,warm.height).data;
+          for(let i=0;i<a.length;i+=4){
+            if(a[i+3]!==b[i+3])alphaDiff++;
+            if(b[i+3]>20&&b[i]>b[i+2]+20)warmInterior++;
+          }
+        }
+        const sheets=warmSheets;
         let edgeOpaque=0, interior=0;
         for(const sheet of sheets){
           const d=sheet.getContext("2d").getImageData(0,0,sheet.width,sheet.height).data;
@@ -70,7 +86,8 @@ const assert = require("node:assert/strict");
           paintFogBanks(S.land,false);paintFogBanks(S.land,true);
           return read();
         }
-        const a=bankAt(2580),b=bankAt(2598);
+        S.age=2460; S.weather.phase="calm"; S.weather.severity=.11;
+        const a=bankAt(2460),b=bankAt(2478);
         let moving=0;
         for(let i=0;i<a.data.length;i+=16)if(a.data[i]!==b.data[i])moving++;
         S=JSON.parse(base);
@@ -79,11 +96,13 @@ const assert = require("node:assert/strict");
         return {day,night,dawn,storm,selected:selected.length,total:all.length,
           sameSelection:JSON.stringify(beforeFixtures)===JSON.stringify(killed),
           noBuildingLights:!sourceKinds.some(k=>["lamp","ground","window","search"].includes(k)),
-          edgeOpaque,interior,moving,stable,alsoStable,cycle:daylight(60+dayLength)===daylight(60)};
+          edgeOpaque,interior,moving,originalNightPalette,alphaDiff,warmInterior,stable,alsoStable,cycle:daylight(60+dayLength)===daylight(60)};
       });
       console.log(width,result);
       assert.ok(result.day.day>.99 && result.night.day<.01 && result.dawn.day>.48 && result.dawn.day<.52);
       assert.ok(result.day.land>result.night.land+12,JSON.stringify(result));
+      assert.ok(result.day.landR > result.day.landB+9,JSON.stringify(result));
+      assert.ok(result.originalNightPalette&&result.alphaDiff===0&&result.warmInterior>500);
       assert.ok(result.day.near>result.night.near+8,JSON.stringify(result));
       assert.ok(result.day.near>result.day.far+6,JSON.stringify(result));
       assert.ok(result.storm.fog>result.night.fog+.15);

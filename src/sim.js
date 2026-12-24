@@ -254,6 +254,7 @@ function initializeHazards() {
   S.nextHazard ??= Math.floor(S.age) + 1;
   S.storms ??= 0;
   S.fireStarts ??= 0;
+  S.fireBuildingsLost ??= 0;
   S.burned ??= 0;
   S.suppressed ??= 0;
   S.growthCleared ??= 0;
@@ -407,7 +408,20 @@ function hazardStep(at) {
           dry &&
           hazardRoll() < 0.014 * neighborFire * (0.35 + old.cont)) ||
         (beachFire > 0.35 && hazardRoll() < 0.032 * beachFire);
-      if (hotPile || spread) ignite(c);
+      // Nearby sustained flames heat a dry structure instead of relying
+      // on a rare independent spread roll each second. The same fire cap
+      // and cooling interval apply; there is no spontaneous ignition.
+      if (c.t >= 0 && !c.site && condition(c.health) > 0) {
+        const heat = Math.max(neighborFire, beachFire);
+        c.fireExposure = hazard((c.fireExposure ?? 0) +
+          (dry && heat > 0.35 ? heat * 0.17 : -0.13));
+        if (c.fireExposure === 0) delete c.fireExposure;
+      }
+      if (hotPile || spread || c.fireExposure >= 1) {
+        if (ignite(c)) delete c.fireExposure;
+      }
+    } else if (c.fireExposure) {
+      delete c.fireExposure;
     }
     if (c.fire > 0) {
       const fuel =
@@ -427,7 +441,23 @@ function hazardStep(at) {
       }
       const damage = 0.005 * c.fire;
       c.integrity = condition(condition(c.integrity) - damage * 0.72);
-      if (c.t >= 0) c.health = condition(condition(c.health) - damage * 1.35);
+      if (c.t >= 0) {
+        const before = condition(c.health);
+        // An unchecked indoor machinery fire destroys the structure far
+        // faster than ordinary coastal corrosion. Rain still weakens it.
+        c.health = condition(before - damage * (c.site ? 1.35 : 3.2));
+        if (!c.site && before > 0 && c.health === 0) {
+          c.fireCollapsedAt = at;
+          S.fireBuildingsLost++;
+          // The existing ruin renderer, service footprint and finite scrap
+          // ledger own the collapse; no extra material or deleted tile.
+          wreckBundle("building", c);
+          for (const f of ["powerLine", "pipeLine"])
+            if (c[f] !== undefined) c[f] = 0;
+          invalidateUtilities();
+          signal("BUILDING / FIRE COLLAPSE");
+        }
+      }
       for (const f of ["powerLine", "pipeLine"])
         if (c[f] !== undefined) c[f] = condition(c[f] - damage * 0.8);
     }
@@ -467,10 +497,16 @@ function hazardStep(at) {
   }
   invalidateRoutes();
 }
-function hazardWork(b, urgent) {
+function hazardWork(b, urgent, interrupt = false) {
   const tasks = [];
   for (const c of S.land) {
-    if (reservedTile(c, b)) continue;
+    // An unrelated maintenance/build reservation must not block an urgent
+    // fire response. Only one robot is assigned to a fire frontage.
+    const buildingFire = c.t >= 0 && hazard(c.fire) >= 0.2;
+    if (urgent && buildingFire
+      ? liveBots().some(u => u !== b && u.job?.kind === "extinguish" &&
+          u.job.x === c.x && u.job.y === c.y)
+      : reservedTile(c, b)) continue;
     const beach = S.debris.filter((d) => d.shoreX === c.x && d.shoreY === c.y);
     const fire = Math.max(hazard(c.fire), ...beach.map((d) => hazard(d.fire)));
     const cont = hazard(c.contamination),
@@ -486,8 +522,11 @@ function hazardWork(b, urgent) {
     const solo = liveBots().length < 2;
     const nearCargo = beach.some((d) => !d.claimed);
     if (urgent && fire >= (solo && !important ? 0.55 : 0.2)) {
+      // A returning or already-busy worker only diverts for an immediate
+      // threat. Idle workers attend smaller fires too.
+      if (interrupt && (fire < 0.40 || !buildingFire)) continue;
       kind = "extinguish";
-      rank = -fire * 18 - (important ? 4 : 0);
+      rank = -fire * 18 - (important ? 4 : 0) - (buildingFire ? 5 : 0);
     } else if (
       !urgent &&
       (c.t >= 0 || c.road) &&
@@ -507,7 +546,7 @@ function hazardWork(b, urgent) {
       rank = -cont * 5;
     } else continue;
     const access =
-      kind === "extinguish" && fire > 0.35
+      kind === "extinguish" && (buildingFire || fire > 0.35)
         ? adjacentAccess(b, c)
         : walkable(c) && route(b, c)
           ? c
@@ -524,7 +563,12 @@ function hazardWork(b, urgent) {
   if (!choice) return false;
   const { c, access, kind } = choice;
   const task = { kind, x: c.x, y: c.y };
-  if (kind === "extinguish") task.supplied = networkStatus(c).pipeConnected;
+  if (kind === "extinguish") {
+    task.supplied = networkStatus(c).pipeConnected;
+    // Only an unladen robot on a tile centre can interrupt a trip. Release
+    // its cargo claim before assigning the new cardinal route.
+    if (interrupt) abandon(b);
+  }
   if (kind === "decontaminate") {
     task.filter =
       S.stock[1] > (plans[S.next]?.[1][1] ?? 0) ||
@@ -548,6 +592,7 @@ function completeHazardJob(b) {
     if (kind === "extinguish") {
       c.fire = 0;
       c.coolUntil = S.age + 100;
+      delete c.fireExposure;
       if (c.pile) c.pile.heat = 0;
       for (const d of S.debris)
         if (d.shoreX === c.x && d.shoreY === c.y) {
@@ -1637,6 +1682,7 @@ function construct(b) {
     wrecked: false,
     salvaged: false,
   });
+  delete c.fireCollapsedAt;
   S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
   S.next = t;
   invalidateRoutes();
@@ -2346,6 +2392,15 @@ function stepBot(b, dt) {
     interruptProcess(b);
     return;
   }
+  // A robot approaching ordinary salvage can stop at the next actual
+  // tile centre and respond to a serious fire without losing materials,
+  // overriding a charged construction task, or cutting a diagonal.
+  if (
+    j && (j.kind === "haul" && b.phase === "out" || j.kind === "retreat") &&
+    !b.load && !(Number.isInteger(b.carry) && b.carry >= 0) &&
+    Number.isInteger(b.x) && Number.isInteger(b.y) &&
+    S.land.some(c => c.t >= 0 && hazard(c.fire) >= 0.4)
+  ) hazardWork(b, true, true);
   if (!b.job) {
     if (b.time > 0) {
       b.time -= dt;
@@ -2480,6 +2535,23 @@ function stepBot(b, dt) {
     b.phase = "work";
     b.time = 0;
   }
+  // Actual suppression starts only after reaching safe adjacent deck.
+  // Spray reduces the active fire throughout the work, not only when a
+  // cosmetic progress bar happens to complete.
+  if (b.job.kind === "extinguish") {
+    const c = deck(b.job.x, b.job.y);
+    if (!c || !traversable(standing) ||
+        (c.t >= 0 && Math.abs(c.x-b.x) + Math.abs(c.y-b.y) !== 1)) {
+      abandon(b);
+      return;
+    }
+    if (c.t >= 0) {
+      const amount = dt * efficiency(b) * (b.job.supplied ? 0.26 : 0.14);
+      c.fire = hazard(c.fire - amount);
+      for (const q of S.debris)
+        if (q.shoreX===c.x && q.shoreY===c.y) q.fire = hazard(q.fire-amount);
+    }
+  }
   b.time +=
     (dt *
       efficiency(b) *
@@ -2552,7 +2624,10 @@ function stepBot(b, dt) {
   if (b.job.kind === "repair") {
     const c = deck(b.job.x, b.job.y);
     c.integrity = 1;
-    if (b.job.building) c.health = 1;
+    if (b.job.building) {
+      c.health = 1;
+      delete c.fireCollapsedAt;
+    }
     invalidateRoutes();
     signal("MAINTENANCE / COMPLETE");
     idle(b);

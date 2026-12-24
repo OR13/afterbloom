@@ -653,3 +653,51 @@ The exact post-fix 4,800-second economy regression passed all assertions.
 The stage-specific inspection fixture reselects visible targets after all
 synthetic hazards and robot positioning, preserving actual mouse/touch
 checks. The offshore hit mask and painter share one slower bob calculation.
+
+## Amber haze and functional fire response
+
+Daytime coastal scatter and fog ribbons use a copper-orange polluted
+atmosphere while retaining readable industrial profiles and the gloomy
+outer fade. Daylight-weighted color interpolation leaves the accepted
+midnight renderer unchanged. An isolated same-state capture against
+pristine published 01fc843 game.js and sim.js produced byte-identical
+midnight PNGs at both 1200 and 390 px. The 1200-daytime land luma was
+70.42 vs midnight 24.90, mean day red 79.70 vs blue 54.74; phone day
+70.97 vs night 25.45, red 80.97 vs blue 54.62. These are measured
+screen values, not physical units. Warm fog atlas alpha matches the
+previous cold atlas exactly; zero opaque edge pixels, over 10,000 warm
+interior pixels and actual bank movement. Matched mature screenshots
+inspected at both widths.
+
+Fire response art follows real robot work and the selected burning target
+instead of displaying an unrelated action symbol. A short nozzle stream
+breaks into arcing drifting droplets and localized steam; the pick pass
+excludes the spray, and it stops when the actual target is extinguished.
+A fixture with a burning building produced distinct water-spray raster
+frames and verified no simulation mutation or distant robot hit. The
+destroyed structure keeps its ruin footprint and charred broken trusses,
+debris, and briefly smoldering ash. The ordinary and fire-ruin masks both
+remain visible and are rendered without mutating the simulation.
+
+The final simulation only accumulates dry machinery heat from existing
+same-frontage/adjacent burning debris or tiles, respecting the unchanged
+active-fire cap and cooling windows; it consumes no additional RNG draws.
+It does not spontaneously start arbitrary building fires. In a controlled
+fixture with stochastic spread suppressed, sustained adjacent heat ignited
+the actual machine at seven seconds. An idle-free real update sequence
+diverted an unladen haul robot at a cardinal center, released its claim
+with unchanged inventory, routed to the adjacent deck and progressively
+suppressed the fire. A full-health uncontained structure with initial
+fire intensity .86 collapsed at 64 seconds, immediately lost its utility
+connections, and yielded exactly one finite, persisted wreck component
+with no duplicate reward; existing paid maintenance restored it.
+
+In actual natural one-hour seeded runs, seed19 had three distinct
+building fires (maximum intensity .674), all received responses, and
+finished with four live robots and 15 commissions; seed25 had two
+distinct machine fires (peak .492), both received responses, four live
+robots and 17 commissions. Seed1 finished unchanged at four robots,
+15 commissions with no building fire. None of the three natural
+sampled sectors had a fire-caused building collapse; the controlled
+fixture demonstrates that an uncontained fire really can cause one.
+No additional money or Ollama credits were spent.

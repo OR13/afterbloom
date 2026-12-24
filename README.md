@@ -75,7 +75,9 @@ the model bounded. A low-resolution world-locked lighting field darkens
 unlit surfaces; live fixtures, robot lamps and fire provide local pools
 of light, with wet-ground reflections and wind-blown smoke. Overcast daylight
 and deep night follow a four-minute cycle tied to the saved colony age;
-moving fog is thicker at twilight and in storms. Only a small seeded subset
+moving fog is thicker at twilight and in storms. During daytime, copper-
+colored polluted haze and amber light reveal the map through the smog;
+the accepted night palette is unchanged. Only a small seeded subset
 of installed building lights can operate. Failed lights stay dark; insects
 follow the same actual fixture selection.
 Irregular rain-fed pools, moss, salt-stunted ferns and reeds, decomposing
@@ -140,3 +142,17 @@ converted once. Supplies are deliberately harder to acquire; advanced
 production may take substantially longer or never complete in a particular
 sector. Robots can still recover finite collapse components and maintain
 existing machinery; no passive material subsidy was added.
+
+## Fire response
+
+Nearby active fires can accumulate heat on a dry structure and spread;
+there is no separate random building ignition. Uncontained building
+fires can destroy machinery, leaving its actual
+blocked, ruined footprint and a finite recoverable salvage component.
+Urgent suppression work sends a robot to a real adjacent frontage; serious
+building fires can interrupt an unladen salvage trip without consuming cargo.
+The nozzle sprays the actual burning target only while the robot works,
+and stops when the fire is extinguished. Burned ruins are distinguishable
+from ordinary corrosion by buckled charred cladding, broken beams and brief
+smoldering residue. Existing wear, paid maintenance, and recovery accounting
+remain part of survival.

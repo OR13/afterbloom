@@ -35,7 +35,9 @@ test detects screen-aligned black boxes at two scales and pans. The
 night-light tests measure lamp/fire locality, opaque compositing and
 camera invariance. The seasons suite compares the same actual grown world at
 day, dawn, night and storm, verifies rare working lights and moving
-world-space fog, and tests pan/zoom on desktop and phone. Extended collision replays sample
+world-space fog, and tests pan/zoom on desktop and phone. Fire-response
+fixtures verify actual emergency work, structural collapse, finite scrap,
+and the visible suppression spray and charred ruin. Extended collision replays sample
 salvage conservation alongside routes. The traffic tests check exact
 completed cardinal crossings, save/resume, rainfall decay, blocked edges,
 reciprocal worn-strip rendering, wet-ground animation and conservative

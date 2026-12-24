@@ -204,10 +204,10 @@ function makeSeaFalloff(coords) {
       im.data[i + 1] = 2;
       im.data[i + 2] = 4;
       im.data[i + 3] = Math.round(222 * darkness);
-      // Overcast skylight is concentrated above the near swells; it
-      // dissolves into the old offshore void, not a screen-sized wash.
+      // Diffuse amber from the polluted sky reflects on wet local
+      // surfaces; the distance field leaves offshore darkness intact.
       const near=Math.max(0,1-darkness);
-      light.data[i]=48;light.data[i+1]=73;light.data[i+2]=81;
+      light.data[i]=151;light.data[i+1]=85;light.data[i+2]=38;
       light.data[i+3]=Math.round(near*near*140);
     }
   q.putImageData(im, 0, 0);
@@ -459,8 +459,8 @@ let seaSurface = null,
 function sea() {
   refreshFixtures();
   p.drawImage(ocean, -X, -Y, w, h);
-  // Steel-grey reflected clouds spill light onto actual sea around the
-  // island's distance field; daytime visibly exposes the hostile swell.
+  // Copper-coloured cloud light reaches only the sea surrounding the
+  // island, revealing the hostile swell rather than flooding the view.
   p.save();
   p.globalCompositeOperation="screen";
   p.globalAlpha=daylight()*(0.78-weatherSeverity()*0.32);
@@ -646,10 +646,11 @@ function paintSeaReflections() {
 // Reusable world-space fog banks. Long torn skeins are synthesized once
 // per sector (not per frame). Tapered alpha is exactly zero on every edge;
 // they cannot leave rectangular boundaries under pan, zoom or compositing.
-let windFogSeed, windFogSheets;
+let windFogSeed, windFogSheets, amberFogSheets = new Map();
 function fogBankSheets() {
   if (windFogSheets && windFogSeed === S.art.seed) return windFogSheets;
   windFogSeed = S.art.seed;
+  amberFogSheets.clear();
   const width=160, height=40, seed=windFogSeed%104729;
   function noise(x,y,sx,sy,k) {
     const u=x/sx,v=y/sy,a=Math.floor(u),b=Math.floor(v);
@@ -682,16 +683,44 @@ function fogBankSheets() {
   });
   return windFogSheets;
 }
+// Quantized day palettes preserve the exact original night atlas,
+// including its zero-alpha borders. Each warm layer inherits the same
+// noise and ragged envelope; no opaque rectangle overlays the objects.
+function daylightFogSheets(day) {
+  const cold = fogBankSheets();
+  const level = Math.round(Math.max(0, Math.min(1, day)) * 12);
+  if (!level) return cold;
+  if (!amberFogSheets.has(level)) {
+    const warm = level / 12;
+    amberFogSheets.set(level, cold.map(sheet => {
+      const tile = document.createElement("canvas");
+      tile.width = sheet.width;
+      tile.height = sheet.height;
+      const q = tile.getContext("2d"), im = sheet.getContext("2d")
+        .getImageData(0, 0, sheet.width, sheet.height);
+      for (let i=0; i<im.data.length; i+=4) {
+        if (!im.data[i+3]) continue;
+        const shade = im.data[i] / 132;
+        im.data[i] = Math.round(im.data[i]*(1-warm) + 201*shade*warm);
+        im.data[i+1] = Math.round(im.data[i+1]*(1-warm) + 131*shade*warm);
+        im.data[i+2] = Math.round(im.data[i+2]*(1-warm) + 73*shade*warm);
+      }
+      q.putImageData(im,0,0);
+      return tile;
+    }));
+  }
+  return amberFogSheets.get(level);
+}
 function fogIntensity(at=S.age) {
   const morning=twilight(at), severity=weatherSeverity();
   // Banks move through the area rather than every phase being a fixed
   // opacity. Damp dawn/dusk and rain generate the thickest local fog.
   const swell=0.5+0.5*Math.sin(at*0.043+(S.art.seed%271)*0.036);
-  return Math.min(1,0.42+0.25*morning+0.30*severity+0.17*swell);
+  return Math.min(1,0.42+0.25*morning+0.30*severity+0.17*swell+daylight(at)*0.13);
 }
 function paintFogBanks(land, front=false) {
   if (!land.length || p===pickCtx) return;
-  const sheets=fogBankSheets(), strength=fogIntensity(), day=daylight();
+  const day=daylight(), sheets=daylightFogSheets(day), strength=fogIntensity();
   // Follow the physical coast as it expands, never the viewport. Let
   // nearby ground fog and distant sea mist have different parallax scales
   // but the same prevailing wind; a bank fades before its loop restarts.
@@ -712,8 +741,8 @@ function paintFogBanks(land, front=false) {
       phase=((t*speed*(0.8+offset*0.4)/span+rand(seed+j*41+971))%1+1)%1,
       bw=(front?90:180)+rand(seed+j*157+61)*(front?94:95),
       bh=(front?24:44)+rand(seed+j*121)*(front?16:24);
-    // Strong daylight: bank has a cool wet upper lip. At night the
-    // geometry of the fog still exists but the light field darkens it.
+    // Daylight warms the smoky upper lip; at night, the cold baseline
+    // geometry and the original fog density remain exactly intact.
     const lane=front? (j/(count-1))*height+minY-4 :
       (j<2?minY-27-j*18:maxY+14+(j-2)*19);
     const bx=minX-90+phase*span-bw*0.4,
@@ -2462,6 +2491,7 @@ function structure(c) {
   if (c.t < 0) return;
   if (c.wrecked && condition(c.health) <= 0) {
     const seed = c.look?.seed ?? c.x * 179 + c.y * 431 + S.art.seed;
+    const burned = Number.isFinite(c.fireCollapsedAt);
     // Even after salvage there is an obstructing dark foundation and
     // fractured wall frame, until the simulation clears/rebuilds it.
     worldPoly(
@@ -2471,7 +2501,7 @@ function structure(c) {
         [x + 13, y],
         [x, y + 6],
       ],
-      "#253436",
+      burned ? "#292724" : "#253436",
       "#182527",
       0.65,
     );
@@ -2483,7 +2513,7 @@ function structure(c) {
         [x - 3, y - 5],
         [x - 3, y],
       ],
-      "#3d4946",
+      burned ? "#38312c" : "#3d4946",
       "#202b2b",
       0.62,
     );
@@ -2495,7 +2525,7 @@ function structure(c) {
         [x + 10, y - 5],
         [x + 10, y + 2],
       ],
-      "#3e4845",
+      burned ? "#302925" : "#3e4845",
       "#202829",
       0.65,
     );
@@ -2509,10 +2539,42 @@ function structure(c) {
       "#705b48",
       0.72,
     );
+    if (burned) {
+      // Broken truss, buckled cladding and ash are grounded inside the
+      // same ruin footprint, not a new intact machine or a resource pile.
+      worldPoly([[x-8,y-1],[x-2,y-5],[x+4,y-2],[x-1,y+2]],
+        "#514333","#231f1c",0.62);
+      for (let j=0;j<5;j++) {
+        const a=x-7+j*1.7;
+        worldStroke([[a,y-1.3-j*0.64],[a+3.5,y+0.4-j*0.5]],"#77604a",0.44);
+      }
+      worldStroke([[x-9,y-5],[x-6,y-2],[x+5,y+3]],"#1a201f",1.6);
+      worldStroke([[x-9,y-5],[x-6,y-2],[x+5,y+3]],"#6f5844",0.57);
+      worldStroke([[x-1,y-4],[x+4,y-6],[x+8,y-2]],"#241f1b",1.1);
+      worldStroke([[x+3,y-5],[x+2,y-1],[x+7,y+1]],"#7b6751",0.48);
+      // Char and collapsed fragments sit inside the existing foundation.
+      for (let j=0;j<12;j++) {
+        const q=seed+j*71, dy=(rand(q+17)-0.5)*7,
+          dx=(rand(q+31)-0.5)*(19-Math.abs(dy)*2.4);
+        box(x+dx,y+dy,1+rand(q)*1.5,0.55+rand(q+9)*0.65,
+          j%3 ? "#191e1c" : "#665347");
+      }
+    }
     p.save();
     p.globalAlpha = c.salvaged ? 0.68 : 0.92;
     paintSalvage(x, y, seed, "husk", 1, "building");
     p.restore();
+    if (burned && p !== pickCtx && c.fire <= 0.015 && S.age - c.fireCollapsedAt < 30) {
+      const life = Math.max(0,1-(S.age-c.fireCollapsedAt)/30);
+      p.save();
+      for (let j=0;j<7;j++) {
+        const f=(t*0.24+rand(seed+j*47))%1;
+        p.globalAlpha=life*(1-f)*0.28;
+        box(x+1-f*(8+weatherSeverity()*9)+(rand(seed+j*31)-0.5)*f*6,
+          y-4-f*15,1+f*3,1+f*2,"#39403c");
+      }
+      p.restore();
+    }
     return;
   }
   const art = artwork(c);
@@ -4449,6 +4511,61 @@ function robot(b, i) {
     }
   }
   p.restore();
+  if (p !== pickCtx && operating && b.job.kind === "extinguish")
+    paintSuppression(b, u, v, facing);
+}
+// Actual response work, not a permanent decorative emitter. Spray is
+// anchored to the robot's gripper and the real burning tile or stranded
+// junk, with a short arcing spread and steam where the water lands.
+// It never changes the simulation or the sprite's hit mask.
+function paintSuppression(b, u, v, facing) {
+  const c = deck(b.job.x, b.job.y);
+  if (!c) return;
+  let fire = c.fire ?? 0, target = grid(c.x, c.y);
+  target[0] += 2;
+  if (c.t >= 0 && !c.site)
+    target[1] -= Math.min(7, Math.max(2, 67 - artwork(c).top) * 0.28);
+  for (const d of S.debris) {
+    if (d.shoreX !== c.x || d.shoreY !== c.y || !(d.fire > fire)) continue;
+    fire = d.fire;
+    target = floatPos(d, false);
+    target[1] -= 2;
+  }
+  if (!(fire > 0.015)) return;
+  const sx = u + facing * 4.0, sy = v - 3.1;
+  const [tx, ty] = target, dx = tx - sx, dy = ty - sy;
+  const seed = (b.unitId ?? 0) * 397 + S.art.seed;
+  const span = Math.max(1, Math.hypot(dx, dy));
+  const supplied = !!b.job.supplied;
+  // Only tiny fragments of the stream are drawn, not a bright opaque
+  // laser across the scene. The existing depth pipeline can occlude it.
+  const curve = f => [sx + dx * f, sy + dy * f - Math.min(5, span * 0.19) * Math.sin(Math.PI * f)];
+  p.save();
+  // A short coherent spray core at the nozzle gives the scattered
+  // droplets a readable origin, even at ordinary mobile pixel scale.
+  const nozzle = curve(Math.min(0.21, 4.5/span));
+  const tail = curve(Math.min(0.1, 2.1/span));
+  worldStroke([[sx,sy],tail,nozzle],"#9eb8adbf",0.82);
+  worldStroke([[sx,sy],tail],"#d1ddd1d4",0.58);
+  for (let j = 0; j < (supplied ? 22 : 16); j++) {
+    const f = (t * 2.1 + rand(seed + j * 41)) % 1;
+    const [x, y] = curve(f);
+    const [a, z] = curve(Math.max(0, f - 0.045));
+    const spread = (rand(seed + j * 83) - 0.5) * (0.4 + f * 1.9);
+    const ink = j % 6 === 0 ? "#c6d0bf" : j % 2 ? "#71978f" : "#8eafa6";
+    p.globalAlpha = (supplied ? 0.83 : 0.65) * (0.9 - f * 0.32);
+    worldStroke([[a - spread * f, z + spread], [x - spread * f, y + spread]], ink, 0.59 + f * 0.21);
+  }
+  // The impact vapor expands and blows downwind only while the active
+  // nozzle is aimed at the fire. Its colored edges pick up the hot fuel.
+  for (let j = 0; j < 9; j++) {
+    const f = (t * 0.78 + rand(seed + j * 67)) % 1;
+    const x = tx - f * (3 + 3 * weatherSeverity()) + (rand(seed + j * 91) - 0.5) * f * 5;
+    const y = ty - 1 - f * (3 + fire * 5);
+    p.globalAlpha = (1 - f) * 0.35;
+    box(x, y, 0.7 + f * 2.5, 0.65 + f * 1.45, j % 3 ? "#8caaa0" : "#c0a581");
+  }
+  p.restore();
 }
 function castShadow(c) {
   if (c.site || c.t < 0 || c.pile) return;
@@ -5419,7 +5536,7 @@ function paintNightLighting(land) {
   const day=daylight(), storm=weatherSeverity();
   // Day is harsh diffuse cloud-filtered light, not a sunny island.
   // Full night is deeper and bluer than the previous single time of day.
-  mask.fillStyle="rgba("+Math.round(3+16*day+7*twilight())+","+Math.round(7+20*day)+","+Math.round(12+18*day)+","+(0.69-0.58*day+0.11*storm)+")";
+  mask.fillStyle="rgba("+Math.round(3+44*day+7*twilight())+","+Math.round(7+24*day)+","+Math.round(12+8*day)+","+(0.69-0.58*day+0.11*storm)+")";
   mask.fillRect(0,0,w,h);
   mask.globalCompositeOperation="destination-out";
   for (const l of activeNightLights(land)) {
@@ -5475,11 +5592,12 @@ function draw() {
       item.paint();
       if (item.kind === 0) hazardFire(item.c);
     });
-  // A small, localized screen pass mimics diffuse cold skylight on
-  // damp metal and ground. It is faint and absent at night.
+  // The same coastal distance field illuminates damp metal and ground
+  // through the orange smog. Low opacity leaves dark silhouette detail
+  // readable; it is strictly absent at night.
   p.save();
   p.globalCompositeOperation="screen";
-  p.globalAlpha=daylight()*(0.30-weatherSeverity()*0.13);
+  p.globalAlpha=daylight()*(0.47-weatherSeverity()*0.14);
   p.drawImage(skyScatter,-X,-Y,skyScatter.width*3,skyScatter.height*3);
   p.restore();
   paintFogBanks(land,true);
