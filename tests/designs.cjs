@@ -77,6 +77,46 @@ const assert = require("node:assert/strict");
           results.floorCount === results.floorTotal &&
           results.seen === 306,
       );
+      // Original modular source artwork changes the interior surface but
+      // cannot change the collision/alpha silhouette or the seeded layout.
+      const modules = await p.evaluate(() => {
+        const result = [];
+        const enabled = industrialKitEnabled;
+        try {
+          for (let type = 0; type < 18; type++) {
+            for (let i = 0; i < 4; i++) {
+              const seed = Math.imul(i + 3, 831271) >>> 0;
+              industrialKitEnabled = false;
+              const old = renderDesign(type, seed, i % 6);
+              industrialKitEnabled = true;
+              const next = renderDesign(type, seed, i % 6);
+              result.push({
+                type,
+                shape: old.shape === next.shape,
+                ink: old.ink !== next.ink,
+              });
+            }
+          }
+          return result;
+        } finally {
+          industrialKitEnabled = enabled;
+        }
+      });
+      assert.ok(
+        modules.every((x) => x.shape),
+        "source art changed procedural silhouette",
+      );
+      assert.ok(
+        modules.filter((x) => x.ink).length >= 60,
+        "industrial source art not used",
+      );
+      console.log(
+        "PASS modular artwork",
+        modules.filter((x) => x.ink).length,
+        "of",
+        modules.length,
+        "unchanged shapes",
+      );
       // Larger silhouettes must fit the same 64x80 artwork/picker envelope.
       // Check both generators; samples exercise each changed industrial role.
       const bounds = await p.evaluate(() => {
@@ -119,11 +159,11 @@ const assert = require("node:assert/strict");
         await p.evaluate(() => Object.keys(S.art.seen).length),
         results.seen,
       );
-      // Revision 6 (immediately preceding the foundry architecture renderer)
+      // Revision 7 (immediately preceding the source-kit architecture renderer)
       // migrates without changing saved names, seeds or retired signatures.
       await p.evaluate(() => {
-        S.art.styleRevision = 6;
-        S.art.seen["retired-style-six-signature"] = true;
+        S.art.styleRevision = 7;
+        S.art.seen["retired-style-seven-signature"] = true;
         save();
       });
       await p.reload();
@@ -132,8 +172,8 @@ const assert = require("node:assert/strict");
       assert.ok(
         await p.evaluate(
           () =>
-            S.art.styleRevision === 7 &&
-            S.art.seen["retired-style-six-signature"],
+            S.art.styleRevision === 8 &&
+            S.art.seen["retired-style-seven-signature"],
         ),
       );
       // A prior art-version save keeps its names, seeded designs and retired signatures.

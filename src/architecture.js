@@ -1915,6 +1915,45 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       );
     }
   }
+  // Role-specific lower-facade assemblies enrich the generated architecture
+  // with artistically designed corroded service hardware. They follow the
+  // same seeded footprint and cannot change alpha, the building's shape
+  // signature, contact geometry, collision or functional lamp anchors.
+  if (typeof industryProp === "function" && industrialKitEnabled) {
+    const parts = [
+      [0, 7],
+      [2, 5],
+      [1, 10],
+      [6, 10],
+      [2, 12],
+      [15, 6],
+      [13, 7],
+      [3, 13],
+      [6, 15],
+      [12, 2],
+      [1, 6],
+      [2, 5],
+      [7, 3],
+      [13, 3],
+      [3, 7],
+      [7, 1],
+      [12, 6],
+      [12, 1],
+    ];
+    const choices = parts[type] ?? [1, 7];
+    const part = choices[(seed >>> 4) % choices.length];
+    let where = seed & 1 ? 0.28 : 0.73;
+    let [px, py] = project([u + w * where, v + d * 0.91, 1.6]);
+    if (serviceLamp && Math.hypot(px - serviceLamp[0], py - serviceLamp[1]) < 4)
+      [px, py] = project([u + w * (1 - where), v + d * 0.91, 1.6]);
+    const size = (type === 0 ? 12.2 : 10.6) + (((seed >>> 8) % 3) - 1) * 0.7;
+    q.save();
+    q.globalCompositeOperation = "source-atop";
+    q.globalAlpha = 0.94;
+    q.imageSmoothingEnabled = false;
+    industryProp(q, part, px, py, size);
+    q.restore();
+  }
   // Raster tint over the fine geometry preserves sharp pixel-sized details.
   const raw = q.getImageData(0, 0, canvas.width, canvas.height);
   const data = raw.data;

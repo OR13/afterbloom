@@ -58,9 +58,22 @@ Every sector has an independent visual seed. The local model generates shell pro
 
 Mixed drifting and beached wrecks are composed from seeded broken component
 shapes (including damaged electronics, drums, twisted metal, tires and cables);
-heap size responds to remaining loads. Weathered dark soil and task lights
-separate the camp from the sea; small birds, rats and moths are cosmetic,
-seeded animations and never participate in simulation or resource accounting.
+heap size responds to remaining loads. Original modular pixel-art sprite
+sheets supply rusted machinery, CRTs, broken metal, ferns, vents, tanks,
+conduits and industrial assemblies. Seeded composition and the existing
+isometric shell determine placement, palette and silhouette, not a static
+background. The two compact transparent 4×4 sheets use 48-pixel cells;
+embedded copies keep file-based play independent of network requests.
+Weathered dark soil and task lights separate the camp from the sea. Wildlife
+uses its own persistent seeded world state and does not consume colony
+randomness or mineral stock. Rats, birds and insects have real persistent
+nests; detritus and prey feed them, robots scare them, hungry animals hunt,
+and age, fire or starvation can kill them. New animals hatch at nests
+rather than appearing at random; dead bodies decay in place. Local species
+can go extinct. Population caps and saved ecological event history keep
+the model bounded. A low-resolution world-locked lighting field darkens
+unlit surfaces; live fixtures, robot lamps and fire provide local pools
+of light, with wet-ground reflections and wind-blown smoke.
 Irregular rain-fed pools, moss, salt-stunted ferns and reeds, decomposing
 litter and fragmented embedded debris vary with actual terrain and neglect;
 operating lights reflect only in real puddle profiles.
@@ -95,7 +108,12 @@ Run `node tests/infrastructure.cjs` for utility dependency, recovery and shore s
 replacement, failed routes, terminal extinction, migration and reload. Run
 `node tests/salvage.cjs` for collapse-to-heap labor, exclusive component custody,
 finite yield, fire loss, and migration. `node tests/salvage-art.cjs` checks actual
-kit variants, animated wildlife, alpha picking and non-mutating rendering.
+kit variants, alpha picking and non-mutating rendering.
+`node tests/wildlife.cjs` and `node tests/wildlife-art.cjs` exercise persistent
+individuals and their rendered movement; `node tests/quay-art.cjs` checks
+perspective-correct quay details at two scales and pans.
+`node tests/night-light.cjs` verifies that switching a lamp or fire on affects
+nearby surfaces without brightening faraway ones.
 `node tests/traffic.cjs` checks completed cardinal traffic, decay and save
 migration; `node tests/traffic-art.cjs` checks reciprocal visible tracks,
 animated wet-ground profiles and conservative cached alpha rejection.

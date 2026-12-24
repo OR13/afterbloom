@@ -129,72 +129,23 @@ const fs = require("node:fs");
     assert.ok(metrics.repeat && metrics.sameState);
     if (!process.env.LEGACY_BASELINE) assert.equal(metrics.mode, "float");
     if (metrics.mode !== "legacy") assert.ok(metrics.pileChanges >= 20);
-    const creatures = await page.evaluate(() => {
-      if (typeof paintBirds !== "function") return null;
-      const original = p,
-        density = renderDensity,
-        oldT = t;
-      const samples = { birds: new Set(), rats: new Set(), moths: new Set() };
-      let unchanged = true;
-      const surface = document.createElement("canvas");
-      surface.width = surface.height = 512;
-      const q = surface.getContext("2d", { willReadFrequently: true });
-      try {
-        for (const seed of [1, 11, 19]) {
-          p = original;
-          renderDensity = density;
-          start(seed);
-          S.weather.severity = 0.1;
-          fit();
-          draw();
-          const before = JSON.stringify(S);
-          p = q;
-          renderDensity = 1;
-          const land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
-          for (let j = 0; j < 16; j++) {
-            t = j * 1.73;
-            for (const [kind, paint] of [
-              ["birds", () => paintBirds()],
-              ["rats", () => paintRats(land)],
-              ["moths", () => paintMoths(land)],
-            ]) {
-              q.setTransform(1, 0, 0, 1, 0, 0);
-              q.clearRect(0, 0, 512, 512);
-              q.setTransform(1, 0, 0, 1, 256, 256);
-              paint();
-              const d = q.getImageData(0, 0, 512, 512).data;
-              let hash = 0,
-                n = 0;
-              for (let i = 3; i < d.length; i += 4) {
-                if (d[i] > 0) {
-                  n++;
-                  hash = (Math.imul(31, hash) + i + d[i]) | 0;
-                }
-              }
-              if (n) samples[kind].add(hash);
-            }
-          }
-          unchanged &&= before === JSON.stringify(S);
-        }
-        return {
-          unchanged,
-          frames: Object.fromEntries(
-            Object.entries(samples).map(([kind, set]) => [kind, set.size]),
-          ),
-        };
-      } finally {
-        p = original;
-        renderDensity = density;
-        t = oldT;
-      }
-    });
-    if (!process.env.LEGACY_BASELINE)
-      assert.ok(creatures, "wildlife painter missing");
-    if (creatures) {
-      console.log("Wildlife frames", creatures);
-      assert.ok(creatures.unchanged);
-      for (const n of Object.values(creatures.frames))
-        assert.ok(n > 1, "wildlife is absent or static");
+    if (!process.env.LEGACY_BASELINE) {
+      const kit = await page.evaluate(() => ({
+        loaded: salvageKitEnabled,
+        width: salvageKitImage.naturalWidth,
+        height: salvageKitImage.naturalHeight,
+        industryLoaded: industrialKitEnabled,
+        industryWidth: industrialKitImage.naturalWidth,
+        industryHeight: industrialKitImage.naturalHeight,
+      }));
+      assert.deepEqual(kit, {
+        loaded: true,
+        width: 192,
+        height: 192,
+        industryLoaded: true,
+        industryWidth: 192,
+        industryHeight: 192,
+      });
     }
     if (!process.env.LEGACY_BASELINE) {
       const picks = await page.evaluate(() => {

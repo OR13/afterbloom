@@ -645,6 +645,7 @@ function migrateWear() {
   S.driftLanded ??= 0;
   S.driftSpawned ??= 0;
   S.driftSeed ??= ((S.art?.seed ?? S.seed) ^ 0xcd61a7f3) >>> 0;
+  initializeWildlife();
 }
 const id = (x, y) => x + "," + y;
 const dirs = [
@@ -2637,6 +2638,546 @@ function stepBot(b, dt) {
   b.phase = "return";
   setPath(b, depot);
 }
+// Small persistent habitat agents. Their RNG, movement and decisions are
+// isolated from the resource, hazard and colony route streams.
+function wildlifeRoll() {
+  S.wildlifeSeed = (Math.imul(S.wildlifeSeed, 1664525) + 1013904223) >>> 0;
+  return S.wildlifeSeed / 4294967296;
+}
+function groundHabitat(c) {
+  // Tiny rats can skirt a heap or weeds on a deck edge, never cross the
+  // interior of a solid facility, and avoid collapsed/burning ground.
+  return !!(
+    c &&
+    c.t === -1 &&
+    !c.site &&
+    condition(c.integrity) > 0 &&
+    hazard(c.fire) < 0.72
+  );
+}
+function ratEdge(a, z) {
+  if (Math.abs(a.x - z.x) + Math.abs(a.y - z.y) !== 1) return false;
+  const x = (a.x + z.x) / 2,
+    y = (a.y + z.y) / 2;
+  return a.x === z.x
+    ? groundHabitat(deck(x - 0.5, y)) || groundHabitat(deck(x + 0.5, y))
+    : groundHabitat(deck(x, y - 0.5)) || groundHabitat(deck(x, y + 0.5));
+}
+function ratGraph() {
+  const graph = new Map();
+  for (const c of S.land)
+    if (groundHabitat(c))
+      for (const dx of [-0.5, 0.5])
+        for (const dy of [-0.5, 0.5]) {
+          const x = c.x + dx,
+            y = c.y + dy,
+            k = id(x, y);
+          if (!graph.has(k)) graph.set(k, { x, y });
+        }
+  return graph;
+}
+function nearbyHabitat(a) {
+  return [-0.5, 0.5]
+    .flatMap((dx) => [-0.5, 0.5].map((dy) => deck(a.x + dx, a.y + dy)))
+    .filter(Boolean);
+}
+function ratHabitat(a, storm) {
+  const near = nearbyHabitat(a);
+  return near.reduce(
+    (score, c) =>
+      Math.max(
+        score,
+        storm
+          ? (c.t >= 0 ? 3 : 0) + hazard(c.weeds) + (c.pile ? 1.5 : 0)
+          : (c.pile ? 5 : 0) +
+              (c.t >= 0 && condition(c.health) < 0.3 ? 3 : 0) +
+              hazard(c.weeds) * 2 +
+              (S.scrap.some((q) => q.x === c.x && q.y === c.y) ? 2 : 0),
+      ),
+    0,
+  );
+}
+function robotNear(a, radius = 1.15) {
+  return S.bots.some((b) => alive(b) && Math.hypot(b.x - a.x, b.y - a.y) < radius);
+}
+function chooseRat(a) {
+  const nodes = ratGraph(),
+    start = id(a.node.x, a.node.y);
+  if (!nodes.has(start)) {
+    a.state = "shelter";
+    a.until = S.age + 4;
+    return;
+  }
+  const seen = new Map([[start, []]]),
+    queue = [a.node];
+  while (queue.length) {
+    const c = queue.shift(),
+      path = seen.get(id(c.x, c.y));
+    if (path.length >= 8) continue;
+    for (const [dx, dy] of dirs) {
+      const n = nodes.get(id(c.x + dx, c.y + dy));
+      if (n && !seen.has(id(n.x, n.y)) && ratEdge(c, n)) {
+        seen.set(id(n.x, n.y), path.concat(n));
+        queue.push(n);
+      }
+    }
+  }
+  const storm = S.weather.phase === "storm", nest = wildlifeNest(a);
+  const fleeing = robotNear(a) || S.age < (a.fleeUntil ?? 0);
+  const returning = nest && (fleeing || (a.energy > 0.55 && S.age >= a.breedAt));
+  if (returning && Math.hypot(a.x-nest.x,a.y-nest.y)<0.01 && !robotNear(a,0.7)) {
+    a.path=[];
+    a.state="shelter";
+    a.until=S.age+6;
+    return;
+  }
+  const candidates = [...seen.values()]
+    .filter((path) => path.length)
+    .map((path) => ({
+      path,
+      score:
+        (returning ? 14 - Math.hypot(path.at(-1).x - nest.x, path.at(-1).y - nest.y) * 4 : ratHabitat(path.at(-1), storm)) +
+        (fleeing ? Math.min(5, ...S.bots.filter(alive).map((b) => Math.hypot(path.at(-1).x-b.x, path.at(-1).y-b.y))) * 3 : 0) -
+        path.length * 0.22 +
+        wildlifeRoll() * 1.7,
+    }));
+  const best = candidates.sort((a, z) => z.score - a.score)[0];
+  if (!best) {
+    a.state = "shelter";
+    a.until = S.age + 4;
+    return;
+  }
+  a.path = best.path;
+  a.state = fleeing ? "flee" : "travel";
+  a.until = S.age;
+}
+function moveWild(a, target, dt, speed, climb = 12) {
+  const dx = target.x - a.x,
+    dy = target.y - a.y,
+    d = Math.hypot(dx, dy);
+  if (d > 1e-8) {
+    a.dx = dx / d;
+    a.dy = dy / d;
+    const step = Math.min(d, dt * speed);
+    a.x += a.dx * step;
+    a.y += a.dy * step;
+    a.phase += step;
+  }
+  const dz = target.z - a.z;
+  a.z += Math.sign(dz) * Math.min(Math.abs(dz), climb * dt);
+  return d <= dt * speed + 1e-8 && Math.abs(dz) <= climb * dt + 1e-8;
+}
+function stepRat(a, dt) {
+  const fleeing = robotNear(a);
+  if (fleeing && S.age >= (a.fleeUntil ?? 0)) {
+    a.fleeUntil = S.age + 4;
+    if (Math.hypot(a.x - a.node.x, a.y - a.node.y) < 1e-8) {
+      a.path = [];
+      a.until = S.age;
+    } else if (a.path?.length) a.path = a.path.slice(0, 1);
+  }
+  if (!a.path?.length) {
+    if (S.age < a.until) return;
+    chooseRat(a);
+    if (!a.path?.length) return;
+  }
+  const next = a.path[0];
+  if (!ratEdge(a.node, next)) {
+    // The edge became blocked during construction or a fire. An animal
+    // already in the joint shelters there instead of snapping elsewhere.
+    a.state = "shelter";
+    if (Math.hypot(a.x - a.node.x, a.y - a.node.y) < 1e-8) {
+      a.path = [];
+      a.until = S.age + 2;
+    }
+    return;
+  }
+  a.state = S.age < (a.fleeUntil ?? 0) ? "flee" : "travel";
+  if (moveWild(a, { ...next, z: 0 }, dt, a.speed * (a.state === "flee" ? 1.35 : 1))) {
+    a.x = next.x;
+    a.y = next.y;
+    a.node = { ...next };
+    a.path.shift();
+    if (!a.path.length) {
+      const nest = wildlifeNest(a);
+      const atNest = nest && Math.hypot(a.x-nest.x, a.y-nest.y) < 0.01;
+      a.state = S.weather.phase === "storm" || (atNest && (S.age < (a.fleeUntil ?? 0) || S.age>=a.breedAt)) ? "shelter" : "forage";
+      a.until = S.age + (S.age < (a.fleeUntil ?? 0) && !atNest ? 0.1 : 2 + wildlifeRoll() * 5);
+    }
+  }
+}
+function birdFace(a) {
+  const faces = shoreFaces();
+  return faces
+    .map((f) => {
+      const [dx, dy] = dirs[f.side],
+        c = f.c;
+      const x = c.x + dx * 0.5 + dy * 0.5,
+        y = c.y + dy * 0.5 + dx * 0.5;
+      const garbage = S.land.some(
+        (n) => n.pile && Math.abs(n.x - c.x) + Math.abs(n.y - c.y) <= 2,
+      );
+      return {
+        x,
+        y,
+        shoreX: c.x,
+        shoreY: c.y,
+        side: f.side,
+        score:
+          (garbage ? 3 : 0) +
+          hazard(c.weeds) -
+          Math.hypot(a.x - x, a.y - y) * 0.3 +
+          wildlifeRoll() * 2,
+      };
+    })
+    .sort((a, z) => z.score - a.score)[0];
+}
+function birdApproach(a) {
+  const nest = wildlifeNest(a);
+  const home = nest && (S.age >= a.breedAt || a.energy > 0.60) ? nest : birdFace(a);
+  if (!home) {
+    birdDepart(a);
+    return;
+  }
+  a.home = home;
+  const [dx, dy] = dirs[home.side];
+  a.target = { x: home.x + dx * 1.6, y: home.y + dy * 1.6, z: 19 };
+  a.state = "approach";
+}
+function birdDepart(a) {
+  const home = a.home;
+  const [dx, dy] = home
+    ? dirs[home.side]
+    : dirs[Math.floor(wildlifeRoll() * 4)];
+  const bounds = driftBounds();
+  // The bird flies to a real offshore waypoint and turns back only after
+  // reaching it. Its identity and coordinates always persist.
+  const x =
+    dx > 0
+      ? bounds.maxX + 5 + wildlifeRoll() * 3
+      : dx < 0
+        ? bounds.minX - 5 - wildlifeRoll() * 3
+        : a.x + (wildlifeRoll() - 0.5) * 3;
+  const y =
+    dy > 0
+      ? bounds.maxY + 5 + wildlifeRoll() * 3
+      : dy < 0
+        ? bounds.minY - 5 - wildlifeRoll() * 3
+        : a.y + (wildlifeRoll() - 0.5) * 3;
+  a.target = { x, y, z: 34 };
+  a.state = "depart";
+}
+function stepBird(a, dt) {
+  if (a.state !== "depart" && a.z < 8 && robotNear(a, 1.5)) {
+    a.fleeUntil = S.age + 8;
+    birdDepart(a);
+  }
+  if (a.state === "hunt") {
+    const prey = S.wildlife.find((b) => b.id === a.preyId && b.state !== "dead");
+    if (!prey || S.age >= a.huntUntil || S.weather.phase === "storm") {
+      delete a.preyId;
+      birdDepart(a);
+    } else {
+      moveWild(a, { x: prey.x, y: prey.y, z: prey.z + 1.3 }, dt, a.speed * 1.22, 10);
+      return;
+    }
+  }
+  if (a.state === "perch") {
+    if (
+      S.age < a.until &&
+      S.weather.phase !== "storm" &&
+      groundHabitat(deck(a.home.shoreX, a.home.shoreY))
+    )
+      return;
+    birdDepart(a);
+  }
+  if (S.weather.phase === "storm" && a.state !== "depart") birdDepart(a);
+  if (!a.target) birdApproach(a);
+  if (!moveWild(a, a.target, dt, a.speed, 10)) return;
+  if (a.state === "depart") {
+    birdApproach(a);
+  } else if (a.state === "approach") {
+    if (
+      S.weather.phase === "storm" ||
+      !groundHabitat(deck(a.home.shoreX, a.home.shoreY))
+    ) {
+      birdDepart(a);
+      return;
+    }
+    a.state = "circle";
+    a.target = { x: a.home.x, y: a.home.y, z: 2.5 };
+  } else {
+    if (!groundHabitat(deck(a.home.shoreX, a.home.shoreY))) {
+      birdDepart(a);
+      return;
+    }
+    a.state = "perch";
+    a.until = S.age + 5 + wildlifeRoll() * 9;
+    delete a.target;
+  }
+}
+function lampHabitat(c) {
+  if (!c || c.t < 0 || !operational(c)) return false;
+  const state = networkStatus(c);
+  return !!((state.needsPower && state.powered) || state.generation > 0);
+}
+function insectHabitat(a) {
+  const storm = S.weather.phase === "storm";
+  const choices = S.land
+    .filter((c) => groundHabitat(c) || (!storm && lampHabitat(c)))
+    .map((c) => ({
+      c,
+      lamp: !storm && lampHabitat(c),
+      score:
+        (storm
+          ? (c.t === -1 ? 1 : 0) + hazard(c.weeds) * 2
+          : (lampHabitat(c) ? 5 : 0) +
+            hazard(c.weeds) * 2 +
+            hazard(c.contamination) +
+            (shoreExposure(c) > 0 ? 0.6 : 0)) -
+        Math.hypot(a.x - c.x, a.y - c.y) * 0.25 +
+        wildlifeRoll() * 1.2,
+    }));
+  const best = choices.sort((a, z) => z.score - a.score)[0];
+  if (!best) {
+    a.state = "shelter";
+    a.checkAt = S.age + 3;
+    return;
+  }
+  const { c, lamp } = best;
+  a.attractor = { x: c.x, y: c.y, lamp };
+  a.state = storm ? "shelter" : lamp ? "orbit" : "seek";
+  a.checkAt = S.age + 3 + wildlifeRoll() * 3;
+}
+function stepInsect(a, dt) {
+  if (robotNear(a, 0.8) && S.age >= (a.fleeUntil ?? 0)) {
+    a.fleeUntil = S.age + 3;
+    const nest = wildlifeNest(a);
+    if (nest) a.attractor = { x:nest.x, y:nest.y, lamp:false };
+    a.checkAt = S.age + 3;
+    a.state = "shelter";
+  }
+  if (S.age >= a.checkAt || !a.attractor) {
+    const nest = wildlifeNest(a);
+    if(nest && S.age >= a.breedAt && a.energy > 0.65) {
+      a.attractor={x:nest.x,y:nest.y,lamp:false};
+      a.checkAt=S.age+7;
+      a.state="shelter";
+    } else insectHabitat(a);
+  }
+  if (!a.attractor) return;
+  const c = deck(a.attractor.x, a.attractor.y);
+  // Validate an operating lamp only on the bounded decision cadence.
+  const storm = S.weather.phase === "storm" || S.age < (a.fleeUntil ?? 0);
+  if (storm && a.state !== "shelter") {
+    a.checkAt = S.age;
+    insectHabitat(a);
+  }
+  const centre = a.attractor;
+  a.orbit += dt * (storm ? 0.5 : 1.7);
+  const resting = a.state==="shelter";
+  const radius = storm || resting ? 0.17 : 0.36;
+  const target = {
+    x: centre.x + Math.cos(a.orbit) * radius,
+    y: centre.y + Math.sin(a.orbit) * radius,
+    z: storm || resting
+      ? 1.2
+      : centre.lamp
+        ? 5.5 + Math.sin(a.orbit) * 1.3
+        : 3.5 + Math.sin(a.orbit) * 1.1,
+  };
+  moveWild(a, target, dt, a.speed, 7);
+}
+function initializeWildlife() {
+  S.wildlifeSeed ??= ((S.art?.seed ?? S.seed) ^ 0x4f1bbcdc) >>> 0;
+  if (Array.isArray(S.wildlife)) {
+    initializeEcology();
+    return;
+  }
+  S.wildlife = [];
+  const nodes = [...ratGraph().values()];
+  for (let i = 0; i < 3 && nodes.length; i++) {
+    const node = nodes[Math.floor(wildlifeRoll() * nodes.length)];
+    S.wildlife.push({
+      id: "rat-" + i,
+      kind: "rat",
+      ...node,
+      z: 0,
+      dx: 1,
+      dy: 0,
+      phase: 0,
+      node: { ...node },
+      path: [],
+      state: "forage",
+      until: S.age + 1 + wildlifeRoll() * 3,
+      speed: 0.8 + wildlifeRoll() * 0.35,
+    });
+  }
+  const bounds = driftBounds();
+  for (let i = 0; i < 2; i++) {
+    const a = {
+      id: "bird-" + i,
+      kind: "bird",
+      x: i ? bounds.maxX + 6 : bounds.minX - 6,
+      y: (bounds.minY + bounds.maxY) / 2 + (i ? 3 : -3),
+      z: 30,
+      dx: i ? -1 : 1,
+      dy: 0,
+      phase: 0,
+      speed: 0.65 + wildlifeRoll() * 0.32,
+      state: "approach",
+      until: S.age,
+    };
+    birdApproach(a);
+    S.wildlife.push(a);
+  }
+  for (let i = 0; i < 3; i++) {
+    const c = S.land[Math.floor(wildlifeRoll() * S.land.length)];
+    S.wildlife.push({
+      id: "insect-" + i,
+      kind: "insect",
+      x: c.x + 0.3,
+      y: c.y - 0.3,
+      z: 3,
+      dx: 1,
+      dy: 0,
+      phase: 0,
+      orbit: wildlifeRoll() * Math.PI * 2,
+      speed: 0.7 + wildlifeRoll() * 0.3,
+      state: "seek",
+      checkAt: S.age + wildlifeRoll() * 2,
+    });
+  }
+  initializeEcology();
+}
+const wildlifeCaps = {rat: 7, bird: 5, insect: 12};
+function wildlifeNest(a) {
+  return S.wildlifeNests?.find(n => n.id === a.nestId && nestValid(n));
+}
+function nestValid(n) {
+  if (n.kind === "bird") return groundHabitat(deck(n.shoreX, n.shoreY));
+  if (n.kind === "rat") return nearbyHabitat(n).some(groundHabitat);
+  return groundHabitat(deck(n.x,n.y));
+}
+function newNest(a) {
+  let home;
+  if (a.kind === "rat") {
+    const nodes = [...ratGraph().values()];
+    home = nodes.map(n=>({n, rank: ratHabitat(n,false) - Math.hypot(n.x-a.x,n.y-a.y)*0.55 - (robotNear(n,1.5)?3:0)})).sort((a,b)=>b.rank-a.rank)[0]?.n;
+  } else if (a.kind === "bird") {
+    home = birdFace(a);
+  } else {
+    home = S.land.filter(groundHabitat).map(c=>({c,rank:hazard(c.weeds)*3+(c.pile?2:0)-Math.hypot(c.x-a.x,c.y-a.y)*0.3})).sort((a,b)=>b.rank-a.rank)[0]?.c;
+  }
+  if (!home) return null;
+  // Several animals share local shelter; no disposable or moving nests.
+  const existing = S.wildlifeNests.find(n=>n.kind===a.kind && nestValid(n) && Math.hypot(n.x-home.x,n.y-home.y)<1);
+  if (existing) return existing;
+  if (S.wildlifeNests.length >= 24) return null;
+  const nest = {id:"nest-"+(++S.wildlifeNestSerial), kind:a.kind, x:home.x,y:home.y,z:a.kind==="bird"?2.5:0, createdAt:S.age};
+  if(a.kind==="bird") Object.assign(nest,{shoreX:home.shoreX,shoreY:home.shoreY,side:home.side});
+  S.wildlifeNests.push(nest);
+  return nest;
+}
+function initializeEcology() {
+  S.wildlifeNests ??= [];
+  S.wildlifeNestSerial ??= 0;
+  S.wildlifeSerial ??= 0;
+  S.wildlifeEvents ??= [];
+  S.wildlifeStats ??= {births:0,deaths:0,predation:0,scavenged:0};
+  S.wildlifeNext ??= S.age + 1;
+  for (const a of S.wildlife) {
+    if (a.bornAt !== undefined) continue;
+    a.bornAt = S.age - 35;
+    a.energy = 0.8;
+    a.lifeUntil = S.age + (a.kind==="rat"?720:500) + wildlifeRoll()*450;
+    a.breedAt = S.age + (a.kind==="insect"?24:65) + wildlifeRoll()*35;
+    a.nestId = newNest(a)?.id;
+  }
+}
+function wildlifeEvent(type, a, other, cause) {
+  S.wildlifeEvents.push({at:S.age,type,id:a.id,kind:a.kind,x:a.x,y:a.y,z:a.z,other:other?.id,cause,nestId:a.nestId});
+  if(S.wildlifeEvents.length>128) S.wildlifeEvents.shift();
+}
+function wildlifeDeath(a,cause,other) {
+  if (a.state === "dead") return;
+  a.deathCause=cause;
+  a.deathAt=S.age;
+  a.state="dead";
+  a.path=[];
+  delete a.target;
+  S.wildlifeStats.deaths++;
+  if(cause==="predation") S.wildlifeStats.predation++;
+  wildlifeEvent("death",a,other,cause);
+}
+function wildlifeBirth(parent,nest) {
+  const kind=parent.kind;
+  if(S.wildlife.filter(a=>a.kind===kind && a.state!=="dead").length>=wildlifeCaps[kind]) return null;
+  const a={id:kind+"-b"+(++S.wildlifeSerial),kind,x:nest.x,y:nest.y,z:nest.z,dx:1,dy:0,phase:0,speed:parent.speed*0.9,state:kind==="rat"?"shelter":kind==="bird"?"perch":"shelter",until:S.age+4,bornAt:S.age,lifeUntil:S.age+(kind==="rat"?720:500)+wildlifeRoll()*450,breedAt:S.age+(kind==="insect"?24:130)+wildlifeRoll()*50,energy:0.72,nestId:nest.id};
+  if(kind==="rat") Object.assign(a,{node:{x:a.x,y:a.y},path:[]});
+  if(kind==="bird") a.home=nest;
+  if(kind==="insect") Object.assign(a,{orbit:wildlifeRoll()*Math.PI*2,checkAt:S.age+4,attractor:{x:nest.x,y:nest.y,lamp:false}});
+  S.wildlife.push(a);
+  parent.energy-=0.24;
+  parent.breedAt=S.age+(kind==="insect"?18:65)+wildlifeRoll()*45;
+  S.wildlifeStats.births++;
+  wildlifeEvent("birth",a,parent);
+  return a;
+}
+function wildlifeEcology() {
+  // Once per simulated second: this is separate from every colony RNG and
+  // never consumes recoverable materials. Food is biological detritus/animals.
+  for (const a of S.wildlife.filter(a=>a.state!=="dead")) {
+    if (!wildlifeNest(a)) a.nestId=newNest(a)?.id;
+    const nest=wildlifeNest(a), c=deck(Math.round(a.x),Math.round(a.y));
+    const near=a.kind==="rat"?nearbyHabitat(a.node):c?[c]:[];
+    const food=near.some(c=>c.pile || hazard(c.weeds)>0.12 || hazard(c.contamination)>0.12);
+    const detritus=a.kind==="insect" ? 0.025 : a.kind==="rat" ? 0.015 : 0.012;
+    const canFeed=a.kind==="rat"?(a.state==="forage" || (a.state==="shelter" && !robotNear(a,1.1))):a.kind==="bird"?a.state==="perch":!a.attractor?.lamp;
+    a.energy=Math.max(0,Math.min(1,a.energy-0.0025+(canFeed&&food?detritus:0)));
+    const fire=near.some(c=>hazard(c.fire)>0.75);
+    if(fire && a.z<3) a.energy=Math.max(0,a.energy-0.035);
+    if(a.energy<=0 || S.age>=a.lifeUntil) {
+      wildlifeDeath(a,a.energy<=0?(fire?"fire":"starvation"):"age");
+      continue;
+    }
+    if(a.energy<0.65 && S.age>=(a.feedAt??0) && (a.kind==="rat"||a.kind==="bird")) {
+      const prey=S.wildlife.find(q=>q!==a && (q.kind==="insect" || (a.kind==="bird" && q.kind==="rat")) && Math.hypot(q.x-a.x,q.y-a.y)<0.65 && Math.abs(q.z-a.z)<(a.kind==="rat"?1.8:3) && (q.state!=="dead" || !q.consumedAt) && (q.state==="dead" || (S.age-q.bornAt>15 && !(q.state==="shelter" && wildlifeNest(q) && Math.hypot(q.x-wildlifeNest(q).x,q.y-wildlifeNest(q).y)<0.5))));
+      if(prey) {
+        if(prey.state!=="dead") wildlifeDeath(prey,"predation",a);
+        else S.wildlifeStats.scavenged++;
+        prey.consumedAt=S.age;
+        a.energy=Math.min(1,a.energy+0.35);
+        a.feedAt=S.age+25;
+        wildlifeEvent("feed",a,prey);
+        if(a.kind==="bird" && a.state==="hunt") birdDepart(a);
+      } else if(a.kind==="bird" && a.energy<0.55 && a.state!=="hunt" && S.weather.phase!=="storm" && S.age>=(a.fleeUntil??0)) {
+        const target=S.wildlife.filter(q=>q.state!=="dead" && (q.kind==="insect" || q.kind==="rat")).sort((x,y)=>Math.hypot(x.x-a.x,x.y-a.y)-Math.hypot(y.x-a.x,y.y-a.y))[0];
+        if(target && Math.hypot(a.x-target.x,a.y-target.y)<4) { a.state="hunt"; a.preyId=target.id; a.huntUntil=S.age+10; }
+      }
+    }
+    const atNest=nest&&Math.hypot(a.x-nest.x,a.y-nest.y)<(a.kind==="rat"?0.02:0.5)&&Math.abs(a.z-nest.z)<4;
+    // Offspring only appear *at* a persistent nest, not along a route or at
+    // arbitrary view-dependent locations. Reproductive cooldown + species caps.
+    if(atNest && a.energy>(a.kind==="rat"?0.73:0.82) && S.age>=a.breedAt && S.age-a.bornAt>(a.kind==="insect"?18:45) && S.weather.phase!=="storm" && !robotNear(a,1.3)) wildlifeBirth(a,nest);
+  }
+  S.wildlife=S.wildlife.filter(a=>a.state!=="dead" || S.age-a.deathAt<(a.consumedAt!==undefined?8:35));
+  // Invalid empty shelters may be lost to new construction, but never move.
+  S.wildlifeNests=S.wildlifeNests.filter(n=>nestValid(n)||S.wildlife.some(a=>a.nestId===n.id));
+}
+function advanceWildlife(dt) {
+  for (const a of S.wildlife ?? []) {
+    if(a.state==="dead") { a.z=Math.max(0,a.z-dt*10); continue; }
+    if(a.bornAt!==undefined && S.age-a.bornAt<4) continue;
+    if (a.kind === "rat") stepRat(a, dt);
+    else if (a.kind === "bird") stepBird(a, dt);
+    else if (a.kind === "insect") stepInsect(a, dt);
+  }
+  if (S.age >= S.wildlifeNext) {
+    S.wildlifeNext=S.age+1;
+    wildlifeEcology();
+  }
+}
 function update(dt) {
   if (S.ended) return;
   S.age += dt;
@@ -2683,4 +3224,5 @@ function update(dt) {
   for (let b of [...S.bots]) {
     if (!S.ended) stepBot(b, dt);
   }
+  if (!S.ended) advanceWildlife(dt);
 }

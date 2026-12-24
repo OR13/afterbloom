@@ -60,14 +60,14 @@ const waterSize = 96,
 // Each swatch is a water face, not a blurred sample of a noise texture.
 // Little cold shards sit on near-black troughs as in the first island.
 const tideInk = [
-  [3, 8, 12],
-  [5, 12, 17],
-  [7, 16, 22],
+  [2, 7, 10],
+  [4, 11, 16],
+  [6, 16, 21],
   [10, 22, 28],
-  [15, 29, 35],
-  [20, 37, 42],
-  [29, 47, 50],
-  [41, 59, 60],
+  [16, 30, 35],
+  [23, 41, 43],
+  [35, 54, 56],
+  [53, 72, 70],
 ];
 function waterTile(tx, ty) {
   const id = tx + "," + ty;
@@ -87,31 +87,41 @@ function waterTile(tx, ty) {
       const u = x / waterDensity + tx * waterSize,
         v = y / waterDensity + ty * waterSize,
         i = (y * pixels + x) * 4;
+      // A wind-swept heightfield with angular plate-like tops, narrow
+      // darker troughs and small broken windward glints. Draw intentional
+      // world-sized pixels from a fixed cold palette, not blurred noise.
       const seed = (S.art.seed % 8191) * 0.017;
-      const ridge = Math.sin(
-        v * 0.71 +
-          Math.sin(u * 0.089 + seed) * 1.02 +
-          Math.sin(u * 0.045 + v * 0.19) * 1.52,
+      const along = v + 0.16 * u + Math.sin(u * 0.034 + seed) * 2.3;
+      const across = u - 0.1 * v;
+      const train =
+        along * 0.23 +
+        Math.sin(across * 0.061 - seed) * 1.5 +
+        Math.sin(across * 0.02 + along * 0.055) * 0.9;
+      const crosswind =
+        along * 0.59 +
+        Math.sin(across * 0.105 + seed) * 1.38 +
+        Math.cos(across * 0.049) * 0.67;
+      const phase = train / (Math.PI * 2) - Math.floor(train / (Math.PI * 2));
+      const crest = Math.sin(train),
+        chop = Math.sin(crosswind);
+      const fold = Math.cos(
+        along * 0.94 + Math.sin(across * 0.23 + along * 0.03) * 1.43,
       );
-      const swell = Math.cos(v * 0.152 + Math.sin(u * 0.036 - seed) * 2.8);
-      // The horizontal brush changes length within a row; neighboring
-      // strokes share a plane, with broken tips instead of sine outlines.
-      const brush = rand(Math.floor((u + (v % 7)) / 4) * 47 + v * 311 + seed);
-      const basin = Math.sin(v * 0.041 + Math.sin(u * 0.018) * 1.6 - seed);
-      let band = Math.max(
-        0,
-        Math.min(
-          7,
-          Math.floor(
-            1.76 +
-              ridge * 1.08 +
-              swell * 0.67 +
-              basin * 0.42 +
-              brush * 1.05 +
-              (ridge > 0.78 && swell > 0.05 && brush > 0.55 ? 1.45 : 0),
-          ),
-        ),
+      const shelter = Math.sin(
+        along * 0.041 + Math.sin(across * 0.026) * 1.5 - seed,
       );
+      // A streak is a wind-shaped shard, not a random independent point.
+      const brush = rand(
+        Math.floor((across + Math.floor(along / 3) * 1.7) / 3) * 61 +
+          Math.floor(along) * 311 +
+          seed,
+      );
+      let band =
+        2.28 + crest * 0.82 + chop * 0.66 + fold * 0.42 + shelter * 0.43;
+      if (phase > 0.47 && phase < 0.65) band -= 0.9;
+      if (crest > 0.6 && chop > 0.25 && brush > 0.36) band += 1.15;
+      if (chop > 0.78 && fold > 0.6 && brush > 0.61) band += 1.2;
+      band = Math.floor(Math.min(7, Math.max(0, band)));
       const color = tideInk[band];
       im.data[i] = color[0];
       im.data[i + 1] = color[1];
@@ -434,41 +444,174 @@ function sea() {
   }
   p.drawImage(seaSurface, -X, -Y, w, h);
 }
-function paintSeaMotion() {
+// World-space stepped crests with a defined upwind trough and downwind
+// lit shoulder. Fast pixel rectangles preserve the crisp sprite style.
+function paintWindSwell() {
   const severity = weatherSeverity(),
     seed = S.art.seed % 104729;
-  // Broken, horizontal glints slip along each wave face. Render in
-  // world cells so pan/zoom never reseed the storm under the pointer.
-  const step = 16;
+  // Wind pushes the wave front diagonally down the view. Rows are anchored
+  // in world space with offsets from the sector seed and wave number.
+  const pitch = 12 + Math.round(severity * 5),
+    step = 27,
+    travel = t * (1.45 + severity * 2.65);
+  const left = -X - 24,
+    right = w - X + 24,
+    min = -Y - 30 - Math.abs(left * 0.14),
+    max = h - Y + 30 + Math.abs(right * 0.14);
   for (
-    let iy = Math.floor((-Y - 10) / step);
-    iy <= Math.ceil((h - Y) / step);
-    iy++
-  )
-    for (
-      let ix = Math.floor((-X - 12) / step);
-      ix <= Math.ceil((w - X) / step);
-      ix++
-    ) {
-      const k = ix * 193 + iy * 997 + seed,
-        v = rand(k) * 7;
-      const f = Math.sin(t * (0.8 + severity * 0.6) + v * 4);
-      const x = Math.floor(
-        ix * step + rand(k + 23) * 13 + Math.sin(t * 0.4 + v) * 2,
-      );
-      const y = Math.floor(iy * step + rand(k + 97) * 16);
-      if (f > 0.12) {
-        const len = 1 + Math.floor(rand(k + 43) * 5);
-        box(x, y, len, 1, f > 0.83 ? "#77918b72" : "#516f704b");
-        if (f > 0.65) box(x - 2, y + 1, 2, 1, "#4f777a54");
-      } else if (f < -0.65 && rand(k + 74) < 0.12 + severity * 0.25) {
-        const r = 1 + Math.floor((1 - f) * 1.5 + Math.sin(t * 2 + v) * 1.1);
-        box(x - r, y, 1, 1, "#73888754");
-        box(x + r, y, 1, 1, "#73888754");
-        box(x - 1, y + 1, 2, 1, "#728b8a38");
+    let row = Math.floor((min - travel) / pitch);
+    row < Math.ceil((max - travel) / pitch);
+    row++
+  ) {
+    const base = row * pitch + travel + Math.sin(row * 0.63 + seed) * 2.4;
+    for (let ix = Math.floor(left / step); ix < Math.ceil(right / step); ix++) {
+      const key = seed + row * 1231 + ix * 397;
+      if (rand(key + 11) < 0.28) continue;
+      const start = ix * step + Math.floor(rand(key + 61) * 10),
+        len = 7 + Math.floor(rand(key + 25) * 16);
+      const alpha = 0.24 + severity * 0.3,
+        swell = rand(key + 17);
+      for (let j = 0; j < len; j += 2) {
+        const u = start + j,
+          fr = j / Math.max(1, len - 1),
+          env = Math.sin(fr * Math.PI);
+        const v = Math.floor(
+          base -
+            0.14 * u +
+            Math.sin(u * 0.067 + row * 0.73) * 2.0 +
+            Math.sin(u * 0.18 + seed) * 0.7,
+        );
+        if (v < -Y - 3 || v > h - Y + 3) continue;
+        const n = rand(key + j * 71);
+        // A dark trailing face under a fragmented wind-lit lip.
+        if (n > 0.18)
+          box(u, v - 1, 2.4, 1.0, "rgba(1,7,11," + (0.19 + 0.17 * env) + ")");
+        if (n > 0.25 && env > 0.14)
+          box(
+            u,
+            v,
+            2.0,
+            1.0,
+            "rgba(54,79,78," + alpha * (0.35 + 0.65 * env) + ")",
+          );
+        if (n > 0.56 && env > 0.23)
+          box(u + 1, v + 1, 2.0, 1.0, "rgba(45,68,70," + alpha * 0.72 + ")");
+        // Sea spray is transient at the same face, never a separate neon line.
+        if (swell > 0.62 && n > 0.75 - severity * 0.18 && env > 0.35)
+          box(
+            u,
+            v,
+            1.0,
+            1.0,
+            "rgba(117,145,134," + (0.16 + severity * 0.3) + ")",
+          );
       }
     }
+  }
+}
+function paintSeaReflections() {
+  const severity = weatherSeverity(),
+    seen = new Set();
+  for (const profile of coastProfiles()) {
+    if (!profile.wet || !profile.front) continue;
+    const c = profile.c;
+    if (c.site || c.pile || condition(c.integrity) <= 0) continue;
+    const id = c.x + "," + c.y,
+      [x, y] = grid(c.x, c.y);
+    let lm = null,
+      rgb = "196,145,82";
+    if (c.t >= 0 && condition(c.health) > 0.15 && !seen.has(id)) {
+      const n = typeof networkStatus === "function" ? networkStatus(c) : null;
+      if (!n || ((!n.needsPower || n.powered) && (!n.needsPipe || n.piped))) {
+        const art = artwork(c);
+        if (art.serviceLamp && art.lampFoot) {
+          lm = [x - 32 + art.lampFoot[0], y - 67 + art.lampFoot[1]];
+          rgb =
+            n?.needsPipe && n.piped
+              ? "156,164,98"
+              : (n?.needsPower && n.powered) || (n?.generation ?? 0) > 0
+                ? "112,170,170"
+                : "196,145,82";
+          seen.add(id);
+        }
+      }
+    }
+    const a = profile.top[0],
+      b = profile.top.at(-1);
+    // The existing actual quay lamp is mounted on this exact exposed
+    // face. Use the same integrity and geometry predicate as foundation().
+    if (
+      !lm &&
+      !profile.natural &&
+      condition(c.integrity) > 0.22 &&
+      (c.x * 3 + c.y * 5 + (b[0] < a[0] ? 1 : 0)) % 3 === 0
+    ) {
+      lm = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 3];
+      rgb = (c.x + c.y) % 2 === 0 ? "174,105,57" : "146,137,91";
+    }
+    if (!lm) continue;
+    const i = profile.foot.reduce(
+      (best, pt, i) =>
+        Math.hypot(pt[0] - lm[0], pt[1] - lm[1]) <
+        Math.hypot(profile.foot[best][0] - lm[0], profile.foot[best][1] - lm[1])
+          ? i
+          : best,
+      0,
+    );
+    const [u, v] = profile.foot[i],
+      dx = profile.out[0],
+      dy = profile.out[1];
+    for (let j = 0; j < 9; j++) {
+      const f = 1 - j / 10,
+        phase = 0.5 + 0.5 * Math.sin(t * 1.1 + profile.code + j * 0.64);
+      const d = 2.8 + j * 1.3,
+        offset = (rand(profile.code + j * 31) - 0.5) * (1 + j * 0.48);
+      const rx = u + dx * d + offset,
+        ry = v + dy * d + j * 0.4;
+      const len = 1 + Math.floor((1.1 + phase * 2.4) * f);
+      if (rand(profile.code + j * 71) < 0.15) continue;
+      box(
+        rx,
+        ry,
+        len,
+        1,
+        "rgba(" +
+          rgb +
+          "," +
+          f * (0.23 + 0.13 * phase) * (1 - severity * 0.26) +
+          ")",
+      );
+    }
+  }
+}
+function paintStormLight() {
+  if (S.weather?.phase !== "storm" || weatherSeverity() < 0.68) return;
+  // A deterministic infrequent distant sheet flash, confined to wet air
+  // over the sea, with no sudden white full-screen flash.
+  const period = 18,
+    cycle = Math.floor(t / period),
+    key = S.art.seed + cycle * 817;
+  const f = t - cycle * period - (4 + rand(key) * 8);
+  const flash =
+    f >= 0 && f < 0.7
+      ? Math.max(0, 1 - f / 0.7) * (0.3 + 0.7 * Math.sin(f * 19) ** 2)
+      : 0;
+  if (flash < 0.05) return;
+  const edge = windEdges[rand(key + 9) > 0.5 ? 0 : 1];
+  if (!edge) return;
+  const x =
+      edge[0] + (rand(key + 55) > 0.5 ? 1 : -1) * (43 + rand(key + 27) * 15),
+    y = edge[1] - 34;
+  p.save();
+  p.translate(x, y);
+  p.scale(1, 0.62);
+  halo(0, 0, 42, "rgba(102,155,165," + 0.14 * flash + ")");
+  p.restore();
+}
+function paintSeaMotion() {
+  const severity = weatherSeverity();
   driftMist();
+  paintWindSwell();
   for (let i = 0; i < windEdges.length; i++) {
     const [x, y] = windEdges[i],
       phase = t * 0.13 + i * 2.9;
@@ -482,6 +625,7 @@ function paintSeaMotion() {
     );
     p.restore();
   }
+  paintStormLight();
   p.drawImage(
     offshoreInk,
     -X,
@@ -509,6 +653,7 @@ function paintSeaMotion() {
       p.restore();
     });
   }
+  paintSeaReflections();
   paintShoreSurf();
 }
 function diamond(x, y, k) {
@@ -839,7 +984,8 @@ function paintShoreSurf() {
           b = foot.at(-1),
           x = a[0] + (b[0] - a[0]) * f,
           y = a[1] + (b[1] - a[1]) * f;
-        const phase = 0.5 + 0.5 * Math.sin(t * 1.4 + code + f * 9);
+        const phase =
+          0.5 + 0.5 * Math.sin(t * (0.94 + severity * 0.5) + code + f * 9);
         worldStroke(
           [
             [x - 2.7, y + 0.1],
@@ -848,7 +994,7 @@ function paintShoreSurf() {
             [x + 2.8, y + 0.8],
           ],
           "rgba(102,135,123," + (0.32 + phase * 0.19) + ")",
-          0.8 + severity * 0.38,
+          0.82 + severity * 0.45,
         );
         worldStroke(
           [
@@ -878,8 +1024,9 @@ function paintShoreSurf() {
         next = r[(at + 1) % r.length],
         prev = r[(at + r.length - 1) % r.length],
         q = dot(next) > dot(prev) ? next : prev;
-      const ox = out[0] * (0.72 + pulse * 0.62),
-        oy = out[1] * (0.72 + pulse * 0.62);
+      const surge = 0.65 + pulse * (0.75 + severity * 1.35),
+        ox = out[0] * surge,
+        oy = out[1] * surge;
       const a = [p0[0] + ox, p0[1] + oy],
         b = [
           p0[0] + (q[0] - p0[0]) * 0.67 + ox,
@@ -890,7 +1037,20 @@ function paintShoreSurf() {
         "rgba(172,193,182," + (0.4 + 0.2 * pulse + severity * 0.11) + ")",
         0.84 + severity * 0.4,
       );
-      if (pulse > 0.27) {
+      if (pulse > 0.26) {
+        // Torn edge of foam travels away from the impact point. These
+        // pixels are located by the exact rock's seaward vector.
+        for (let j = 1; j <= 2 + (severity > 0.55 ? 2 : 0); j++) {
+          const u = 1.7 + j * (0.55 + severity * 0.3),
+            g = rand(code + i * 79 + j * 61);
+          box(
+            a[0] + out[0] * u + (g - 0.5) * 1.25,
+            a[1] + out[1] * u + (g - 0.5) * 0.7,
+            g > 0.52 ? 1 : 0.55,
+            0.55,
+            "rgba(141,166,157," + 0.36 * (1 - j / 6) * pulse + ")",
+          );
+        }
         box(a[0] + ox * 0.88, a[1] + oy * 0.88, 0.65, 0.48, "#95aaa06a");
         worldStroke(
           [
@@ -911,7 +1071,7 @@ function paintShoreSurf() {
         pulse =
           0.5 +
           0.5 * Math.sin(t * (0.82 + severity * 0.81) + code * 0.048 + i * 0.7);
-      const off = 1.3 + pulse * 1.75,
+      const off = 1.1 + pulse * (1.65 + severity * 1.6),
         x = a[0] + out[0] * off,
         y = a[1] + out[1] * off;
       const u = b[0] + out[0] * off,
@@ -927,7 +1087,7 @@ function paintShoreSurf() {
             ],
             [x + (u - x) * end, y + (v - y) * end],
           ],
-          "rgba(153,177,164," + (0.36 + pulse * 0.25 + severity * 0.1) + ")",
+          "rgba(157,184,175," + (0.34 + pulse * 0.28 + severity * 0.11) + ")",
           0.85 + severity * 0.42,
         );
       }
@@ -1234,12 +1394,22 @@ function foundation(c) {
         );
       }
       let k = (c.x + c.y) % 2 === 0 ? "#d47034" : "#878260";
-      box((a + u) / 2 - 2, (v + b) / 2 + 3, 5, 2, "#080f19");
+      // Recessed foundation vent follows the isometric face, rather
+      // than a flat screen-space black rectangle floating over its slope.
+      const face = (f, h) => [a + (u - a) * f, b + (v - b) * f + h];
+      const grille = [face(0.36, 2.0), face(0.64, 2.0),
+        face(0.64, 4.5), face(0.36, 4.5)];
+      worldPoly(grille, "#263333", "#52605a", 0.38);
+      for (let j = 1; j <= 4; j++) {
+        const f = 0.36 + j * 0.056;
+        worldStroke([face(f, 2.25), face(f, 4.2)], "#111e22", 0.36);
+      }
+      worldStroke([face(0.39, 4.2), face(0.61, 4.2)], "#657067", 0.35);
       if (
         condition(c.integrity) > 0.22 &&
         (c.x * 3 + c.y * 5 + (u < a ? 1 : 0)) % 3 === 0
       )
-        lamp((a + u) / 2, (v + b) / 2 + 3, k, 4);
+        lamp(...face(0.5, 3.2), k, 4);
     }
   });
 }
@@ -1325,13 +1495,14 @@ function wornAt(trails, a, b, variant) {
     const cross = i % 2 === 0 ? b : a,
       f = Math.min(1, along * 2);
     const bend =
-      Math.sin(f * Math.PI) * (0.15 * (rand(variant * 57 + i * 31) - 0.5));
+      Math.sin(f * Math.PI) * (0.22 * (rand(variant * 57 + i * 31) - 0.5));
     const width =
       0.066 +
       v * 0.107 +
-      Math.sin(f * Math.PI) * 0.04 * (rand(variant * 19 + i * 27) - 0.35);
-    const d = Math.abs(cross - bend);
-    if (d < width + 0.045)
+      Math.sin(f * Math.PI) * 0.058 * (rand(variant * 19 + i * 27) - 0.35);
+    const d = Math.abs(cross - bend),
+      ragged = 0.012 * Math.sin(along * 69 + variant * 1.7) * Math.sin(f * Math.PI);
+    if (d < width + ragged + 0.045)
       best = Math.max(
         best,
         v * (d < width ? 1 : Math.max(0, (width + 0.045 - d) / 0.045) * 0.53),
@@ -1499,12 +1670,18 @@ function surfacePrint(c) {
           // concrete and wheel ruts. The worn edge never turns into a
           // painted highway or extends into a blocked neighboring tile.
           const skid = Math.sin(A * 37 + B * 15 + phase) * Math.cos(B * 22);
+          // Gravel remains in the ruts; compacted mud is warm-grey and
+          // the puddles keep their colder highlights. Seeded erosion
+          // fragments the edges rather than painting continuous stripes.
+          const grit = rand(Math.floor(A * 25) * 613 + Math.floor(B * 25) * 73);
           if (wear > 0.7)
-            k = skid > 0.66 ? "#758070" : wet < -0.43 ? "#304342" : "#4f5c51";
+            k = skid > 0.62 && grit > 0.38 ? "#817765" :
+              wet < -0.43 ? "#344345" : grit < 0.14 ? "#323b33" : "#575548";
           else if (wear > 0.43)
-            k = skid > 0.62 ? "#5d675b" : wet < -0.52 ? "#2e4140" : "#445447";
+            k = skid > 0.54 && grit > 0.42 ? "#6b6352" :
+              wet < -0.52 ? "#2e4140" : grit < 0.15 ? "#394139" : "#4a4e40";
           else if (wear > 0.08)
-            k = skid > 0.71 ? "#4b594d" : wear > 0.18 ? "#35463e" : "#304039";
+            k = skid > 0.71 ? "#55594a" : wear > 0.18 ? "#41483a" : "#304039";
         }
       }
       q.fillStyle = k;
@@ -1599,6 +1776,13 @@ function plantTuft(x, y, z, k, type) {
   // Salt-stunted ferns, bent reeds, dead straw and broad-leaf weeds. Each
   // root lies in real ground and leaves point in a unified storm direction.
   box(x - 1.1, y - 0.1, 2.6, 0.62, "#132c26");
+  if (
+    type === 0 &&
+    rand(k + 291) > 0.55 &&
+    kitProp(p, 12, x, y + 0.4, 6.2 + z * 0.65)
+  ) {
+    return;
+  }
   if (type === 0) {
     // Moss cushion with tiny detached runner and leathery fern fronds.
     worldPoly(
@@ -1910,6 +2094,33 @@ function hazardGround(c) {
           0.4,
         );
     }
+  if (c.fire > 0.015) {
+    // Soot and broken incombustible scrap are the fire's local
+    // ground dressing. These are not invented extra collectible loads.
+    p.save();
+    p.beginPath();
+    p.moveTo(x - 16, y);
+    p.lineTo(x, y - 8);
+    p.lineTo(x + 16, y);
+    p.lineTo(x, y + 8);
+    p.closePath();
+    p.clip();
+    const f = Math.min(1, c.fire);
+    for (let j = 0; j < 13; j++) {
+      const k = n + j * 107,
+        u = x + (rand(k + 2) - 0.5) * (8 + f * 15),
+        v = y + (rand(k + 19) - 0.5) * (3 + f * 6),
+        z = 0.8 + rand(k + 41) * 2.2;
+      worldPoly([[u-z,v], [u-0.7,v-z*0.6], [u+z,v-0.4],
+        [u+0.7,v+z*0.36]], j % 3 ? "#211e1bce" : "#3b2a22e0");
+      if (j % 3 === 0) {
+        worldStroke([[u-z*0.6,v-0.15], [u+0.1,v-z*0.38], [u+z*0.44,v-0.1]],
+          "#795036", 0.58);
+        box(u-z*0.44, v-0.48, 0.52, 0.48, "#ad6c38");
+      }
+    }
+    p.restore();
+  }
   if (storm > 0.13 || condition(c.integrity) < 0.65) {
     const f = Math.max(storm, 1 - condition(c.integrity)),
       dx = (rand(n + 25) - 0.5) * 9,
@@ -1988,13 +2199,37 @@ function flame(x, y, intensity, key) {
         "#ffdd8c",
       );
   }
-  halo(x, y - 1, 4 + fire * 4, "rgba(217,89,34," + 0.17 * fire + ")");
-  for (let j = 0; j < 10; j++) {
-    const f = (t * (0.23 + severity * 0.15) + rand(key + j * 113)) % 1,
-      xx = x - f * (8 + 8 * severity) + Math.sin(f * 7 + j) * f * 2,
-      yy = y - 4 - f * (12 + fire * 11);
-    halo(xx, yy, 1.2 + f * 3.5, "rgba(14,18,16," + 0.26 * fire * (1 - f) + ")");
-    if (j < 4 && f < 0.45) box(xx, yy, 0.55, 0.55, "#de9b55");
+  if (p === pickCtx) return;
+  halo(x, y - 1, 5 + fire * 5, "rgba(231,94,29," + 0.22 * fire + ")");
+  // Smoke is a continuous wind-torn, expanding pixel plume above the
+  // actual fire. No uniform round blobs and no pickable smoke.
+  p.save();
+  for (let j = 0; j < 18; j++) {
+    const f = (t * (0.17 + severity * 0.13) + rand(key + j * 113)) % 1,
+      sid = (rand(key + 27 + j * 19) - 0.5),
+      xx = x - f * (10 + 14 * severity) + Math.sin(f * 8 + j) * f * 2.5,
+      yy = y - 5 - f * (16 + fire * 15),
+      radius = 1.8 + f * (4.6 + fire * 2);
+    p.globalAlpha = Math.min(1, (0.24 + fire * 0.21) * (1 - f) * Math.min(1, f * 6));
+    const smoke = f < 0.22 ? "#51362c" : f < 0.55 ? "#171e21" : "#263034";
+    for (let q = 0; q < 5; q++) {
+      const dx = (rand(key + j * 191 + q * 29) - 0.5) * radius * 1.4,
+        dy = (rand(key + j * 31 + q * 7) - 0.5) * radius * 0.8,
+        ww = Math.ceil((0.6 + rand(key + q * 19 + j * 77) * 0.7) * radius);
+      box(xx + dx + sid * radius, yy + dy, ww, Math.max(1, Math.floor(radius * 0.6)), smoke);
+    }
+  }
+  p.restore();
+  // Bright embers separate physically from the fuel, lifting into the
+  // same wind and cooling from white-orange to red.
+  for (let j = 0; j < 11; j++) {
+    const f = (t * (0.62 + severity * 0.27) + rand(key + j * 59)) % 1;
+    if (f > 0.76) continue;
+    const vx = (rand(key + j * 37) - 0.52) * 5 - gale * 2,
+      vy = -(4 + rand(key + j * 47) * 12);
+    const xx = x + vx * f, yy = y - 3 + vy * f + f * f * 2;
+    box(xx, yy, f < 0.15 ? 0.8 : 0.52, 0.56,
+      f < 0.21 ? "#ffe5a1" : f < 0.48 ? "#ec9b49" : "#ad4d31");
   }
 }
 function hazardFire(c) {
@@ -2807,6 +3042,79 @@ function junk(x, y, shape) {
 // fragment has its own geometry rather than one of eight equal-size boxes.
 // Cached composite canvases keep the renderer and alpha hit test identical.
 const salvageCache = new Map();
+// Original generated prop artwork is used as a modular kit, never a
+// fixed scene. Load once before starting, keep deterministic procedural
+// fallback if unavailable, and do not swap artwork during a game.
+const salvageKitImage = new Image();
+let salvageKitEnabled = false;
+const salvageKitReady = new Promise((resolve) => {
+  let resolved = false;
+  const finish = (ok) => {
+    if (resolved) return;
+    resolved = true;
+    salvageKitEnabled =
+      ok &&
+      salvageKitImage.naturalWidth === 192 &&
+      salvageKitImage.naturalHeight === 192;
+    resolve();
+  };
+  salvageKitImage.onload = () => finish(true);
+  salvageKitImage.onerror = () => finish(false);
+  setTimeout(() => finish(false), 2500);
+  if (typeof salvageKitData === "string") salvageKitImage.src = salvageKitData;
+  else finish(false);
+});
+const industrialKitImage = new Image();
+let industrialKitEnabled = false;
+const industrialKitReady = new Promise((resolve) => {
+  let resolved = false;
+  const finish = (ok) => {
+    if (resolved) return;
+    resolved = true;
+    industrialKitEnabled =
+      ok &&
+      industrialKitImage.naturalWidth === 192 &&
+      industrialKitImage.naturalHeight === 192;
+    resolve();
+  };
+  industrialKitImage.onload = () => finish(true);
+  industrialKitImage.onerror = () => finish(false);
+  setTimeout(() => finish(false), 2500);
+  if (typeof industrialKitData === "string")
+    industrialKitImage.src = industrialKitData;
+  else finish(false);
+});
+function industryProp(context, index, x, y, size) {
+  if (!industrialKitEnabled) return false;
+  context.drawImage(
+    industrialKitImage,
+    (index % 4) * 48,
+    Math.floor(index / 4) * 48,
+    48,
+    48,
+    x - size / 2,
+    y - size * 0.92,
+    size,
+    size,
+  );
+  return true;
+}
+function kitProp(context, index, x, y, size) {
+  if (!salvageKitEnabled) return false;
+  context.drawImage(
+    salvageKitImage,
+    (index % 4) * 48,
+    Math.floor(index / 4) * 48,
+    48,
+    48,
+    x - size / 2,
+    y - size * 0.92,
+    size,
+    size,
+  );
+  return true;
+}
+
 function salvageArt(seed, mode = "float", bundles = 1, source = "") {
   seed = (Number(seed) || 0) >>> 0;
   const key = [seed, mode, bundles, source].join("/");
@@ -2867,6 +3175,30 @@ function salvageArt(seed, mode = "float", bundles = 1, source = "") {
     z.translate(x, y);
     z.rotate(tilt);
     z.scale(scale * flip, scale);
+    // Mix actual artistically designed raster components with the original
+    // procedural fragments; seeded placement, tilt and size remain free.
+    // Old stripped frames deliberately stay as damaged geometric outlines.
+    const choice = rand(seed + type * 211 + x * 53 + y * 97 + scale * 17);
+    if (mode !== "husk" && salvageKitEnabled && choice < 0.86) {
+      const byType = [
+        [0, 6, 14],
+        [1, 13],
+        [4, 11, 8],
+        [3, 7, 10],
+        [14, 9],
+        [2, 3],
+        [8, 9, 4],
+        source === "robot" ? [15, 5] : [5, 6],
+      ];
+      const options = byType[type] ?? [4, 14];
+      const index =
+        options[
+          Math.floor(rand(seed + type * 31 + x * 29 + y * 113) * options.length)
+        ];
+      kitProp(z, index, 0, 1.1, 13.6);
+      z.restore();
+      return;
+    }
     if (type === 0) {
       // Broken CRT housing, recessed green-black glass, torn metal chassis.
       const crack = rng(5);
@@ -3519,252 +3851,497 @@ function drawScrap(d) {
 }
 function robot(b, i) {
   const [u, v] = grid(b.x, b.y);
-  let x = u,
-    y = v - 1;
+  const health = condition(b.health),
+    wear = 1 - health,
+    { hull, eye, ear, tone, leg } = b.look;
+  const seed = S.art.seed + (b.unitId ?? i + 1) * 137;
   if (b.wrecked && !alive(b)) {
-    // Broken chassis remains a grounded husk after recovery; the loose
-    // recovered bundle is painted independently, once.
-    const seed = (b.unitId ?? i + 1) * 971 + S.art.seed;
     p.save();
     p.globalAlpha = b.salvaged ? 0.66 : 0.85;
     paintSalvage(u, v, seed, "husk", 1, "robot");
     p.restore();
     return;
   }
-  if (b.job?.kind === "stash" && b.load?.source) {
-    const side = b.path?.length && b.path[0]?.x < b.x ? -1 : 1;
-    p.save();
-    p.translate(u + 2.7 * side, v + 1.8);
-    p.scale(0.57, 0.57);
-    paintSalvage(0, 0, b.load.shape, "beached", 1, b.load.source);
-    p.restore();
+  // A tracked recovery chassis or a two-legged loader. Facing and stride
+  // are driven by the next actual movement step, not by an independent
+  // wandering animation. Each visible robot has its own roof/visor hull.
+  const next = b.path?.length
+    ? b.path[0]
+    : b.job?.x !== undefined
+      ? b.job
+      : null;
+  const way = next ? grid(next.x - b.x, next.y - b.y) : [ear ?? 1, 0.2];
+  const facing = way[0] < -0.05 ? -1 : 1,
+    away = way[1] < -0.1;
+  const travel = alive(b) && b.path?.length > 0;
+  const gait = travel
+    ? Math.sin(t * (8 + efficiency(b) * 9) + (b.unitId ?? i) * 0.7)
+    : 0;
+  const sideLean = wear * 0.9;
+  const armor =
+      health > 0.6 ? styles[tone][3] : health > 0.25 ? "#7b6b55" : "#504d44",
+    side = health > 0.45 ? "#4c5651" : "#384744",
+    rim = health > 0.5 ? "#b1a58a" : "#746e5b",
+    dark = "#142128",
+    shadow = "#25353a",
+    rust = "#75523d",
+    accent = styles[tone][4];
+  const operating =
+    alive(b) && b.job && (b.phase === "work" || b.phase === "sort");
+  const welding =
+    operating &&
+    [
+      "build",
+      "repair",
+      "fabricate",
+      "extend",
+      "utilityRepair",
+      "powerline",
+      "pipeline",
+    ].includes(b.job.kind);
+  const push = b.job?.kind === "stash" && b.load;
+  p.save();
+  p.translate(u, v);
+  p.scale(facing, 1);
+  function part(points, k, border = dark, width = 0.45) {
+    worldPoly(points, k, border, width);
   }
-  const health = condition(b.health),
-    wear = 1 - health,
-    { hull, eye, ear, tone, leg } = b.look;
-  const metal = styles[tone];
-  const armor = health > 0.6 ? metal[3] : health > 0.25 ? "#7e6754" : "#4a4642";
-  const dark = "#11191f",
-    shadow = "#252f33",
-    trim = health > 0.4 ? metal[4] : "#6c493d";
-  y += wear * 2.4;
-  const step =
-    alive(b) && b.path?.length ? Math.sin(t * 17 * efficiency(b)) * 0.7 : 0;
-  const headW = [2.8, 2.5, 3.3, 2.6, 3, 2.4][hull];
-  const headH = [2.8, 3.1, 2.4, 2.9, 2.7, 3.3][hull];
-  function r(dx, dy, w, h, k) {
-    p.fillStyle = k;
-    p.fillRect(x + dx, y + dy, w, h);
+  function rect(x, y, w, h, k) {
+    box(x, y, w, h, k);
   }
-  function part(points, k) {
-    worldPoly(
-      points.map(([a, b]) => [x + a, y + b]),
-      k,
-      dark,
-      0.45,
+  // Ground contact and articulated lower frame. Track treads loop only
+  // while moving, while the walker uses alternating planted mechanical feet.
+  if (p !== pickCtx) {
+    part(
+      [
+        [-4.0, 0.25],
+        [-1.1, -1.08],
+        [2.8, -0.75],
+        [4.0, 0.23],
+        [1.8, 1.02],
+        [-2.8, 1.0],
+      ],
+      "#08191f90",
+      null,
     );
   }
-  // Feet contact the deck at predictable points even as condition falls.
-  p.fillStyle = "#10171cb0";
-  p.beginPath();
-  p.ellipse(x, y + 0.3, 3.3, 1.25, 0, 0, Math.PI * 2);
-  p.fill();
   if (leg) {
     part(
       [
-        [-2.6, -2.8],
-        [2.6, -2.8],
-        [2.9, 0],
-        [-2.9, 0],
+        [-3.2, -2.55],
+        [1.8, -2.8],
+        [3.1, -1.9],
+        [2.9, 0.05],
+        [-2.75, 0.4],
+        [-3.35, -0.44],
       ],
-      shadow,
+      "#18272b",
     );
-    for (let j = -2; j <= 2; j += 1) r(j, -0.8, 0.55, 0.55, armor);
-  } else
-    for (let side of [-1, 1]) {
-      const z = side * step;
+    part(
+      [
+        [-3.2, -2.55],
+        [-2.65, -3.07],
+        [2, -3.28],
+        [3.1, -1.9],
+        [2.2, -1.45],
+        [-2.95, -1.1],
+      ],
+      side,
+    );
+    for (let j = 0; j < 5; j++) {
+      const z = -2.5 + j * 1.12 + (travel ? ((t * 7) % 1) * 0.55 : 0);
+      rect(z, -0.78, 0.65, 0.68, j % 2 ? "#495653" : "#627069");
+    }
+    rect(-2.85, -1.33, 1.62, 0.45, "#897b61");
+    rect(1.5, -1.38, 1.0, 0.5, accent);
+  } else {
+    for (const s of [-1, 1]) {
+      const stride = s * gait * 0.48;
+      worldStroke(
+        [
+          [s * 1.35, -3.4],
+          [s * 1.9, -1.96 + stride],
+          [s * 1.8, -0.46 + stride],
+        ],
+        dark,
+        1.7,
+      );
       part(
         [
-          [side * 1.45 - 0.7, -3],
-          [side * 1.45 + 0.65, -3],
-          [side * 1.7 + 0.7, -0.6 + z],
-          [side * 1.7 - 0.75, -0.6 + z],
+          [s * 1.35 - 0.58, -3.4],
+          [s * 1.35 + 0.55, -3.4],
+          [s * 1.9 + 0.62, -1.96 + stride],
+          [s * 1.9 - 0.58, -1.96 + stride],
         ],
-        armor,
+        s === 1 ? side : armor,
       );
-      r(side * 1.5 - 0.75, -0.55 + z, 1.6, 0.65, dark);
+      rect(s * 1.8 - 0.45, -1.99 + stride, 0.95, 0.67, rust);
+      worldStroke(
+        [
+          [s * 1.85, -1.8 + stride],
+          [s * 1.74, -0.45 + stride],
+        ],
+        "#8e907a",
+        0.61,
+      );
+      part(
+        [
+          [s * 1.8 - 0.8, -0.58 + stride],
+          [s * 1.8 + 0.64, -0.7 + stride],
+          [s * 1.8 + 1.06, 0.19 + stride],
+          [s * 1.8 - 0.7, 0.56 + stride],
+        ],
+        shadow,
+      );
+      rect(s * 1.8 - 0.62, 0.0 + stride, 0.84, 0.38, rim);
     }
+  }
+  // The battery rack and shoulder packs sit behind the actual chest.
+  const wide = hull === 2 || hull === 4,
+    W = wide ? 2.65 : 2.15,
+    top = -7.15 + sideLean;
   part(
     [
-      [-2.1, -6.8],
-      [1.35, -7.1],
-      [2.3, -5.9],
-      [1.6, -3],
-      [-1.55, -2.8],
-      [-2.4, -5],
+      [-W - 0.9, top + 0.4],
+      [-W - 0.28, top - 0.38],
+      [-W + 0.3, top + 0.2],
+      [-W + 0.2, -3.28],
+      [-W - 1, -3.8],
+    ],
+    side,
+  );
+  for (let j = 0; j < 3; j++)
+    rect(-W - 0.65, top + 1.0 + j * 0.65, 0.65, 0.32, "#202f34");
+  part(
+    [
+      [-W, top],
+      [0.3, top - 0.44],
+      [W, top + 0.72],
+      [W, -4.12 + sideLean],
+      [1.0, -2.9 + sideLean],
+      [-W + 0.35, -3.24],
     ],
     armor,
   );
   part(
     [
-      [1.35, -7.1],
-      [2.3, -5.9],
-      [1.6, -3],
-      [0.8, -3.1],
-      [1.4, -5.8],
+      [0.3, top - 0.44],
+      [W, top + 0.72],
+      [W, -4.12 + sideLean],
+      [1.0, -2.9 + sideLean],
+      [1.06, top + 1.0],
+    ],
+    side,
+  );
+  part(
+    [
+      [-W, top],
+      [0.3, top - 0.44],
+      [W, top + 0.72],
+      [0.95, top + 1.17],
+      [-W + 0.3, top + 0.78],
+    ],
+    rim,
+  );
+  // Chest work-access hatch, horizontal slotted vents, weld spots and
+  // missing panels expose the real inner chassis as wear increases.
+  part(
+    [
+      [-W + 0.42, top + 1.32],
+      [0.65, top + 1.24],
+      [0.58, -4.12 + sideLean],
+      [-W + 0.48, -4.18 + sideLean],
     ],
     shadow,
   );
-  r(-1.6, -5.8, 2.1, 1.25, shadow);
-  r(-1.35, -5.65, 0.65, 0.6, trim);
-  for (let j = 0; j < 3; j++) r(-0.2 + j * 0.5, -5.62, 0.22, 0.8, "#a4a297");
-  for (let side of [-1, 1]) {
-    const z = side * step,
-      a = side * 2.45;
+  rect(-W + 0.72, top + 1.69, 0.85, 0.52, accent);
+  // Chips of familiar faded safety-orange enamel identify working
+  // machinery without a floating label or bright surround.
+  if (health > 0.25) {
+    rect(-W + 0.47, top + 0.64, Math.min(1.12, W * 0.46), 0.55, accent);
+    rect(0.63, top + 1.03, 0.81, 0.48, accent);
+    rect(-W + 0.53, -3.68 + sideLean, 1.08, 0.38, rim);
+  }
+  for (let j = 0; j < 3; j++)
+    rect(-0.76 + j * 0.42, top + 1.6, 0.25, 1.0, "#8b9281");
+  if (wear > 0.28) {
     part(
       [
-        [a - 0.7, -6.5],
-        [a + 0.65, -6.5],
-        [a + 0.55, -4.45 + z],
-        [a - 0.55, -4.45 + z],
+        [-W + 0.37, top + 2.47],
+        [-W + 1.3, top + 1.87],
+        [-0.49, top + 2.61],
+        [-1.11, top + 3.1],
       ],
-      armor,
+      "#16282e",
     );
     worldStroke(
       [
-        [x + a, y - 4.8 + z],
-        [x + a + side * 0.55, y - 3.35 + z],
+        [-W + 0.49, top + 2.48],
+        [-W + 1.3, top + 2.2],
       ],
-      shadow,
-      0.95,
-    );
-    worldStroke(
-      [
-        [x + a + side * 0.55, y - 3.35 + z],
-        [x + a + side * 0.65, y - 2.65 + z],
-      ],
-      trim,
+      rust,
       0.58,
     );
   }
-  let headY = -7 - headH;
+  if (wear > 0.6) {
+    rect(0.98, top + 0.85, 0.7, 0.76, "#482f29");
+    rect(-W - 0.14, -4.03, 0.65, 0.62, "#4d3930");
+  }
+  // Arms have shoulder pivots, elbows and a low gripper, reaching when
+  // actually working or pushing. No spinning abstract activity symbol.
+  const arms = [-1, 1];
+  for (const s of arms) {
+    const shoulder = s * (W + 0.35),
+      armSwing = s * gait * 0.38,
+      reach = s === 1 && (operating || push) ? 1.15 : 0,
+      elbow = shoulder + s * (0.45 + reach * 0.4),
+      ey = top + 2.27 + armSwing + sideLean * 0.25,
+      tip = elbow + s * (0.41 + reach * 0.58),
+      ty = -2.35 + armSwing + reach * 0.38 + sideLean;
+    part(
+      [
+        [shoulder - 0.6, top + 0.17],
+        [shoulder + 0.64, top + 0.17],
+        [elbow + 0.58, ey],
+        [elbow - 0.52, ey],
+      ],
+      s === 1 ? side : armor,
+    );
+    rect(elbow - 0.47, ey - 0.42, 1.02, 0.93, shadow);
+    rect(elbow - 0.18, ey - 0.15, 0.41, 0.4, rim);
+    worldStroke(
+      [
+        [elbow, ey + 0.14],
+        [tip, ty - 0.35],
+      ],
+      dark,
+      1.44,
+    );
+    worldStroke(
+      [
+        [elbow - 0.24, ey + 0.1],
+        [tip - 0.21, ty - 0.37],
+      ],
+      rim,
+      0.67,
+    );
+    worldStroke(
+      [
+        [tip - 0.44, ty - 0.35],
+        [tip - 0.55, ty + 0.27],
+        [tip + 0.38, ty + 0.25],
+      ],
+      rust,
+      0.63,
+    );
+  }
+  // Sensor head proportions differ by serial. Two visible planes make
+  // it a battered metal housing rather than a luminous cartoon rectangle.
+  const hw = [2.8, 2.36, 3.2, 2.55, 3.05, 2.45][hull],
+    hh = [2.8, 3.35, 2.45, 3.1, 2.55, 3.35][hull],
+    hy = top - hh + 0.22;
   part(
     [
-      [-headW * 0.6, headY + 0.4],
-      [-headW * 0.35, headY],
-      [headW * 0.5, headY + 0.2],
-      [headW * 0.65, headY + headH - 0.5],
-      [headW * 0.35, headY + headH],
-      [-headW * 0.6, headY + headH],
+      [-hw * 0.62, hy + 0.42],
+      [-hw * 0.3, hy - 0.1],
+      [hw * 0.56, hy + 0.22],
+      [hw * 0.74, hy + hh * 0.61],
+      [hw * 0.43, hy + hh],
+      [-hw * 0.56, hy + hh],
     ],
     armor,
   );
-  r(-headW * 0.52, headY + 0.8, headW * 0.99, 1.2, dark);
-  const visor = !alive(b)
-    ? "#141b20"
-    : health > 0.55
-      ? "#80ded6"
+  part(
+    [
+      [hw * 0.56, hy + 0.22],
+      [hw * 0.74, hy + hh * 0.61],
+      [hw * 0.43, hy + hh],
+      [hw * 0.15, hy + hh - 0.04],
+      [hw * 0.3, hy + 0.7],
+    ],
+    side,
+  );
+  part(
+    [
+      [-hw * 0.62, hy + 0.42],
+      [-hw * 0.3, hy - 0.1],
+      [hw * 0.56, hy + 0.22],
+      [hw * 0.3, hy + 0.7],
+      [-hw * 0.49, hy + 0.88],
+    ],
+    rim,
+  );
+  part(
+    [
+      [-hw * 0.54, hy + 0.87],
+      [hw * 0.22, hy + 0.73],
+      [hw * 0.3, hy + 1.96],
+      [-hw * 0.48, hy + 2.02],
+    ],
+    dark,
+    null,
+  );
+  const visor =
+    health > 0.55
+      ? "#8fe4d7"
       : health > 0.25
-        ? "#cfaa68"
-        : Math.floor(t * 4 + b.unitId) % 3
-          ? "#c36243"
-          : "#20272a";
-  if (eye === 0) r(-0.6, headY + 1, 0.95, 0.55, visor);
-  else if (eye === 1) {
-    r(-0.85, headY + 1, 0.48, 0.48, visor);
-    r(0.35, headY + 1, 0.48, 0.48, visor);
-  } else r(-headW * 0.41, headY + 1, headW * 0.78, 0.4, visor);
-  if (hull === 0 || hull === 3 || hull === 4) {
-    worldStroke(
-      [
-        [x + ear * 0.8, y + headY],
-        [x + ear * 1.1, y + headY - 1.5],
-      ],
-      "#687371",
-      0.45,
-    );
-    r(ear * 1.1 - 0.2, headY - 1.65, 0.4, 0.4, trim);
+        ? "#d3ad68"
+        : Math.floor(t * 4 + (b.unitId ?? i)) % 3
+          ? "#a95c43"
+          : "#243035";
+  if (!away || hull === 2) {
+    if (eye === 0) rect(-0.65, hy + 1.14, 1.02, 0.55, visor);
+    else if (eye === 1) {
+      rect(-0.88, hy + 1.13, 0.48, 0.49, visor);
+      rect(0.13, hy + 1.08, 0.49, 0.5, visor);
+    } else rect(-hw * 0.43, hy + 1.11, hw * 0.6, 0.38, visor);
+  } else {
+    rect(-hw * 0.45, hy + 1.28, 0.5, 0.4, visor);
+    rect(0.27, hy + 1.44, 0.45, 0.36, "#807356");
   }
-  if (wear > 0.25) r(-1.1, headY + 0.2, 0.8, 0.45, "#674134");
-  if (wear > 0.55)
+  if (health > 0.38) rect(-hw * 0.4, hy + 0.43, hw * 0.43, 0.34, rim);
+  if (hull % 2 === 0) {
     worldStroke(
       [
-        [x + 0.7, y + headY + 0.1],
-        [x + 0.33, y + headY + 1.5],
+        [ear * 0.8, hy + 0.01],
+        [ear * 1.13, hy - 1.42],
       ],
-      "#433432",
-      0.45,
+      "#858d7d",
+      0.51,
     );
-  if (health > 0.55) halo(x, y + headY + 1, 2.2, "#54e4df35");
-  if (b.carry >= 0)
+    rect(ear * 1.13 - 0.22, hy - 1.59, 0.43, 0.42, accent);
+  }
+  if (wear > 0.27) rect(-1.05, hy + 0.45, 0.59, 0.37, rust);
+  if (wear > 0.6)
+    worldStroke(
+      [
+        [0.3, hy + 0.11],
+        [0.08, hy + 1.58],
+      ],
+      "#403632",
+      0.56,
+    );
+  if (p !== pickCtx && health > 0.6 && !away) {
+    halo(-0.29, hy + 1.31, 2.05, "#76e4d22f");
+  }
+  // A single physical load: recovered mixed debris is pushed ahead by
+  // the gripper, ordinary carried cargo remains a small tool crate.
+  if (b.load) {
+    p.save();
+    p.translate(push ? 5.05 : 3.9, push ? 0.76 : -2.8);
+    p.scale(push ? 0.63 : 0.47, push ? 0.59 : 0.47);
+    paintSalvage(0, 0, b.load.shape, "beached", 1, b.load.source);
+    p.restore();
+  } else if (b.carry >= 0) {
+    const k = cargoPaint[b.carry] ?? armor;
     part(
       [
-        [3, -5],
-        [5.6, -5],
-        [5.6, -1.8],
-        [3, -1.8],
+        [2.9, -4.65],
+        [4.55, -5.15],
+        [5.78, -4.28],
+        [5.68, -2.06],
+        [3.55, -1.42],
+        [2.9, -2.36],
       ],
-      cargoPaint[b.carry] ?? armor,
+      "#4d5045",
     );
-  if (b.load) junk(x + 5, y - 3, b.load.shape);
-  if ((b.phase === "work" || b.phase === "sort") && b.job && alive(b)) {
+    part(
+      [
+        [2.9, -4.65],
+        [4.55, -5.15],
+        [5.78, -4.28],
+        [4.1, -3.63],
+      ],
+      k,
+    );
+    rect(4.15, -3.35, 0.95, 0.65, k);
+    rect(3.41, -4.0, 0.42, 2.2, dark);
+  }
+  if (welding && p !== pickCtx) {
     const jid = b.job.x !== undefined ? grid(b.job.x, b.job.y) : [u + 4, v];
-    const direction = jid[0] < u ? -1 : 1;
-    const contactX = x + direction * 3.9,
-      contactY = y - 1.25;
+    const direction = (jid[0] < u ? -1 : 1) * facing;
+    const contactX = direction * 4.7,
+      contactY = -0.85;
     worldStroke(
       [
-        [x + direction * 2.4, y - 3.25],
-        [contactX - direction * 0.7, contactY - 0.8],
+        [direction * 2.8, -3.38],
+        [contactX - direction * 0.64, -1.57],
         [contactX, contactY],
       ],
-      "#a39275",
+      "#8f9080",
       0.85,
     );
-    const cadence = Math.floor(t * 7 + b.unitId * 0.37);
-    const flash = cadence % 5 !== 4;
-    if (flash) {
-      box(contactX - 0.4, contactY - 0.35, 0.8, 0.65, "#ffdb8d");
-      // Short-lived hot fragments are emitted forward from the tip in a fan;
-      // they cool to amber and fall onto the work surface.
-      for (let j = 0; j < 10; j++) {
-        const n = (b.unitId ?? 1) * 131 + j * 53;
-        const age = (t * 5 + rand(n)) % 1;
+    if (Math.floor(t * 7 + (b.unitId ?? i) * 0.37) % 5 !== 4) {
+      rect(contactX - 0.32, contactY - 0.32, 0.69, 0.6, "#ffdb8d");
+      halo(contactX, contactY, 2.4, "#e8a5544b");
+      for (let j = 0; j < 8; j++) {
+        const age = (t * 5 + rand(seed + j * 53)) % 1;
         if (age > 0.71) continue;
-        const vx = direction * (1.4 + rand(n + 3) * 4.7),
-          vy = -0.7 - rand(n + 6) * 4.6;
-        const sx = contactX + vx * age,
-          sy = contactY + vy * age + 2.6 * age * age;
-        const shade =
-          age < 0.23 ? "#fff1b6" : age < 0.48 ? "#eeb75e" : "#a76339";
+        const vx = direction * (1.3 + rand(seed + j * 53 + 3) * 4.25),
+          vy = -0.7 - rand(seed + j * 53 + 6) * 4.6;
+        const x = contactX + vx * age,
+          y = contactY + vy * age + 2.6 * age * age;
         worldStroke(
           [
-            [sx, sy],
-            [sx - vx * 0.08, sy - vy * 0.06],
+            [x, y],
+            [x - vx * 0.08, y - vy * 0.06],
           ],
-          shade,
-          0.46,
+          age < 0.23 ? "#fff1b6" : age < 0.48 ? "#eeb75e" : "#a76339",
+          0.44,
         );
       }
     }
   }
+  p.restore();
 }
 function castShadow(c) {
   if (c.site || c.t < 0 || c.pile) return;
-  const [x, y] = grid(c.x, c.y);
-  const silhouette = artwork(c),
-    height = Math.max(4, Math.min(30, 67 - silhouette.top));
-  const dx = height * 0.26,
-    dy = height * 0.11;
+  const [x, y] = grid(c.x, c.y),
+    art = artwork(c);
+  const height =
+    c.wrecked && condition(c.health) <= 0
+      ? 7
+      : Math.max(4, Math.min(55, 67 - art.top));
+  const dx = height * 0.46,
+    dy = height * 0.2;
+  // A consistent weak sky direction. The long shadow is visible across
+  // neighbouring wet paths only; the shoreline clips away a ground
+  // shadow that would otherwise look like a solid object on the sea.
+  p.save();
+  p.beginPath();
+  for (const tile of S.land) {
+    if (tile.site || condition(tile.integrity) <= 0) continue;
+    const [u, v] = grid(tile.x, tile.y);
+    if (Math.abs(u - x) > dx + 35 || Math.abs(v - y) > dy + 19) continue;
+    p.moveTo(u - 16, v);
+    p.lineTo(u, v - 8);
+    p.lineTo(u + 16, v);
+    p.lineTo(u, v + 8);
+    p.closePath();
+  }
+  p.clip();
   worldPoly(
     [
-      [x - 9, y - 1],
-      [x + 3, y - 3],
+      [x - 8, y - 2],
+      [x + 3, y - 5],
       [x + dx + 8, y + dy],
-      [x + dx - 1, y + dy + 5],
+      [x + dx - 1, y + dy + 4],
+      [x + 2, y + 3],
     ],
-    "#10202558",
+    "#0c1a2265",
   );
+  // A taper at the ground-contact point is darker than the distant
+  // penumbra. Ground lights paint afterward and can illuminate it.
+  worldPoly(
+    [
+      [x - 8, y - 2],
+      [x + 5, y - 2.8],
+      [x + dx * 0.58 + 5, y + dy * 0.58 + 2],
+      [x + dx * 0.48 - 1, y + dy * 0.48 + 4],
+    ],
+    "#0d1a2261",
+  );
+  p.restore();
 }
 function groundLighting(c) {
   if (c.site || c.pile || condition(c.integrity) <= 0) return;
@@ -3840,6 +4417,31 @@ function groundLighting(c) {
       p.closePath();
     }
     p.clip();
+    // For higher wall fixtures the wet-air scatter is a directional
+    // cone ending at the grounded foot, not an extra radial halo.
+    const [lx, ly] = art.serviceLamp,
+      sx = x - 32 + lx,
+      sy = y - 67 + ly;
+    if (py - sy > 5) {
+      worldPoly(
+        [
+          [sx - 0.5, sy],
+          [sx + 0.75, sy],
+          [px + 4.1, py + 1.8],
+          [px - 3.6, py + 1.2],
+        ],
+        k + "16",
+      );
+      worldPoly(
+        [
+          [sx - 0.29, sy],
+          [sx + 0.39, sy],
+          [px + 2.2, py + 0.6],
+          [px - 1.7, py + 0.6],
+        ],
+        k + "1b",
+      );
+    }
     p.save();
     p.translate(px, py);
     p.scale(1, 0.53);
@@ -3863,7 +4465,9 @@ function groundLighting(c) {
         p.closePath();
         p.clip();
         for (let j = 0; j < 5; j++) {
-          const off = (rand(wet.key + j * 93) - 0.5) * wet.rx * 0.62;
+          const off =
+            (rand(wet.key + j * 93) - 0.5) * wet.rx * 0.62 +
+            Math.sin(t * 0.71 + j + wet.key) * weatherSeverity() * 0.36;
           p.globalAlpha = (1 - d / 15) * (0.42 - j * 0.047);
           box(wet.x + off, wet.y + (j - 2) * 0.51, 1.2 + j * 0.83, 0.49, k);
         }
@@ -4168,94 +4772,518 @@ function spriteHit(item, x, y) {
     p = main;
   }
 }
-// Tiny nocturnal wildlife is an art stream; it reads the colony but
-// cannot alter cargo, movement, seeded simulation draws or saved state.
-function paintBirds() {
-  const seed = S.art.seed % 100003,
-    edge = windEdges?.[0];
-  if (!edge || weatherSeverity() > 0.8) return;
-  const phase = (t * 0.045 + rand(seed + 5)) % 1;
-  if (phase > 0.71) return;
-  for (let j = 0; j < 2; j++) {
-    const x = edge[0] - 42 + phase * 117 + j * 6,
-      y = edge[1] - 34 + Math.sin(phase * 4.6 + j * 0.3) * 8 - j * 4;
-    const flap = Math.sin(t * 6 + j * 1.5),
-      span = 2.2 + (1 - Math.abs(flap)) * 0.7;
+// These animation painters consume persistent simulated individuals. No
+// timer can spawn, hide or reposition them: the same animal follows its
+// world-space trajectory at every camera angle and on reload.
+function animalPose(a) {
+  const [x, y] = grid(a.x, a.y);
+  const height = Math.max(0, Number(a.z) || 0);
+  const [hx, hy] = grid(Number(a.dx) || 0, Number(a.dy) || 0);
+  const heading = Math.hypot(hx, hy) > 0.0001 ? Math.atan2(hy, hx) : 0;
+  return { x, y, z: height, heading };
+}
+function paintAnimalShadow(a) {
+  const { x, y, z } = animalPose(a);
+  if (a.kind === "insect") return;
+  // Same ground projection as the animal itself. Higher birds have a
+  // smaller, softer shadow; perched birds and rodents make contact.
+  const bird = a.kind === "bird",
+    ground = deck(Math.round(a.x), Math.round(a.y));
+  const r = bird ? Math.max(0.65, 2.25 - z * 0.035) : 1.38;
+  const yy = y + (!ground ? waterLevel : 0) + 0.6,
+    alpha = bird ? Math.max(0.055, 0.44 - z * 0.011) : 0.58;
+  const ink = "rgba(6,16,19," + alpha + ")";
+  worldPoly(
+    [
+      [x - r, yy],
+      [x - 0.7, yy - r * 0.29],
+      [x + r, yy - 0.16],
+      [x + r * 0.3, yy + r * 0.48],
+      [x - r * 0.5, yy + r * 0.32],
+    ],
+    ink,
+  );
+}
+function paintAnimal(a) {
+  const { x, y, z, heading } = animalPose(a);
+  if (a.state === "dead") {
+    // A carcass remains anchored to its last location; it doesn't
+    // continue its living gait, tail movement or wing cycle.
+    const scale = a.kind === "bird" ? 1.1 : a.kind === "rat" ? 0.9 : 0.36;
+    const remaining = (Number.isFinite(a.consumedAt) ? 8 : 35) - (S.age - a.deathAt);
+    const remains = Math.max(0.08, Math.min(1, remaining / 6));
+    p.save();
+    p.translate(x, y - z);
+    p.rotate(heading);
+    p.scale(scale * (0.6 + 0.4 * remains), scale * (0.6 + 0.4 * remains));
+    p.globalAlpha *= remains;
+    worldPoly([[-1.8, 0.15], [-0.8, -0.8], [0.5, -0.6],
+      [1.45, -0.05], [0.9, 0.45], [-1.3, 0.48]], "#403b32", "#202823", 0.35);
+    box(-0.7, -0.5, 1.25, 0.47, "#746352");
+    box(0.85, -0.25, 0.55, 0.45, "#837564");
+    if (a.kind === "rat") worldStroke([[-1.5, 0.28], [-2.5, 0.7], [-3.2, 0.35]], "#695446", 0.37);
+    p.restore();
+    return;
+  }
+  const maturity = Number.isFinite(a.bornAt) ? Math.max(0, Math.min(1, (S.age - a.bornAt) / 45)) : 1;
+  const size = 0.45 + 0.55 * maturity;
+  p.save();
+  p.translate(x, y - z);
+  p.scale(size, size);
+  p.translate(-x, -y + z);
+  paintLiveAnimal(a);
+  p.restore();
+}
+function paintLiveAnimal(a) {
+  const { x, y, z, heading } = animalPose(a);
+  const identity = Number(String(a.id ?? "0").match(/\d+$/)?.[0]) || 0;
+  const pulse = t + identity * 1.17;
+  const weather = weatherSeverity();
+  if (a.kind === "rat") {
+    // Short body and pointed snout; the head always points along the
+    // actual movement vector. The animal keeps its location while it
+    // rummages, crouches, grooms or shelters, rather than blinking out.
+    const moving = a.state === "travel" || a.state === "flee" || a.state === "hunt",
+      feeding = a.state === "forage" || a.state === "feed",
+      crouch = feeding || a.state === "shelter";
+    p.save();
+    p.translate(x, y - z - 0.2);
+    p.rotate(heading);
+    const gait = moving ? Math.sin((a.phase ?? pulse * 0.42) * 38) * 0.22 : 0;
+    const h = crouch ? 0.72 : 0.93,
+      step = feeding ? Math.sin(pulse * 9) * 0.23 : 0;
+    const fur = identity % 3 === 0 ? "#5d5748" : "#4d5046";
+    worldPoly(
+      [
+        [-1.85, -0.28],
+        [-1.2, -h],
+        [0.18, -h - 0.18],
+        [0.85, -0.63],
+        [0.73, 0.29],
+        [-0.95, 0.5],
+      ],
+      "#293b34",
+    );
+    worldPoly(
+      [
+        [-1.5, -0.32],
+        [-0.9, -h],
+        [0.4, -h + 0.06],
+        [0.7, -0.28],
+        [-0.28, 0.13],
+        [-1.1, 0.23],
+      ],
+      fur,
+      null,
+    );
+    worldPoly(
+      [
+        [0.3, -0.58],
+        [1.0 + step, -0.58],
+        [1.62 + step, -0.12],
+        [1.03 + step, 0.23],
+        [0.38, 0.17],
+      ],
+      "#706657",
+      null,
+    );
+    box(0.36, -h - 0.13, 0.51, 0.43, "#806f5d");
+    box(1 + step, -0.45, 0.36, 0.29, "#131b1b");
+    box(1.55 + step, -0.06, 0.36, 0.36, "#332d29");
+    // Two tiny paw positions alternate; tail follows body motion, not
+    // fixed screen direction. Never imply an invented idle translation.
+    box(-1.06 + gait, 0.29, 0.48, 0.35, "#776650");
+    box(0.32 - gait, 0.25, 0.46, 0.37, "#746651");
+    const wiggle = Math.sin(pulse * 4.9) * 0.35;
     worldStroke(
       [
-        [x - span, y - flap * 0.9],
-        [x, y + 0.25],
-        [x + span, y - flap * 0.95],
+        [-1.7, 0.14],
+        [-2.42, 0.15 + wiggle * 0.42],
+        [-3.1, 0.52 + wiggle],
+        [-3.9, 0.24 + wiggle * 0.5],
       ],
-      "#34494d",
-      0.53,
+      "#73604e",
+      0.42,
     );
-    box(x, y, 0.62, 0.44, "#596766");
-  }
-}
-function paintRats(land) {
-  const seed = S.art.seed % 100003;
-  let count = 0;
-  // Never traverse an occupied/blocked tile. The tiny, short looping
-  // path is contained entirely inside one traversable real road/deck.
-  for (const c of land) {
-    if (c.site || c.pile || c.t >= 0 || condition(c.integrity) <= 0) continue;
-    const k = c.x * 253 + c.y * 89 + seed;
-    if (rand(k) < 0.84) continue;
-    const a = (t * 0.11 + rand(k + 8)) % 1;
-    if (a > 0.39 || count >= 3) continue;
-    count++;
-    const [u, v] = grid(c.x, c.y);
-    const f = a / 0.39,
-      x = u - 7 + f * 13,
-      y = v + Math.sin(f * 4.5 + k) * 1.6;
-    const q = Math.sin(t * 18 + k);
-    box(x - 1.2, y + 0.45, 2.1, 0.52, "#101c20");
-    box(x - 1.1, y - 0.66, 1.75, 0.96, "#5f5a4d");
-    box(x + 0.38, y - 0.5, 0.8, 0.69, "#7b7060");
-    box(x + 0.15, y - 0.92, 0.46, 0.46, "#77705d");
-    box(x + 0.86, y - 0.45, 0.33, 0.32, "#142226");
-    worldStroke(
-      [
-        [x - 1.2, y - 0.02],
-        [x - 2.2, y + 0.4],
-        [x - 3.1, y + 0.22 + q * 0.35],
-      ],
-      "#746452",
-      0.43,
-    );
-    box(x - 0.76, y + 0.17 + q * 0.14, 0.51, 0.43, "#3f3c35");
-  }
-}
-function paintMoths(land) {
-  const seed = S.art.seed % 100003;
-  let count = 0;
-  if (weatherSeverity() > 0.72) return;
-  for (const c of land) {
-    if (c.site || c.pile || c.t < 0 || condition(c.health) < 0.4 || count >= 3)
-      continue;
-    const k = seed + c.x * 93 + c.y * 277;
-    if (rand(k + 15) < 0.55) continue;
-    const a = artwork(c);
-    if (!a.serviceLamp) continue;
-    const n = networkStatus(c);
-    if (n && ((n.needsPower && !n.powered) || (n.needsPipe && !n.piped)))
-      continue;
-    const [u, v] = grid(c.x, c.y),
-      [sx, sy] = a.serviceLamp;
-    const x = u - 32 + sx,
-      y = v - 67 + sy;
-    count++;
-    for (let j = 0; j < 2; j++) {
-      const ang = t * (1.7 + j * 0.3) + rand(k + j * 11) * 17,
-        r = 1.8 + Math.sin(t * 2 + j) * 1.1;
-      const xx = x + Math.cos(ang) * r,
-        yy = y + Math.sin(ang) * r * 0.6;
-      box(xx, yy, 0.4, 0.45, "#d6b5838c");
-      if (Math.sin(t * 15 + j) > 0.55)
-        box(xx + 0.45, yy - 0.45, 0.38, 0.36, "#987f68aa");
+    p.restore();
+  } else if (a.kind === "bird") {
+    // Wings fold continuously as height drops on approach, then remain
+    // tucked into the perched body. Flight uses heading + altitude,
+    // position is neither camera- nor animation-phase-dependent.
+    const perched = a.state === "perch",
+      f = perched ? 0 : Math.min(1, z / 5 + 0.2);
+    const flap =
+      Math.sin(pulse * (a.state === "depart" ? 6.2 : 4.8)) * 0.5 + 0.5;
+    p.save();
+    p.translate(x, y - z);
+    p.rotate(heading * 0.82);
+    const feather = "#50616a",
+      wet = "#24363e",
+      rim = "#80908b";
+    if (f > 0.01) {
+      const rise = (0.36 + flap * 1.66) * f,
+        span = 2.15 + f * 1.38;
+      worldPoly(
+        [
+          [-0.9, -0.15],
+          [span * 0.27, -0.55],
+          [span, -rise],
+          [span * 0.82, -rise * 0.38],
+          [span * 0.29, 0.5],
+          [0.2, 0.55],
+        ],
+        wet,
+        null,
+      );
+      worldStroke(
+        [
+          [span * 0.15, -0.23],
+          [span * 0.52, -rise * 0.68],
+          [span, -rise],
+        ],
+        feather,
+        0.56,
+      );
+      worldPoly(
+        [
+          [-0.9, -0.15],
+          [-span * 0.34, -0.55],
+          [-span, -rise],
+          [-span * 0.8, -rise * 0.28],
+          [-span * 0.25, 0.56],
+          [-0.2, 0.55],
+        ],
+        wet,
+        null,
+      );
+      worldStroke(
+        [
+          [-span * 0.13, -0.23],
+          [-span * 0.52, -rise * 0.65],
+          [-span, -rise],
+        ],
+        feather,
+        0.56,
+      );
+      if (flap > 0.56)
+        worldStroke(
+          [
+            [span * 0.66, -rise * 0.8],
+            [span, -rise],
+          ],
+          rim,
+          0.32,
+        );
+      worldPoly(
+        [
+          [-0.5, 0.1],
+          [-0.74, 0.85],
+          [0.08, 1.5],
+          [0.48, 0.73],
+          [0.47, 0.09],
+        ],
+        "#32454d",
+        null,
+      );
+    } else {
+      const peck = Math.sin(pulse * 1.2) > 0.88 ? 0.4 : 0;
+      // Real folded wing and little feet, not a floating V glyph.
+      box(-0.7, 0.45, 0.35, 0.53, "#8c7252");
+      box(0.22, 0.45, 0.35, 0.54, "#8c7252");
+      worldPoly(
+        [
+          [-1.36, -0.45],
+          [-0.72, -1.12],
+          [0.37, -0.89],
+          [0.9, -0.24],
+          [0.33, 0.43],
+          [-0.94, 0.28],
+        ],
+        wet,
+      );
+      worldPoly(
+        [
+          [-1.38, -0.2],
+          [-0.66, -0.85],
+          [0.1, -0.68],
+          [0.5, -0.1],
+          [-0.5, 0.24],
+        ],
+        feather,
+        null,
+      );
+      box(0.54, -0.9 + peck, 0.81, 0.72, "#83918b");
+      box(1.2, -0.6 + peck, 0.7, 0.29, "#99845f");
+      box(0.93, -0.74 + peck, 0.29, 0.29, "#101c21");
+    }
+    if (f > 0.01) {
+      box(-0.45, -0.24, 0.92, 0.93, "#80908b");
+      box(0.26, -0.24, 0.54, 0.42, "#53666b");
+    }
+    p.restore();
+  } else if (a.kind === "insect") {
+    // A pinhead silhouette catches warm light when next to an actual
+    // fixture. Its body stays visible through every wing-beat; rain
+    // and shelter influence the movement state, not disappearance.
+    const shy = a.state === "shelter",
+      kind = identity % 2,
+      wing = 0.4 + Math.abs(Math.sin(pulse * 19)) * 0.33;
+    const k = shy ? "#746a51" : kind ? "#a09272" : "#8b8061";
+    box(x - 0.22, y - z - 0.19, 0.48, 0.46, k);
+    if (!shy) {
+      box(x - wing * 0.68, y - z - 0.43, wing * 0.7, 0.35, "#b7a4838a");
+      box(x + 0.2, y - z - 0.31, wing * 0.7, 0.32, "#9ea9997f");
     }
   }
+}
+function paintNest(n) {
+  const [x, y] = grid(n.x, n.y);
+  const z = Math.max(0, Number(n.z) || 0);
+  const size = n.kind === "bird" ? 1.25 : n.kind === "rat" ? 1.05 : 0.62;
+  p.save();
+  p.translate(x, y - z);
+  p.scale(size, size);
+  // Twigs, torn cloth and a dark recess, all seated against the
+  // supporting terrain rather than a HUD landmark.
+  worldPoly([[-2.6, 0.25], [-1.9, -0.6], [-0.75, -1.05], [1.25, -0.95],
+    [2.45, -0.1], [1.35, 0.55], [-1.1, 0.68]], "#514638", "#26302a", 0.35);
+  worldPoly([[-1.45, 0.05], [-0.8, -0.46], [0.75, -0.5], [1.35, 0.04],
+    [0.2, 0.38]], "#242922", null);
+  for (let j = 0; j < 7; j++) {
+    const k = n.x * 73 + n.y * 119 + j * 29 + S.art.seed;
+    const a = rand(k) * 2 - 1;
+    const u = Math.sign(a) * (1.1 + rand(k + 2) * 1.3);
+    worldStroke([[u, 0.42], [u * 0.56, -0.16 - rand(k + 3) * 0.72]],
+      j % 2 ? "#76654c" : "#969071", 0.3);
+  }
+  p.restore();
+}
+function wildlifeItems() {
+  const nests = Array.isArray(S.wildlifeNests) ? S.wildlifeNests : [];
+  const shelters = nests.filter(n => Number.isFinite(n.x) && Number.isFinite(n.y))
+    .map(n => {
+      const [x, y] = grid(n.x, n.y);
+      return { kind: 4, x, y: y - (n.z || 0), depth: y - 0.15, paint: () => paintNest(n) };
+    });
+  const animals = (S.wildlife ?? [])
+    .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
+    .map((a) => {
+      const { x, y, z } = animalPose(a);
+      // The ground anchor drives depth even while the bird climbs. A
+      // foreground machine actually hides a bird/rat behind it.
+      return {
+        kind: 4,
+        a,
+        x,
+        y: y - z,
+        depth: y + (a.kind === "rat" ? 0.35 : 0),
+        paint: () => paintAnimal(a),
+      };
+    });
+  return [...shelters, ...animals];
+}
+function paintRain(land) {
+  const severity = weatherSeverity(),
+    seed = S.art.seed % 104729;
+  // Two world-locked particle depths: distant wet gauze and larger
+  // foreground drops. Wind changes with severity instead of independent
+  // random offsets on every viewport or frame. The animation is t-based.
+  const layers = [
+    {
+      step: 16,
+      speed: 45,
+      thick: 0.52,
+      reach: 3,
+      rate: 0.27 + severity * 0.47,
+    },
+    { step: 31, speed: 75, thick: 0.6, reach: 5, rate: 0.18 + severity * 0.36 },
+  ];
+  for (let layer = 0; layer < layers.length; layer++) {
+    const { step, speed, thick, reach, rate } = layers[layer],
+      travel = t * speed,
+      slant = 0.31 + severity * 0.4,
+      dx = travel * slant;
+    const minX = -X - 14 + dx,
+      maxX = w - X + 14 + dx,
+      minY = -Y - 18 - travel,
+      maxY = h - Y + 18 - travel;
+    for (let gy = Math.floor(minY / step); gy < Math.ceil(maxY / step); gy++)
+      for (
+        let gx = Math.floor(minX / step);
+        gx < Math.ceil(maxX / step);
+        gx++
+      ) {
+        const k = seed + layer * 2131 + gx * 193 + gy * 997;
+        if (rand(k) > rate) continue;
+        const x = Math.floor(gx * step + rand(k + 1) * step - dx),
+          y = Math.floor(gy * step + rand(k + 97) * step + travel);
+        if (x < -X - 5 || x > w - X + 5 || y < -Y - 7 || y > h - Y + 7)
+          continue;
+        const qx = Math.max(
+            0,
+            Math.min(offshoreInk.width - 1, Math.floor((x + X) / 3)),
+          ),
+          qy = Math.max(
+            0,
+            Math.min(offshoreInk.height - 1, Math.floor((y + Y) / 3)),
+          );
+        const fade =
+          1 - seaInkAlpha[(qy * offshoreInk.width + qx) * 4 + 3] / 510;
+        p.globalAlpha =
+          fade *
+          (layer === 0 ? 0.48 + 0.16 * severity : 0.49 + 0.17 * severity);
+        const ink =
+          layer === 0
+            ? "#91aeb443"
+            : severity > 0.6
+              ? "#b5ccc760"
+              : "#9bb8b663";
+        const len = reach + Math.floor(severity * reach);
+        for (let i = 0; i < len; i++)
+          box(x - Math.floor(i * slant + 0.2), y + i, thick, 1, ink);
+      }
+  }
+  p.globalAlpha = 1;
+  // Short splash crowns appear only on exposed wet deck/road, not through
+  // building roofs. Discrete pixels vanish as the drop touches down.
+  if (severity > 0.32) {
+    for (const c of land) {
+      if (c.site || c.pile || c.t >= 0 || condition(c.integrity) <= 0) continue;
+      const key = c.x * 181 + c.y * 131 + seed,
+        f = (t * 1.9 + rand(key)) % 1;
+      if (f > 0.38 || rand(key + 25) > 0.46 + severity * 0.3) continue;
+      const [x, y] = grid(c.x, c.y),
+        u = x + (rand(key + 27) - 0.5) * 14,
+        v = y + (rand(key + 31) - 0.5) * 5;
+      const k = "rgba(173,195,182," + 0.47 * (1 - f / 0.38) * severity + ")";
+      box(u - 0.55 - f * 1.2, v - 0.15 - f * 0.8, 0.55, 0.55, k);
+      box(u + 0.55 + f * 1.2, v - 0.15 - f * 0.8, 0.55, 0.55, k);
+      box(u - 0.6, v + 0.35, 1.2, 0.45, "#8fa6a15a");
+    }
+  }
+}
+// Night lighting is a world-space transmission field, sampled at the
+// scene's logical pixel resolution. Only live sources remove the dark
+// blue-black ambient veil; overlapping lights cannot restore global daylight.
+// Separate masks keep real alpha silhouettes, picks and simulation intact.
+let nightMask, nightTint;
+function activeNightLights(land) {
+  const sources = [];
+  function add(x, y, rx, ry, strength, rgb, tint = 0.13, kind = "lamp") {
+    if (strength <= 0 || x + rx < -X || x - rx > w - X ||
+        y + ry < -Y || y - ry > h - Y) return;
+    sources.push({ x, y, rx, ry, strength: Math.min(0.99, strength), rgb, tint, kind });
+  }
+  for (const c of land) {
+    const [x,y] = grid(c.x,c.y);
+    const fire = Math.min(1, c.fire ?? 0);
+    if (fire > 0.015) {
+      const sy = y - (c.t >= 0 && !c.site ? 4 : 0);
+      const flicker = 0.9 + Math.sin(t * 4.4 + c.x * 13 + c.y * 31) * 0.1;
+      add(x + 2, sy - 2, 15 + fire*20, 10 + fire*16,
+        (0.67 + fire*0.32) * flicker, "232,100,37", 0.4 * fire, "fire");
+    }
+    if (c.site || c.pile || c.t < 0 || condition(c.integrity) <= 0 ||
+        condition(c.health) <= 0.15) continue;
+    const n = typeof networkStatus === "function" ? networkStatus(c) : null;
+    if (n && ((n.needsPower && !n.powered) || (n.needsPipe && !n.piped))) continue;
+    const art = artwork(c);
+    const wet = n?.needsPipe && n.piped;
+    const cold = (n?.needsPower && n.powered) || (n?.generation ?? 0) > 0;
+    const rgb = wet ? "166,172,100" : cold ? "123,185,186" : "238,178,102";
+    const h = Math.min(condition(c.health), condition(c.integrity));
+    if (art.serviceLamp && art.lampFoot) {
+      const sx = x-32+art.serviceLamp[0], sy = y-67+art.serviceLamp[1],
+        px = x-32+art.lampFoot[0], py = y-67+art.lampFoot[1];
+      add(sx, sy, 10, 9, 0.95, rgb, 0.19, "lamp");
+      add(px,py, 22, 12.5, 0.68 + h * 0.28, rgb, 0.17, "ground");
+    }
+    if (art.glassLights) {
+      // Small windows illuminate their facade, not the whole block.
+      for (const win of art.glassLights)
+        add(x-32+win.at[0] + win.width*0.5,y-67+win.at[1],
+          6.4, 4.5, 0.72, win.warm ? "229,179,109" : "129,181,183", 0.065, "window");
+    }
+    if (art.searchLight) {
+      const sx=x-32+art.searchLight[0], sy=y-67+art.searchLight[1];
+      add(sx,sy,9,9,0.94,"159,206,199",0.13,"search");
+      const next=dirs.map(([a,b])=>deck(c.x+a,c.y+b))
+        .filter(q=>q && !q.site && q.t<0 && !q.pile && condition(q.integrity)>0)
+        .sort((a,b)=>b.x+b.y-(a.x+a.y))[0];
+      if (next) {
+        const [u,v]=grid(next.x,next.y);
+        add(u,v,18,11,0.88,"159,206,199",0.13,"search");
+        add((u+sx)*0.5,(v+sy)*0.5,8,9,0.56,"159,206,199",0.075,"search");
+      }
+    }
+  }
+  for (const b of S.bots) {
+    if (!alive(b) || condition(b.health) <= 0.14) continue;
+    const [x,y]=grid(b.x,b.y);
+    let next=b.path?.length ? b.path[0] : b.job?.x !== undefined ? b.job : null;
+    let [dx,dy]=next ? grid(next.x-b.x,next.y-b.y) : [b.look?.ear ?? 1,0.2];
+    let mag=Math.hypot(dx,dy);
+    if (mag<0.04) {dx=b.look?.ear??1;dy=0.2;mag=Math.hypot(dx,dy)||1;}
+    const health=condition(b.health),
+      strength=0.6+health*0.35,
+      rgb=health>0.55 ? "140,221,214" : "226,171,90";
+    add(x,y-7,9,10,strength,rgb,0.1,"robot");
+    // The visor beam reaches the actual direction of work or travel.
+    add(x+dx/mag*8,y+dy/mag*6,15,8.4,strength*0.9,rgb,0.17,"robot-ground");
+  }
+  for (const d of S.debris) {
+    if (d.hooked || !(d.fire>0.015)) continue;
+    const [x,y]=floatPos(d,false), f=Math.min(1,d.fire);
+    add(x,y-4,14+17*f,10+12*f,0.76+f*0.2,"235,100,40",0.39*f,"fire");
+  }
+  return sources;
+}
+function paintNightLighting(land) {
+  if (p === pickCtx) return;
+  nightMask ??= document.createElement("canvas");
+  nightTint ??= document.createElement("canvas");
+  // Integer pixel resolution and nearest-neighbour display create no
+  // interpolated edges at a camera boundary, even during pan/zoom.
+  for (const c of [nightMask,nightTint]) {
+    if (c.width !== w) c.width=w;
+    if (c.height !== h) c.height=h;
+  }
+  const mask=nightMask.getContext("2d"), tint=nightTint.getContext("2d");
+  mask.setTransform(1,0,0,1,0,0);
+  tint.setTransform(1,0,0,1,0,0);
+  mask.globalCompositeOperation="source-over";
+  tint.globalCompositeOperation="source-over";
+  mask.clearRect(0,0,w,h);
+  tint.clearRect(0,0,w,h);
+  // No lamp: this is clotted storm-dark air, with a faint cyan-grey
+  // floor for silhouette and navigational context.
+  mask.fillStyle="rgba(3,7,12," + (0.53 + weatherSeverity()*0.12) + ")";
+  mask.fillRect(0,0,w,h);
+  mask.globalCompositeOperation="destination-out";
+  for (const l of activeNightLights(land)) {
+    for (const [q,ink,alpha] of [[mask,"0,0,0",l.strength],[tint,l.rgb,l.tint]]) {
+      q.save();
+      q.translate(Math.round(l.x+X),Math.round(l.y+Y));
+      q.scale(l.rx,l.ry);
+      const gradient=q.createRadialGradient(0,0,0,0,0,1);
+      gradient.addColorStop(0,"rgba("+ink+","+alpha+")");
+      gradient.addColorStop(0.30,"rgba("+ink+","+alpha*0.78+")");
+      gradient.addColorStop(0.63,"rgba("+ink+","+alpha*0.26+")");
+      gradient.addColorStop(1,"rgba("+ink+",0)");
+      q.fillStyle=gradient;
+      q.fillRect(-1,-1,2,2);
+      q.restore();
+    }
+  }
+  mask.globalCompositeOperation="source-over";
+  p.save();
+  p.imageSmoothingEnabled=false;
+  p.drawImage(nightMask,-X,-Y,w,h);
+  // Wet surfaces and smoky air catch a restrained colored bounce. The
+  // color field has bounded support, and doesn't light a distant ocean.
+  p.globalCompositeOperation="screen";
+  p.drawImage(nightTint,-X,-Y,w,h);
+  p.restore();
 }
 function draw() {
   p.setTransform(
@@ -4267,7 +5295,6 @@ function draw() {
     Y * renderDensity,
   );
   sea();
-  paintBirds();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
   waterSprites(false).forEach((item) => item.paint());
   naturalShore();
@@ -4278,45 +5305,15 @@ function draw() {
   land.forEach(castShadow);
   land.forEach(groundLighting);
   utilitySpans(land);
-  paintRats(land);
-  sceneSprites().forEach((item) => {
-    item.paint();
-    if (item.kind === 0) hazardFire(item.c);
-  });
-  paintMoths(land);
-  const rain = weatherSeverity(),
-    seed = S.art.seed % 104729;
-  // Keep a drizzle in fair weather. Two depths, speeds and staggered
-  // pixel steps, never a translucent vector line over the whole screen.
-  const visible = Math.min(280, (w * h) / 285) * (0.31 + rain * 0.98),
-    phase = t * 8;
-  for (let i = 0; i < visible; i++) {
-    const near = i % 4 === 0,
-      j = i + seed;
-    const wrap = (n, m) => ((n % m) + m) % m;
-    const x = Math.floor(
-      wrap(rand(j) * w - phase * (near ? 3.8 : 2.1) - cameraX * 0.22, w) - X,
-    );
-    const y = Math.floor(
-      wrap(rand(j + 917) * h + phase * (near ? 9.4 : 6.2) - cameraY * 0.22, h) -
-        Y,
-    );
-    const qx = Math.min(
-      offshoreInk.width - 1,
-      Math.max(0, Math.floor((x + X) / 3)),
-    );
-    const qy = Math.min(
-      offshoreInk.height - 1,
-      Math.max(0, Math.floor((y + Y) / 3)),
-    );
-    p.globalAlpha =
-      1 - seaInkAlpha[(qy * offshoreInk.width + qx) * 4 + 3] / 510;
-    const ink = near ? (rain > 0.55 ? "#acc7c254" : "#90aeb248") : "#85a2a52c";
-    box(x, y, near ? 0.65 : 0.5, near ? 2 : 1, ink);
-    box(x - 1, y + (near ? 2 : 1), near ? 0.7 : 0.5, near ? 2 : 1, ink);
-    if (near && rain > 0.48) box(x - 2, y + 4, 0.7, 2, "#a2bab657");
-  }
-  p.globalAlpha = 1;
+  for (const a of S.wildlife ?? []) paintAnimalShadow(a);
+  [...sceneSprites(), ...wildlifeItems()]
+    .sort((a, b) => a.depth - b.depth || a.kind - b.kind || a.x - b.x)
+    .forEach((item) => {
+      item.paint();
+      if (item.kind === 0) hazardFire(item.c);
+    });
+  paintRain(land);
+  paintNightLighting(land);
 }
 const font = {
   A: "25755",
@@ -4494,7 +5491,8 @@ onresize = () => {
 onpagehide = () => {
   if (S) save();
 };
-atlas.onload = () => {
+atlas.onload = async () => {
+  await Promise.all([salvageKitReady, industrialKitReady]);
   decoder();
   try {
     S = JSON.parse(localStorage.getItem(key));

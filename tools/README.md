@@ -27,8 +27,13 @@ including the actual seeded sea/fog animation, offshore fade, camera
 invariance and non-mutating simulation atmosphere check. The salvage suite
 checks finite wreck-component custody from collapse through transport, heap,
 recovery and fire destruction. The art suite verifies the real procedural
-composite specimen masks, heap count changes, animation of birds/rats/moths
-and contextual wreck/pile alpha picks. Extended collision replays sample
+composite specimen masks, both original modular sprite kits, heap count
+changes and contextual wreck/pile alpha picks. Separate wildlife suites
+verify real individuals, physical nests, birth/predation/death events,
+continuity, save/resume and actual non-mutating raster poses. The quay
+test detects screen-aligned black boxes at two scales and pans. The
+night-light tests measure lamp/fire locality, opaque compositing and
+camera invariance. Extended collision replays sample
 salvage conservation alongside routes. The traffic tests check exact
 completed cardinal crossings, save/resume, rainfall decay, blocked edges,
 reciprocal worn-strip rendering, wet-ground animation and conservative

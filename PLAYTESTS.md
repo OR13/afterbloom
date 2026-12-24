@@ -522,3 +522,66 @@ zero solid/pending/diagonal conflicts; per-second finite wreck ownership
 remains conserved. Agent's short headless Chrome callback sample measured
 114 desktop and phone callbacks per two seconds, p95 16.8ms, not actual
 game paint FPS or physical phone benchmarking.
+
+
+## Living storm and modular pixel art
+
+The two original transparent modular pixel-art kits are packed to 192×192
+pixels with sixteen 48-pixel cells each, downsampled at game scale. Salvage
+composes several seeded components (not whole static illustrations), with
+existing procedural fragments as a fallback; architectural subassemblies
+are composited within the actual generated silhouette using source-atop.
+The existing pick mask stays exact. The compact PNGs are also embedded in
+the matching JS files, so offline file play can read their canvas pixels
+without cross-origin taint. Asset loading is bounded with a procedural
+fallback; assets never switch partway through play.
+
+Real waves use multiscale, world-locked moving facets, coastal foam follows
+the physical rock or pile toe, and wet reflections follow actual working
+shoreline emitters. Rain has near and far layers, with splash contact on
+wet surfaces; distant sheet lightning is bounded to storm conditions.
+The animals use persistent positions, direction and altitude, sorted
+against real structures. No added random draws from the colony stream.
+
+The user-reported solid black rectangles on built quay faces were traced to
+a screen-aligned 5×2 dark box drawn on each exposed face. The replacement is
+a recessed sloped grille with rim, aligned slats and a physical frame.
+The new rendering regression detects 40 and 160 exact black-box pixels at
+2× and 4× in the previously published code, and zero in this candidate,
+with the same visible pixel envelope and pan-invariant results.
+
+Persistent wildlife now has an independently seeded food web. Rats feed
+on insects; birds can hunt insects and rats; animals seek shelter and flee
+nearby robots, and have energy, lifespan, reproductive cooldowns, and
+explicit predation/starvation/fire/old-age death events. Reproduction is
+bounded and starts at a physical nest. Adults and juvenile sizes are
+rendered at actual positions, nests are drawn at the world anchor, and
+carcasses persist with a short decay phase instead of walking or flapping.
+The four-sector 1,800-second wildlife sim (288,000 ticks) observed 31–71
+births, 29–55 deaths, 10–22 predation events and 1–6 scavenges, peak 24 live
+animals and peak ten nests. Zero unlogged births, movement discontinuities
+or clipping in the sampled runs. Three sectors retained all three species;
+seed42 experienced local insect extinction. All four colonies continued
+with 11–15 commissions. Focused tests verify nest births, rat flight, rat
+feeding on an insect, bird feeding on a rat and save/reload.
+The 60-second raster test sampled 213 body poses; maximum step was
+0.585 world pixels at 25ms, two new births, eight rendered nests, and an
+explicit killed rat's carcass remained still across visual time changes.
+
+A world-locked, low-resolution night illumination field makes unlit
+areas of the island dimmer; actual working fixtures, robot headlights
+and fire warm the nearby rendered surfaces. The fire art includes burned
+debris, embers and wind-driven illuminated smoke. Trails retain actual
+robot traffic geometry, varied material and thin muddy ruts. The
+light-toggle fixture measured nearby luma 41.01 → 105.07 (desktop) and
+41.01 → 105.14 (390px), distant luma unchanged at 41.01; near-fire pixels
+changed from RGB (36,42,46) to (133,111,100). These are fixture measurements,
+not photometric claims. No paid model calls were used for this revision.
+
+The natural matched seed1 storm at 2,350 seconds held exactly the same
+core state summaries in the old and new render: 50 tiles, four active
+robots, 15 commissions and 162 pickups. Desktop, 390-pixel phone and
+zoomed-detail images were inspected. All six 3,600-second progression
+reports were identical to the earlier persistent-wildlife pass across
+every reported colony field, including stock and structure counts.
+The source atlas PNGs were byte-compared with the embedded copies.
