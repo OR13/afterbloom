@@ -309,3 +309,39 @@ actual painting rate (the game intentionally caps painting at roughly 30).
 No physical handset benchmark was performed.
 
 The hazard persistence test now pauses automatic frame scheduling during its manually stepped fixture and exact save/reload comparison. A concurrent run had let one legitimate hazard tick occur between restoration and the assertion; the deterministic version passes both prior production and current candidate, while natural and live interaction checks still exercise running simulation.
+
+## Integrated industrial pixel-art refinement (2026-12-23)
+
+Following the owner's feedback that the island still had visually disconnected
+parts, the Astra 6.2 continuation iterated three times on the actual game.
+The renderer now uses two samples per world pixel where the existing canvas
+budget permits. Water and rain retain their intentionally stepped appearance;
+world-space grime and broken wet ground replace noisy per-tile patterns, with
+less severe seam contrast and more coherent material ramps. Building bases
+are darker and meet their terrain; surface and cliff stones are less repetitive.
+Ground illumination now follows real lamp feet on finished terrain, not generic
+pools or elevated fake puddles; powered equipment has restrained practical
+lights. Operating chimneys emit wind-swept smoke. Dockside outlets require actual
+pipe support. Small offcuts are scenery rather than collectible resources;
+acid vat colors are muted without changing its purpose. No static scene image
+or simulation rewrite was used.
+
+Independent matched screenshots of seed 1 at 1800 seconds (storm, 47 tiles,
+four units, 12 commissions, 120 pickups), seed 19 at 3000 seconds (calm,
+52 tiles, four units, 16 commissions, 213 pickups), and seed 19 at age zero
+were inspected on desktop and mobile, plus close-up at the mature stages.
+Before/after state counts are identical. The visible improvements are
+sharper industrial silhouette separation, fewer spurious orange shore elbows,
+less fragmented ground, and clearer lamp pools and passages. Further art
+refinement remains warranted; this is not a claim of matching the concept
+art exactly. Architecture style revision 6 migrates saved identities and keeps
+retired signatures; the dedicated migration test exercises revision 5 on both
+CPU and WebGL. No additional metered Ollama reviews or credits were used.
+
+Local headless Chrome cadence for the frozen candidate: 112 desktop and 116
+phone-viewport callbacks per two seconds, both p95 16.8ms. These are browser
+animation callbacks, not the game's capped painting rate or a physical phone
+benchmark.
+
+Independent release checks: all 12 browser suites passed; eight seeded long replays
+had zero robot collisions, pending crossings or diagonal shortcuts.

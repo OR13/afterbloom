@@ -85,6 +85,23 @@ const assert = require("node:assert/strict");
         await p.evaluate(() => Object.keys(S.art.seen).length),
         results.seen,
       );
+      // Revision 5 (immediately preceding the grounded-material renderer)
+      // migrates without changing saved names, seeds or retired signatures.
+      await p.evaluate(() => {
+        S.art.styleRevision = 5;
+        S.art.seen["retired-style-five-signature"] = true;
+        save();
+      });
+      await p.reload();
+      await ready();
+      assert.equal(await snapshot(), before);
+      assert.ok(
+        await p.evaluate(
+          () =>
+            S.art.styleRevision === 6 &&
+            S.art.seen["retired-style-five-signature"],
+        ),
+      );
       // A prior art-version save keeps its names, seeded designs and retired signatures.
       await p.evaluate(() => {
         delete S.art.version;

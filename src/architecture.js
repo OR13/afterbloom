@@ -12,17 +12,18 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     oy = 65;
   const project = ([u, v, z]) => [ox + u - v, oy + (u + v) * 0.5 - z];
   const colors = [
-    ["#1d2628", "#3e4240", "#62645c", "#151d21", "#85543a"],
-    ["#1e2d30", "#3c4847", "#606b64", "#182326", "#7d4d34"],
-    ["#292526", "#4d4037", "#6b5b4c", "#211d20", "#905435"],
-    ["#222a31", "#3d4548", "#676c66", "#19232a", "#81563e"],
-    ["#242c26", "#43483d", "#62695b", "#1b241e", "#775b39"],
-    ["#2c2421", "#49392f", "#6c5a46", "#221e1e", "#805032"],
+    ["#19282d", "#484c47", "#737870", "#111d24", "#85543a"],
+    ["#1a2a30", "#465553", "#78817a", "#122026", "#7d4d34"],
+    ["#272529", "#5b4840", "#827369", "#191e24", "#905435"],
+    ["#202c35", "#4a5557", "#78827f", "#141f29", "#81563e"],
+    ["#242f2f", "#4c5348", "#747c70", "#15231f", "#775b39"],
+    ["#29272a", "#56463b", "#7d6d5b", "#1b2026", "#805032"],
   ][rng(4) === 0 ? (theme + 1 + rng(5)) % 6 : theme];
   const [shade, face, top, seam, rust] = colors;
   const smokestacks = [];
   let turbineHub = null;
-  let serviceLamp = null;
+  let serviceLamp = null,
+    lampFoot = null;
   const edge = "#151d23",
     warm = "#dca367",
     teal = "#528c95",
@@ -710,6 +711,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
         );
     }
     serviceLamp = project([U + door + 0.7, V + B + 0.25, eave - 0.15]);
+    lampFoot = project([U + door + 0.7, V + B + 1.9, 0]);
     return ridge;
   }
   function frame(U, V, Z, A, B, H, decking = true) {
@@ -951,12 +953,40 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       Math.min(2, Math.floor(profile.height / 14)),
     crown;
   // A concrete/metal foundation with a raised loading threshold.
-  prism(u - 1, v - 1, 0, w + 2, d + 2, 1.6, [shade, seam, top]);
+  // Broken, wet loading apron; darker than the machinery and no raised
+  // high-contrast display plinth. Main structure height stays the same.
+  prism(u - 0.68, v - 0.68, 0, w + 1.36, d + 1.36, 1.6, [
+    "#33413f",
+    "#202f33",
+    "#48534d",
+  ]);
+  // Embed anchor plates, little corroded toe strips, and grime at the edge.
+  for (const f of [0.22, 0.76]) {
+    poly(
+      [
+        [u + w * f - 0.55, v + d + 0.1, 1.65],
+        [u + w * f + 0.55, v + d + 0.1, 1.65],
+        [u + w * f + 0.55, v + d + 0.55, 1.65],
+        [u + w * f - 0.55, v + d + 0.55, 1.65],
+      ],
+      "#594f44",
+      null,
+    );
+  }
+  wire(
+    [
+      [u + 0.5, v + d + 0.64, 1.53],
+      [u + w - 0.5, v + d + 0.64, 1.53],
+    ],
+    "#758078",
+    0.26,
+  );
   if (type >= 14 && type <= 17) {
     crown = prism(u, v, 1.6, w, d, type === 17 ? 4.7 : 2.4);
     roof(u, v, crown, w, d);
     rail(u, v, crown, w, d);
     serviceLamp = project([u + w * 0.5, v + d + 0.15, 2.4]);
+    lampFoot = project([u + w * 0.5, v + d + 1.8, 0]);
     if (type === 14) {
       // A narrow tower with a maintenance ladder and nacelle. The rotor is
       // animated separately against its fixed hub, using the actual output.
@@ -1203,7 +1233,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     prism(U, V, crown, a, b, 1, [
       shade,
       seam,
-      type === 9 ? "#8e9c4e" : "#393f3e",
+      type === 9 ? "#606c42" : "#393f3e",
     ]);
     for (let j of [0, b - 1]) prism(U, V + j, crown + 1, a, 1, 1.2);
     for (let j of [0, a - 1]) prism(U + j, V, crown + 1, 1, b, 1.2);
@@ -1217,7 +1247,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
           [U + 5, V + 4, crown + 1.2],
           [U + 8, V + 3, crown + 1.2],
         ],
-        "#c0c88a",
+        "#98ad7a",
         0.55,
       );
       pipe([
@@ -1228,6 +1258,20 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       ]);
     }
     vents(u + 1, v + d + 0.1, 2, w - 2, 2.7);
+    // Real hooded maintenance lamp outside the processor's tank.
+    const lx = u + w * 0.67,
+      ly = v + d + 0.14;
+    pla(lx - 0.65, ly, 5.3, 1.3, 0.7, "#617168");
+    wire(
+      [
+        [lx - 0.74, ly + 0.07, 6.04],
+        [lx + 0.78, ly + 0.07, 6.04],
+      ],
+      "#263436",
+      0.55,
+    );
+    serviceLamp = project([lx, ly + 0.08, 5.62]);
+    lampFoot = project([lx, ly + 1.65, 0]);
   } else {
     const H = 8 + rng(6),
       z = 1.6;
@@ -1435,23 +1479,31 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       const pixel = i / 4,
         X = pixel % canvas.width,
         Y = Math.floor(pixel / canvas.width);
-      const n = ((Math.imul(i + 1, 0x45d9f3b) ^ seed) >>> 0) % 101;
-      // Quiet edge grain and streaking, leaving windows and equipment readable.
+      // Contiguous dry/wet material patches, not independent colored dots.
+      const u = Math.floor(X / 4),
+        v = Math.floor(Y / 7);
       const patch =
-        Math.sin((X + (seed % 19)) * 0.21 + Math.sin(Y * 0.34)) *
-        Math.sin(Y * 0.18 + (seed % 13));
-      if (n < 3)
-        for (let channel = 0; channel < 3; channel++)
-          data[i + channel] = Math.max(0, data[i + channel] - 9);
+        Math.sin((u + (seed % 19)) * 0.58 + Math.sin(v * 0.74)) *
+        Math.sin(v * 0.39 + (seed % 13));
       const value = (data[i] + data[i + 1] + data[i + 2]) / 3;
-      if (patch > 0.38 && n < 60 && value > 35 && value < 125) {
-        data[i] = Math.min(255, data[i] + 13);
-        data[i + 1] = Math.max(0, data[i + 1] - 6);
-        data[i + 2] = Math.max(0, data[i + 2] - 13);
-      } else if (patch < -0.55 && n < 25 && value > 45 && value < 135) {
-        data[i] = Math.min(255, data[i] + 6);
-        data[i + 1] = Math.min(255, data[i + 1] + 5);
-        data[i + 2] = Math.min(255, data[i + 2] + 2);
+      if (
+        value > 38 &&
+        value < 126 &&
+        patch > 0.57 &&
+        data[i] > data[i + 2] + 9
+      ) {
+        data[i] = Math.min(255, data[i] + 7);
+        data[i + 1] = Math.max(0, data[i + 1] - 2);
+        data[i + 2] = Math.max(0, data[i + 2] - 5);
+      } else if (
+        value > 43 &&
+        value < 142 &&
+        patch < -0.68 &&
+        Math.abs(data[i] - data[i + 2]) < 16
+      ) {
+        data[i] = Math.max(0, data[i] - 4);
+        data[i + 1] = Math.min(255, data[i + 1] + 3);
+        data[i + 2] = Math.min(255, data[i + 2] + 7);
       }
     }
   q.putImageData(raw, 0, 0);
@@ -1484,5 +1536,6 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     smokestacks,
     turbineHub,
     serviceLamp,
+    lampFoot,
   };
 }

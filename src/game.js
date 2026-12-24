@@ -323,10 +323,7 @@ function fit() {
   h = Math.round(innerHeight / scale);
   renderDensity = Math.max(
     1,
-    Math.min(
-      scale >= 5 ? 2 : scale > 2.8 ? 1 : 2,
-      Math.floor(Math.sqrt(2000000 / (w * h))),
-    ),
+    Math.min(2, Math.floor(Math.sqrt(2000000 / (w * h)))),
   );
   if (screenMap.width !== w * renderDensity)
     screenMap.width = w * renderDensity;
@@ -721,14 +718,14 @@ function drawCoastRock(profile) {
     const lit = rand(n + 53);
     worldPoly(
       [p0, p1, p2, split, ridge],
-      lit > 0.67 ? "#465153" : lit > 0.32 ? "#364447" : "#2c3a3c",
+      lit > 0.78 ? "#4f5958" : lit > 0.32 ? "#39494a" : "#2b383b",
     );
     worldPoly([p2, p3, p4, split], lit > 0.54 ? "#2b393c" : "#223034");
     worldPoly(
       [ridge, split, p4, points[5], points[6], p0],
       wet ? "#1b2a2d" : "#243235",
     );
-    if (lit > 0.27) worldStroke([p1, p2, split], "#65777586", 0.53);
+    if (lit > 0.55) worldStroke([p1, p2, split], "#65777586", 0.4);
     if (lit > 0.68)
       worldStroke(
         [ridge, split, [split[0] + rx * 0.23, split[1] + ry * 0.27]],
@@ -760,8 +757,9 @@ function drawCoastRock(profile) {
         vy = m[1] + (k[1] - m[1]) * f;
       const x = ux + (vx - ux) * along,
         y = uy + (vy - uy) * along;
-      const rx = 2.65 + rand(n + 2) * 2.4,
-        ry = 2.05 + rand(n + 41) * 2.0;
+      const slab = rand(n + 79) > 0.64,
+        rx = 2.65 + rand(n + 2) * (slab ? 4.4 : 2.4),
+        ry = 2.05 + rand(n + 41) * (slab ? 1.1 : 2.9);
       boulder(x, y, rx, ry, n, row === 2);
     }
   }
@@ -995,7 +993,9 @@ function foundation(c) {
       if (
         c.born === undefined &&
         !c.site &&
-        (c.x * 19 + c.y * 11 + (u < a ? 2 : 0)) % 7 === 0
+        !c.pile &&
+        (c.t === 17 || (typeof c.pipeLine === "number" && c.pipeLine > 0)) &&
+        (c.x * 19 + c.y * 11 + (u < a ? 2 : 0)) % 3 === 0
       ) {
         const xx = (a + u) / 2,
           yy = (b + v) / 2,
@@ -1008,8 +1008,34 @@ function foundation(c) {
           [xx + 2.5, yy + dep - 4],
         ];
         worldStroke(path, "#152027", 3.3);
-        worldStroke(path, "#9a7051", 2.4);
-        worldStroke(path, "#c2966b", 0.55);
+        worldStroke(path, "#63513f", 2.4);
+        worldStroke(
+          path.map(([x, y]) => [x - 0.48, y]),
+          "#a18465",
+          0.48,
+        );
+        for (const [x, y] of [
+          [xx - 2, yy + 5],
+          [xx + 0.8, yy + dep - 6],
+        ]) {
+          worldStroke(
+            [
+              [x - 1.8, y],
+              [x + 1.8, y],
+            ],
+            "#233338",
+            1.0,
+          );
+          worldStroke(
+            [
+              [x - 1.6, y - 0.47],
+              [x + 1.5, y - 0.47],
+            ],
+            "#776a55",
+            0.55,
+          );
+        }
+        box(xx + 1.8, yy + dep - 4.8, 1.4, 1.6, "#26383a");
         for (let j = 0; j < 10; j++) {
           const f = (t * 1.6 + j * 0.29) % 1;
           worldStroke(
@@ -1296,43 +1322,70 @@ function surfacePrint(c) {
   const variant = seed % 24;
   const tone = c.look?.tone ?? 0;
   const natural = c.born === undefined;
-  const key = [tone, variant, road, paved, mask, c.t === -1, natural].join("/");
+  const key = [
+    S.art.seed,
+    c.x,
+    c.y,
+    tone,
+    variant,
+    road,
+    paved,
+    mask,
+    c.t === -1,
+    natural,
+  ].join("/");
   if (surfacePrints.has(key)) return surfacePrints.get(key);
   const sheet = document.createElement("canvas");
   sheet.width = 33 * artScale;
   sheet.height = 17 * artScale;
   const q = sheet.getContext("2d");
-  const field = ["#343329", "#2c3836", "#343931"][tone];
+  const field = ["#303a36", "#303a39", "#333b35"][tone];
   for (let yy = 0; yy < sheet.height; yy++)
     for (let xx = 0; xx < sheet.width; xx++) {
       const x = xx / artScale - 16,
         y = yy / artScale - 8;
       if (Math.abs(x) + 2 * Math.abs(y) > 16.33) continue;
-      const a = x / 32 + y / 16;
-      const b = -x / 32 + y / 16;
-      const u = Math.abs(a),
+      const a = x / 32 + y / 16,
+        b = -x / 32 + y / 16,
+        u = Math.abs(a),
         v = Math.abs(b);
-      let k = field;
-      // Original ground is dirt/concrete aggregate with incomplete reclaimed
-      // panels; new extensions contain some scavenged metal flooring.
-      const soil =
-        Math.sin((a + variant * 0.07) * 9 + Math.sin(b * 16)) *
-        Math.cos(b * 8 - variant * 0.25);
-      if (natural) {
-        k = soil > 0.42 ? "#50483b" : soil < -0.46 ? "#28322d" : field;
-        if (Math.abs(soil - 0.42) < 0.041) k = "#625747";
-        if (variant % 3 === 0 && a < -0.15 && b > 0.02 && b < 0.29) {
-          k =
-            Math.abs(b - 0.02) < 0.022 || Math.abs(b - 0.29) < 0.018
-              ? "#29302b"
-              : "#4a4c40";
-        }
-      } else {
-        if (u >= 0.492 || v >= 0.492) k = "#202a2a";
-        else if (a < -0.45 || b < -0.45) k = "#4b4e44";
-        else if ((variant % 2 === 0 ? u : v) < 0.035) k = "#29332f";
-        if (variant % 3 === 1 && u < 0.22 && v < 0.22)
-          k = u > 0.14 || v > 0.14 ? "#202727" : "#484c43";
+      const A = c.x + a,
+        B = c.y + b,
+        phase = (S.art.seed % 1307) * 0.037;
+      // Soil strata continue across tile borders: a reclaimed island, not a
+      // checkerboard of individually textured stones.
+      const mud =
+        Math.sin(A * 3.8 + B * 1.2 + phase + Math.sin(B * 2.1) * 0.8) *
+        Math.cos(B * 2.8 - A * 0.7 - phase);
+      const fleck =
+        Math.sin(A * 28 + B * 13 + phase) * Math.cos(B * 24 - A * 8);
+      const wet =
+        Math.sin(A * 7.8 + Math.sin(B * 5.2 + phase)) *
+        Math.cos(B * 5.1 + phase);
+      let k = natural
+        ? mud > 0.43
+          ? "#464b3e"
+          : mud < -0.46
+            ? "#273633"
+            : field
+        : "#434b45";
+      if (natural && mud > 0.6 && fleck > 0.55) k = "#515244";
+      if (natural && mud > -0.12 && wet > 0.18) {
+        const grit = rand(
+          Math.floor(A * 19) * 389 + Math.floor(B * 19) * 97 + phase,
+        );
+        if (fleck > 0.42 && grit > 0.4) k = mud > 0.25 ? "#4e5044" : "#3e4741";
+        else if (fleck < -0.66 && grit < 0.4) k = "#293934";
+        if (mud > 0.51 && wet > 0.29 && grit > 0.83) k = "#635a47";
+      }
+      if (natural && wet < -0.74) k = "#192d31";
+      else if (natural && wet < -0.67 && mud < 0.12) k = "#3a504c";
+      if (!natural) {
+        if (u >= 0.491 || v >= 0.491) k = "#19282c";
+        else if (a < -0.44 || b < -0.44) k = "#5d6357";
+        else if ((variant % 2 === 0 ? u : v) < 0.028) k = "#26373b";
+        else if (variant % 3 === 1 && u < 0.22 && v < 0.22)
+          k = u > 0.14 || v > 0.14 ? "#28383a" : "#48534c";
       }
       if (
         !paved &&
@@ -1342,88 +1395,37 @@ function surfacePrint(c) {
         a < 0.18 &&
         v < 0.28
       ) {
-        // Torn metal grating reused in dirt. One service panel, not a full grid.
-        k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#525b56" : "#20282d";
+        k = Math.floor((b + 0.5) * 15) % 3 === 0 ? "#535d57" : "#253438";
       }
-      if (!paved && variant % 3 === 1 && u < 0.44 && v < 0.44) {
-        const grit = rand(variant * 51 + xx * 17 + yy * 23);
-        const crust =
-          Math.sin((a + variant * 0.06) * 19 + Math.sin(b * 18)) *
-          Math.cos(b * 11);
-        if (crust > 0.44 && grit > 0.78)
-          k = grit > 0.92 ? "#604934" : "#48382a";
-        else if (crust < -0.7 && grit > 0.72) k = "#5b594c";
-      }
-      // Plate failure exposes concrete aggregate and wet-black standing water.
-      // Stains and fractured edges vary across cells rather than repeating a grid.
-      if (u < 0.46 && v < 0.46) {
-        const seamNoise =
-          Math.sin((a + variant * 0.081) * 12 + Math.sin(b * 13)) *
-          Math.cos((b - variant * 0.037) * 19);
-        const basin =
-          Math.sin((a + variant * 0.11) * 7) *
-          Math.cos((b + variant * 0.07) * 9.4);
-        const chip = rand(
-          variant * 173 + Math.floor(xx / 2) * 31 + Math.floor(yy / 2) * 73,
-        );
-        if (!road && basin > 0.38) {
-          k =
-            seamNoise > 0.57
-              ? "#5b4a37"
-              : seamNoise < -0.42
-                ? "#383229"
-                : "#484034";
-          if (chip > 0.97) k = "#645441";
-        }
-        if (basin < -0.47 && seamNoise < 0.33) {
-          k = basin < -0.68 ? "#1b2524" : "#2b3630";
-          if (Math.abs(basin + 0.5) < 0.036 && seamNoise > -0.58) k = "#596054";
-        }
-        if (variant % 4 === 0 && !paved && (u > 0.22 || v > 0.23)) {
-          const clast = Math.sin(a * 43 + Math.cos(b * 15)) * Math.sin(b * 45);
-          if (clast > 0.43 && chip > 0.24)
-            k = chip > 0.66 ? "#65584a" : "#504338";
-          else if (clast < -0.75) k = "#222827";
-        }
-      }
+      if (natural && !paved && mud > 0.36 && wet > 0.3 && fleck > 0.68)
+        k = "#675747";
       if (paved) {
         const path = pathInfo(a, b, mask, variant),
-          d = path.dist,
+          dist = path.dist,
           width = path.width;
-        // Break up edge using low-frequency erosion, taper to standard edge
-        // section for adjacent tile continuity.
-        const taper = Math.max(0, 1 - path.along * 2);
-        const rough =
-          Math.sin(path.along * 59 + variant * 2.11) * 0.017 * taper +
-          Math.cos(a * 45 + b * 31 + variant) * 0.009 * taper;
-        if (d < width + rough + 0.025) {
-          const stone = rand(
-            variant * 173 + Math.floor(xx / 3) * 53 + Math.floor(yy / 2) * 67,
-          );
-          if (d > width + rough) k = stone > 0.45 ? "#514938" : "#393d31";
-          else {
-            // Mud packed down by frequent traffic, irregular side wheel ruts,
-            // embedded stones and one occasional scrap tread panel.
-            k = variant % 4 === 0 ? "#514338" : "#514b3b";
-            const rut = Math.abs(d - width * 0.52);
-            if (rut < 0.023 && path.along > 0.08) k = "#33382e";
-            else if (stone > 0.9) k = "#766852";
-            else if (stone < 0.12) k = "#423c32";
-            const wet = Math.sin(a * 11 + b * 9 + variant * 0.81);
-            if (wet > 0.53 && d < width * 0.58)
-              k = wet > 0.88 ? "#303c36" : "#41483a";
-            if (
-              !natural &&
-              variant % 4 === 1 &&
-              path.along > 0.13 &&
-              path.along < 0.33 &&
-              d < width * 0.9
-            ) {
-              k = Math.floor(path.along * 38) % 3 === 0 ? "#292e2c" : "#5e5b4c";
-            }
-          }
-          if (path.along >= 0.48 && d <= 0.17) k = "#514b3b"; // shared edge, exact color and width
+        const taper = Math.max(0, 1 - path.along * 2),
+          rough = Math.sin(path.along * 31 + variant * 2.11) * 0.014 * taper;
+        if (dist < width + rough + 0.032) {
+          k =
+            dist > width + rough
+              ? "#343e39"
+              : mud > 0.2
+                ? "#555649"
+                : "#4b5148";
+          if (dist < width * 0.4 && wet > 0.5) k = "#334849";
+          if (Math.abs(dist - width * 0.6) < 0.018 && path.along > 0.1)
+            k = "#3a4540";
+          if (dist < width && wet > 0.3 && fleck > 0.76) k = "#6b6957";
+          if (
+            !natural &&
+            variant % 4 === 1 &&
+            path.along > 0.13 &&
+            path.along < 0.33 &&
+            dist < width * 0.9
+          )
+            k = Math.floor(path.along * 38) % 3 === 0 ? "#27383a" : "#60695e";
         }
+        if (path.along >= 0.48 && dist <= 0.17) k = "#4b5148";
       }
       q.fillStyle = k;
       q.fillRect(xx, yy, 1, 1);
@@ -1483,15 +1485,114 @@ function ground(c) {
       0.55,
     );
   }
+  // Abandoned small offcuts collect beside the wheel track, leaving its
+  // centre and real salvage clear. These are ground stains, not pickable loot.
+  if (c.t < 0 && !c.site && !c.pile && rand(n + 1113) > 0.43) {
+    const side = rand(n + 122) > 0.5 ? 1 : -1,
+      a = x + side * (6 + rand(n + 177) * 3),
+      b = y - 1 + rand(n + 119) * 3;
+    worldPoly(
+      [
+        [a - 3, b + 0.5],
+        [a - 0.5, b - 1],
+        [a + 3, b],
+        [a + 1, b + 1.7],
+      ],
+      "#21302f90",
+    );
+    const kind = Math.floor(rand(n + 601) * 3);
+    if (kind === 0) {
+      worldPoly(
+        [
+          [a - 2, b],
+          [a - 1, b - 2],
+          [a + 1, b - 1.6],
+          [a + 2, b + 0.3],
+          [a, b + 1],
+        ],
+        "#665746",
+        "#213034",
+        0.42,
+      );
+      worldStroke(
+        [
+          [a - 1, b - 1.8],
+          [a + 1, b - 1.45],
+        ],
+        "#918070",
+        0.42,
+      );
+      worldStroke(
+        [
+          [a - 0.5, b - 0.7],
+          [a + 1, b - 0.5],
+        ],
+        "#332f2b",
+        0.45,
+      );
+    } else if (kind === 1) {
+      worldStroke(
+        [
+          [a - 2, b],
+          [a - 0.2, b - 1.1],
+          [a + 1, b - 0.4],
+          [a + 1, b + 0.9],
+        ],
+        "#243033",
+        1.8,
+      );
+      worldStroke(
+        [
+          [a - 2, b - 0.2],
+          [a - 0.2, b - 1.3],
+          [a + 1, b - 0.6],
+          [a + 1, b + 0.7],
+        ],
+        "#75604a",
+        1,
+      );
+      worldStroke(
+        [
+          [a - 2, b - 0.6],
+          [a - 0.2, b - 1.6],
+        ],
+        "#a18d72",
+        0.42,
+      );
+    } else {
+      worldPoly(
+        [
+          [a - 2, b],
+          [a, b - 1.1],
+          [a + 2, b],
+          [a, b + 1.1],
+        ],
+        "#3f4d4a",
+        "#222e30",
+        0.32,
+      );
+      worldStroke(
+        [
+          [a - 1, b],
+          [a, b - 0.5],
+          [a + 1, b],
+        ],
+        "#747971",
+        0.34,
+      );
+    }
+    box(a - 2.7, b + 1.25, 1, 0.55, "#71604b");
+    box(a + 2.1, b + 0.7, 0.85, 0.55, "#555c51");
+  }
   const wear = 1 - condition(c.integrity);
-  for (let j = 0; j < Math.floor(wear * 26); j++) {
+  for (let j = 0; j < Math.floor(wear * 11); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
     const u = Math.floor((rand(n + j * 19) - 0.5) * (26 - 3.6 * Math.abs(v)));
-    box(x + u, y + v, 2, 1, j % 3 ? "#75513a" : "#18191b");
+    box(x + u, y + v, 2, 1, j % 3 ? "#544839" : "#212d30");
   }
-  if (wear > 0.28) {
-    line(x - 10, y - 2, x - 4, y + 2, "#10171a");
-    line(x - 4, y + 2, x + 4, y - 1, "#10171a");
+  if (wear > 0.4) {
+    line(x - 10, y - 2, x - 4, y + 2, "#202d30");
+    line(x - 4, y + 2, x + 4, y - 1, "#202d30");
     if (wear > 0.65) line(x + 4, y - 1, x + 9, y + 3, "#0b1014");
   }
   if (wear >= 1) {
@@ -1620,19 +1721,21 @@ function hazardGround(c) {
           0.5,
         );
     }
-  if (storm > 0.01 || condition(c.integrity) < 0.65) {
+  if (storm > 0.13 || condition(c.integrity) < 0.65) {
     const f = Math.max(storm, 1 - condition(c.integrity)),
-      dx = (rand(n + 25) - 0.5) * 9;
+      dx = (rand(n + 25) - 0.5) * 9,
+      offset = (rand(n + 57) - 0.5) * 3,
+      reach = 0.56 + f * 0.44;
     worldStroke(
       [
-        [x - 12, y - 2],
-        [x + dx - 2, y - 2.4],
-        [x + dx - 1, y + 1],
-        [x + dx + 5, y + 1.7],
-        [x + 10, y + 4],
+        [x - 12 * reach, y - 2 + offset],
+        [x + dx - 2, y - 2.4 + offset],
+        [x + dx - 1, y + 1 + offset],
+        [x + dx + 3, y + 1.7 + offset],
+        [x + 10 * reach, y + 3 + offset],
       ],
-      "#100f12",
-      0.55 + f * 0.7,
+      f > 0.65 ? "#17282a" : "#243638",
+      0.38 + f * 0.48,
     );
     worldStroke(
       [
@@ -1640,8 +1743,8 @@ function hazardGround(c) {
         [x + dx - 3, y + 3.5],
         [x + dx - 1, y + 5],
       ],
-      "#131b1d",
-      0.6,
+      "#2c3a3a",
+      0.42,
     );
     if (f > 0.55)
       worldPoly(
@@ -1797,12 +1900,12 @@ function structure(c) {
       ((!network.needsPower || network.powered) &&
         (!network.needsPipe || network.piped))) &&
     health > 0;
-  for (let j = 0; j < 5; j++)
-    box(x + 1 + j, y + 1 + j / 3, 8 - j, 1, "#0e171d");
+  for (let j = 0; j < 3; j++)
+    box(x + 1 + j, y + 1 + j * 0.7, 6 - j, 1, "#1728289b");
   p.save();
   p.filter =
     "brightness(" +
-    ((running ? 0.57 : 0.37) + (running ? 0.34 : 0.24) * health) +
+    ((running ? 0.65 : 0.39) + (running ? 0.33 : 0.25) * health) +
     ") saturate(" +
     (0.35 + 0.65 * health) +
     ")";
@@ -1819,42 +1922,17 @@ function structure(c) {
       (network?.generation ?? 0) > 0;
     const wet = network?.needsPipe && network.piped;
     const color = wet ? "#c6c782" : powerActive ? "#8ed9dc" : "#ffc07b";
-    halo(sx, sy, 7, color + "66");
-    box(sx - 1, sy, 2.3, 1.05, color);
-    box(sx, sy, 0.72, 0.7, "#fff0cf");
-    worldPoly(
-      [
-        [sx - 0.25, sy + 0.2],
-        [sx + 0.45, sy + 0.2],
-        [sx + 5.3, sy + 8.2],
-        [sx - 0.7, sy + 8.2],
-      ],
-      powerActive ? "#a9d8d12b" : "#eeb66c32",
-    );
-
-    // Puddles break the same lamp into short horizontal pixel glints.
-    for (let j = 0; j < 4; j++) {
-      const xx = sx + 0.75 + j * 0.48 + Math.sin(j * 3 + c.x) * 0.75,
-        yy = sy + 3.5 + j * 1.4;
-      box(xx, yy, 1 + (j % 2), 0.53, color + (j < 2 ? "a8" : "6d"));
-    }
-    // The practical lamp projects a short pool onto the entry threshold.
-    worldStroke(
-      [
-        [sx, sy + 3],
-        [sx + 2.1, sy + 4.1],
-      ],
-      wet ? "#9f9c6580" : "#c18e5475",
-      0.55,
-    );
+    halo(sx, sy, 4.6, color + "57");
+    box(sx - 0.75, sy - 0.1, 1.7, 0.78, color);
+    box(sx, sy, 0.65, 0.65, "#fff0cf");
   }
 
   // Corrosion is seeded and accumulates on the actual silhouette, never the air.
-  for (let j = 0; j < Math.floor((1 - health) * 80); j++) {
+  for (let j = 0; j < Math.floor((1 - health) * 29); j++) {
     const u = Math.floor(rand(c.x * 13 + c.y * 37 + j * 17) * 64);
     const v = Math.floor(rand(c.x * 31 + c.y * 11 + j * 29) * 80);
     if (art.pix[(v * 64 + u) * 4 + 3])
-      box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#79503b" : "#1e2224");
+      box(x + u - 32, y + v - 67, 1, 1, j % 3 ? "#655044" : "#20292b");
   }
   // Fractured wall panels, exposed black ribs and punctured cladding.
   const damage = Math.max(1 - health, Math.min(1, c.stormDamage ?? 0));
@@ -1902,7 +1980,17 @@ function structure(c) {
         const xx = x - 32 + sx - f * 22 + Math.sin(f * 6 + j) * f * 3.3;
         const yy = y - 67 + sy - f * 24;
         const r = 2.1 + f * 6;
-        halo(xx, yy, r, "rgba(10,16,16," + 0.28 * (1 - f) * health + ")");
+        const ink = "rgba(20,30,32," + 0.39 * (1 - f) * health + ")";
+        box(xx - r * 0.65, yy - r * 0.24, r * 1.25, r * 0.48, ink);
+        box(xx - r * 0.43, yy - r * 0.51, r * 0.89, r * 0.89, ink);
+        if (j % 4 === 0)
+          box(
+            xx - r * 0.34,
+            yy - r * 0.57,
+            r * 0.55,
+            0.55,
+            "rgba(58,70,67," + 0.17 * (1 - f) * health + ")",
+          );
       }
     }
   }
@@ -2782,8 +2870,8 @@ function castShadow(c) {
   const [x, y] = grid(c.x, c.y);
   const silhouette = artwork(c),
     height = Math.max(4, Math.min(30, 67 - silhouette.top));
-  const dx = height * 0.45,
-    dy = height * 0.16;
+  const dx = height * 0.26,
+    dy = height * 0.11;
   worldPoly(
     [
       [x - 9, y - 1],
@@ -2791,7 +2879,7 @@ function castShadow(c) {
       [x + dx + 8, y + dy],
       [x + dx - 1, y + dy + 5],
     ],
-    "#08121875",
+    "#10202558",
   );
 }
 function groundLighting(c) {
@@ -2804,11 +2892,40 @@ function groundLighting(c) {
     condition(c.health) > 0.15 &&
     (!n || ((!n.needsPower || n.powered) && (!n.needsPipe || n.piped)))
   ) {
-    // A hooded light at the entrance projects an oval pool on the wet pavement.
+    const art = artwork(c);
+    if (!art.serviceLamp || !art.lampFoot) return;
+    const [u, v] = art.lampFoot,
+      px = x - 32 + u,
+      py = y - 67 + v;
+    const wet = n?.needsPipe && n.piped,
+      powered = (n?.needsPower && n.powered) || (n?.generation ?? 0) > 0;
+    const k = wet ? "#b6c07c" : powered ? "#82c1c6" : "#e3ad73";
+    // Only light the nearby real land. Building sprites and robots paint
+    // afterward, correctly occluding these grounded reflections.
     p.save();
-    p.translate(x - 2, y + 1);
-    p.scale(1, 0.46);
-    halo(0, 0, 16, "rgba(181,173,113," + 0.46 * condition(c.health) + ")");
+    p.beginPath();
+    for (const tile of S.land) {
+      if (tile.site || condition(tile.integrity) <= 0) continue;
+      const [a, b] = grid(tile.x, tile.y);
+      if (Math.hypot(a - px, b - py) > 28) continue;
+      p.moveTo(a - 16, b);
+      p.lineTo(a, b - 8);
+      p.lineTo(a + 16, b);
+      p.lineTo(a, b + 8);
+      p.closePath();
+    }
+    p.clip();
+    p.save();
+    p.translate(px, py);
+    p.scale(1, 0.53);
+    halo(0, 0, 11, k + "99");
+    halo(0, 0, 3.3, k + "72");
+    p.restore();
+    for (let j = 0; j < 4; j++) {
+      const xx = px + (rand(c.x * 193 + c.y * 131 + j * 29) - 0.5) * (2 + j),
+        yy = py + 0.7 + j * 0.92;
+      box(xx, yy, 2 + (j % 2), 0.5, k + (j < 2 ? "96" : "53"));
+    }
     p.restore();
   } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
     p.save();
