@@ -1430,3 +1430,53 @@ wave train, surf, day/night, local fog, lighting, weather, contact,
 heaps, coverage, track, water cut, scrapyard, geometry, grown coast,
 shelters, play/work/AUTO/context, 30-minute evolution, versioning
 and v0 smoke passed. Frozen v0 unchanged. No paid model calls.
+
+### Reclaimed industrial cladding (`cladding1`)
+
+Dec 24: the owner's switch to remote Ollama Kimi produced a usable
+image-and-code critique of the repetitive sorting-works façade. Sorting,
+control and tide facilities now have individually seeded lapped
+replacement sheet assemblies on the clear side-wall fields of both
+tiers, mixing coarse horizontal folded sheet, finer corrugation and
+plain steel. Staggered seams, clipped corners, folded flashing, fasteners
+and short fixing-origin rust streaks describe repair history rather than
+a global rust filter. The panels remain below the existing window
+frames and clear the corners, access, foundation and fixtures. No new
+decorative lights. The small protrusions are render-only and remain
+inside the tile footprint.
+
+One-off pinned-baseline comparison of actual architecture output
+(28f7c7f vs this build): 18 roles × 8 seeds × 4 wear levels × 4 forced
+orientations = 2,304 cases. The original primitive stream was an exact
+subsequence in every case, fixture/stack/rotor/anchor/height metadata
+identical, all 15 unaffected roles exactly identical; 384 affected
+cases added 564–924 primitive calls. The ordinary closed-component
+suite passed 576 cases, 68,321 solids, 463,286 faces; max footprint
+radius 1.735m. No shared RNG consumption, no simulation or economy edits.
+
+Actual paired calm and storm 1200px and 390px captures of the same
+seed, age, weather, camera and building state were reviewed in both
+blind orders by the selected Kimi K3.1 Pro cloud model via OpenCode ACP;
+both preferred the repaired assembly (B then A), no serious defects
+reported. Independent inspection found the broad mismatched repair
+panels legible, particularly mobile; windows and door remain readable.
+The first plain-sheet trial was too smooth, so the accepted version
+uses varied real folded ridges and edge flashing. Matched additional
+actual manual sensor/chase and orbit scenes at 1200/390/320 had no
+page or WebGL errors. This is a localized construction improvement,
+not proof every building's art is finished. Included Ollama allowance
+read $262.18864 before the three bounded reviews and $262.12016 after;
+shared allowance delta $0.06848, not isolated project metering.
+
+Host Chrome frame callback p95 16.7–16.8ms and 181 callbacks per 3s
+both baseline and candidate; seed rebuild 1.41–1.73s baseline and
+1.42–1.75s candidate. Physical handset performance untested. All local
+closed-building, pure terrain/coast/distance/crag/seams/water/fabric/
+metal/heaps/wetland/battered tests, actual horizon, seven physical hauls,
+mechanics/waves/contact/surf/day/ocean/lighting/weather/heaps/coverage/
+tracks/water/scrapyard/geometry/grown edge/shelters/play/work/AUTO/context/
+30-minute evolution, root versioning and frozen v0 smoke passed. No
+simulation changes; v0 byte-identical.
+Matched day/storm/night AUTO views at 1200/390/320 had no page/GL
+errors and retained the existing island silhouette, fog and coastline;
+the patch is intended for visible robot-level inspection.

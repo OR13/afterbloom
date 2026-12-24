@@ -1,4 +1,4 @@
-import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=marine1';
+import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=cladding1';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -199,6 +199,66 @@ export function architecture(B,c,sim,seed,fixtures,stacks,rotors,level=0){
   scar(u+.06,y+.12,w+D,A-.14,H-.24,1);scar(u+.06,y+.12,w,A-.14,H-.24,-1);
 
  }
+ // Deliberately an assembly of replacement sheets, not another global rust
+ // filter. Side walls only: the upper bound stops below window frames; the
+ // lower edge and ends clear factory foundation and corner stiles. All choices
+ // are coordinate/seed hashes, preserving the existing layout RNG.
+ function repairCladding(u,y,w,A,H,D){
+  if(H<1.65)return;
+  const span=D-.36,h=H-.96;
+  for(const side of [-1,1]){
+   const wall=side<0?u:u+A,first=w+.18,last=w+D-.18;
+   const hsh=j=>scarring(u+side*.37,y+w,j+136);
+   const seams=[first,first+span*(.27+.13*hsh(1)),first+span*(.60+.12*hsh(2)),last];
+   // The plate faces sit just outside the surviving side ribs (.044–.046m);
+   // no new silhouette-scale protrusions or coplanar lap faces.
+   const zdepth=.048,plane=(z,v,d)=>[wall+side*d,y+v,z];
+   const tones=[mixHex(steel,'#676254',.35+.24*hsh(3)),mixHex(light,'#756451',.35+.30*hsh(4)),mixHex(steel,'#555248',.37+.16*hsh(5))];
+   for(let i=0;i<3;i++){
+    const a=seams[i]-(i?.026:0),b=seams[i+1],height=h-.11*hsh(10+i),bottom=.18+.025*hsh(14+i),top=bottom+height,
+      n=.012+.012*hsh(18+i),d=zdepth+(i%2)*.002;
+    const outline=[[a,bottom+n],[a+n,bottom],[b-.012,bottom],[b,bottom+.012],[b,top-.021],[b-.021,top],[a+.017,top-.017],[a,top-.034]];
+    // A convex folded/clipped corner outline extruded across its thickness.
+    const inner=outline.map(([z,v])=>plane(z,v,.001)),outer=outline.map(([z,v])=>plane(z,v,d));
+    // Last face is the outward steel, shaded by original weathered metal
+    // material. Each adjacent sheet has a small lap, staggered in depth.
+    solid('metal',inner,outer,[mixHex(tones[i],dark,.35),tones[i]]);
+    // A reclaimed wall contains different stock: one narrow rolled-steel
+    // corrugation, one coarse folded industrial sheet, and one plain plate.
+    // Shallow horizontal folded ridges break the monotonous stock ribs.
+    const pattern=(i+Math.floor(hsh(6)*3))%3;
+    if(pattern!==0){
+     const step=pattern===1?.16:.28,shade=mixHex(tones[i],dark,.28),edge=mixHex(tones[i],light,.18);
+     for(let v=bottom+.12;v<top-.105;v+=step){
+      const z0=a+.026,z1=b-.029,drop=(hsh(61+i)-.5)*.037;
+      const profile=[[v-.026,d],[v-.012,d+.009],[v+.018,d+.009],[v+.032,d]];
+      const outer=profile.map(([vv,dd])=>plane(z0,vv,dd));
+      const end=profile.map(([vv,dd])=>plane(z1,vv+drop,dd));
+      solid('metal',outer,end,[shade,tones[i],edge,shade]);
+     }
+    }
+    // Actual folded top flashing caps the patch and makes its irregular
+    // edge readable at play scale without a bright decorative stripe.
+    const flash=[[a+.022,top-.032],[a+.022,top-.007],[b-.023,top-.007],[b-.023,top-.032]];
+    solid('metal',flash.map(([z,v])=>plane(z,v,d-.002)),flash.map(([z,v])=>plane(z,v,d+.006)),[mixHex(tones[i],dark,.44),mixHex(tones[i],light,.22)]);
+    if(i){
+     const lip=a+.008,lo=bottom+.035,hi=top-.065;
+     // Raised lap seam, dark edge where the sheet bridges a previous panel.
+     box(side<0?wall-d-.004:wall+d, y+lo,lip,.004,hi-lo,.014,mixHex(tones[i],dark,.56));
+    }
+    // Four fastening tabs and short localized drips, anchored immediately
+    // below each fixing, never detached noise across an entire façade.
+    for(const zz of [a+.044,b-.049])for(const v of [bottom+.065,top-.075]){
+     const push=d+.004,rr=.023+.003*hsh(30+i);
+     beam(plane(zz,v,d),plane(zz,v,push),rr,mixHex(trim,dark,.48),'metal',6);
+     if(v>bottom+.2){
+      const length=.09+.19*hsh(37+i),width=.018+.012*hsh(40+i),q=push-.001;
+      B.poly('detail',[plane(zz-width*.5,v-.02,q),plane(zz+width*.5,v-.02,q),plane(zz+width*.1,v-length,q),plane(zz-width*.18,v-length*.61,q)],mixHex(rust,dark,.24+.21*hsh(44+i)));
+     }
+    }
+   }
+  }
+ }
  function hatch(u,v,w,A,H){
   box(u-.08,v-.025,w-.01,A+.16,H+.112,.11,dark);
   box(u,v,w+.102,A,H,.035,'#525852');
@@ -294,6 +354,7 @@ export function architecture(B,c,sim,seed,fixtures,stacks,rotors,level=0){
   const H=(type===0?2.52:type===7?3.9:type===13?3.18:type===6?2.95:2.18)+r()*.55;
   const A=type===0?W*.86:W,Bd=type===0?D*.64:D*.87,U=type===0?u+.06:u,V=type===0?w+.30:w+.03,F=V+Bd;
   box(U,base,V,A,H,Bd,[steel,dark,steel]);ribs(U,base+.06,V,A,H-.08,Bd,type===6?.32:.22);
+  if(type===0||type===7||type===13)repairCladding(U,base,V,A,H,Bd);
   const door=type===6?.69:1.00;hatch(U+.19,base+.04,F,door,Math.min(H*.63,1.50));louver(U+A-.65,base+.20,F,.47,.68);
   porch(U+.14,base+Math.min(H*.63,1.50)+.16,F-.019,door+.23,.35);
   if(type!==8){let yy=base+H-.61;const n=Math.max(2,Math.round(A/.73));for(let i=0;i<n;i++)frontWindow(U+.12+i*(A-.20)/n,yy,F,(A-.20)/n-.14,.39);}
@@ -301,7 +362,7 @@ export function architecture(B,c,sim,seed,fixtures,stacks,rotors,level=0){
   if(type!==8)for(let j=.26;j<A-.35;j+=.78)rearWindow(U+j,base+H-.60,V,.52,.39);
   if(type===0||type===7||type===13){
    const TW=(type===7?1.60:1.38)+r()*.22,TD=1.59+r()*.21,tx=U+A-TW-.08,tz=V+.08+r()*.08,H2=(type===7?2.5:1.76)+r()*.58,y=base+H;
-   attic(U,y,V,A,Bd);box(tx,y+.10,tz,TW,H2,TD,[light,dark,steel]);ribs(tx,y+.15,tz,TW,H2-.05,TD,.24);
+   attic(U,y,V,A,Bd);box(tx,y+.10,tz,TW,H2,TD,[light,dark,steel]);ribs(tx,y+.15,tz,TW,H2-.05,TD,.24);repairCladding(tx,y+.10,tz,TW,H2,TD);
    for(const j of [tx+.15,tx+TW-.62])frontWindow(j,y+H2-.56,tz+TD,.48,.36);
    sideWindow(tx+TW,y+H2-.56,tz+.36,.66,.36,1);
    attic(tx,y+H2+.10,tz,TW,TD);rail(U+.08,y+.11,V+.08,Math.min(.68,tx-U-.08),Bd-.16);

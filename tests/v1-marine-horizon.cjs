@@ -10,7 +10,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.addInitScript(()=>window.requestAnimationFrame=()=>0);await p.goto(url);await p.waitForFunction(()=>afterbloomV1?.ready);
  for(const [seed,age,phase] of [[19,60,'calm'],[25,60,'storm'],[777,180,'rain']]){
  const r=await p.evaluate(async({seed,age,phase})=>{
- const a=afterbloomV1,T=await import(new URL('vendor/three/three.module.min.js',location.href)), terrain=await import(new URL('src/terrain.js?v=marine1',location.href));
+ const a=afterbloomV1,T=await import(new URL('vendor/three/three.module.min.js',location.href)), terrain=await import(new URL('src/terrain.js?v=cladding1',location.href));
  a.reset(seed); const s=a.sim.state; s.age=age;s.weather.phase=phase;s.weather.severity=phase==='storm'?.95:phase==='rain'?.6:.10;s.weather.until=1000;s.v1Auto=false;
  for(let i=0;i<40;i++)a.step(.05);
  const snapshot=JSON.stringify(s);const coast=terrain.coastlineSegments(s.land,s.art?.seed??s.seed??0);
