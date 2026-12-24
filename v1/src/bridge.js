@@ -98,13 +98,23 @@ function manualMove(b,dx,dz,dt) {
   const distance=Math.hypot(dx,dz);
   if(distance>1){dx/=distance;dz/=distance;}
   const stride=dt*speed(b)*travelFactor(deck(old.x,old.y))*0.70;
-  const nx=b.x+dx*stride,nz=b.y+dz*stride;
+  // Direct control stays direct: only traction along the very same shared
+  // worn edges changes, not collision or steering intent. Pick the actual
+  // centre-to-centre segment, including its second half after rounding.
+  const sx=dx>0?Math.floor(b.x):Math.ceil(b.x);
+  const xGrip=dx?1+wornEdgeBonus*edgeTrailStrength(
+    deck(sx,old.y),deck(sx+Math.sign(dx),old.y)):1;
+  const nx=b.x+dx*stride*xGrip;
   // Try each axis separately for sliding along physical walls.
   if(clearance(b,nx,b.y))b.x=nx;
   // Count actual cardinal crossings independently, including a manual
   // diagonal that crosses both edges during the same bounded physics step.
   const mid={x:Math.round(b.x),y:Math.round(b.y)};
   if(mid.x!==old.x||mid.y!==old.y)recordTraffic(old,mid);
+  const sy=dz>0?Math.floor(b.y):Math.ceil(b.y);
+  const zGrip=dz?1+wornEdgeBonus*edgeTrailStrength(
+    deck(mid.x,sy),deck(mid.x,sy+Math.sign(dz))):1;
+  const nz=b.y+dz*stride*zGrip;
   if(clearance(b,b.x,nz))b.y=nz;
   const next={x:Math.round(b.x),y:Math.round(b.y)};
   if(next.x!==mid.x||next.y!==mid.y)recordTraffic(mid,next);

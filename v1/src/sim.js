@@ -805,7 +805,12 @@ function recordTraffic(from, to) {
   a.trail ??= [0, 0, 0, 0];
   z.trail ??= [0, 0, 0, 0];
   const wear = hazard(Math.max(a.trail[i] ?? 0, z.trail[j] ?? 0) + 0.14);
-  a.trail[i] = z.trail[j] = wear;
+  if (a.trail[i] !== wear || z.trail[j] !== wear) {
+    a.trail[i] = z.trail[j] = wear;
+    // Completed traffic changes route weights, including requests from
+    // another bot in this same simulation tick. Utility geometry is intact.
+    routes.clear();
+  }
 }
 function trailVegetation(c, i) {
   // Wear is local to the narrow travelled strip. Nearby weeds stay intact
@@ -1358,6 +1363,20 @@ function travelFactor(c) {
     hazardEfficiency(c)
   );
 }
+// A trail is a real shared cardinal edge, not a whole clear tile. Only
+// reciprocal worn strips speed travel; a one-sided old record cannot
+// create a cheap direction, and obstructed edges never receive a bonus.
+// At full wear an unpaved edge is still slower than a paid paved road.
+const wornEdgeBonus = 0.18;
+function edgeTrailStrength(from, to) {
+  if (!from || !to || !from.trail || !to.trail) return 0;
+  const i = dirs.findIndex(([dx, dy]) => to.x-from.x===dx && to.y-from.y===dy);
+  if (i < 0 || !traversable(from) || !traversable(to)) return 0;
+  return Math.min(hazard(from.trail[i]), hazard(to.trail[(i+2)%4]));
+}
+function edgeTravelFactor(from, to) {
+  return travelFactor(to) * (1 + wornEdgeBonus * edgeTrailStrength(from, to));
+}
 function routeTree(b) {
   if (routesAt !== S.age) {
     routes.clear();
@@ -1376,11 +1395,12 @@ function routeTree(b) {
       k = id(c.x, c.y),
       here = found.get(k);
     if (c.dist !== here.dist) continue;
+    const from = cells.get(k);
     for (const [x, y] of adjacent(c)) {
       const nid = id(x, y),
         n = cells.get(nid);
       if (!traversable(n)) continue;
-      const dist = c.dist + 1 / travelFactor(n);
+      const dist = c.dist + 1 / edgeTravelFactor(from, n);
       if ((found.get(nid)?.dist ?? Infinity) <= dist) continue;
       found.set(nid, { dist, path: here.path.concat({ x, y }) });
       pending.push({ x, y, dist });
@@ -2556,10 +2576,13 @@ function stepBot(b, dt) {
     const n = b.path[0],
       dx = n.x - b.x,
       dy = n.y - b.y,
-      dist = Math.hypot(dx, dy),
-      step = dt * speed(b) * travelFactor(deck(n.x, n.y));
+      dist = Math.hypot(dx, dy);
     if (Number.isInteger(b.x) && Number.isInteger(b.y))
       b.from = { x: b.x, y: b.y };
+    const previous = b.from && deck(b.from.x, b.from.y);
+    // Follow the very same directional wear that priced the route. The
+    // departure centre persists throughout this crossing and across saves.
+    const step = dt * speed(b) * edgeTravelFactor(previous, deck(n.x,n.y));
     if (dist <= step) {
       recordTraffic(b.from, n);
       delete b.from;

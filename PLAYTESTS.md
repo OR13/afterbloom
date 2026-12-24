@@ -1019,3 +1019,23 @@ Actual calm day sea samples 5–8m offshore remain visible at 1200,
 390, and 320 widths, distant samples 15.5–20m remain dark during day
 and night. Host Chrome callback p95 16.8ms at the tested viewport
 sizes; not physical-device performance.
+
+### V1: traffic forms preferred paths through landfill
+
+Only completed cardinal crossings add reciprocal directional wear. The
+same shared edge decreases autonomous route cost and increases physical
+speed by up to 18% (15.3% less travel time); manual control gains traction
+without automatic steering. Unpaved traces remain slower than paved roads,
+blocked routes receive no bonus, and erosion removes it. Route planning
+alone grants nothing. No inventory or construction resources are created.
+
+Actual game test on seeds 19, 25 and 777 (including 390px touch viewport):
+eight crossings clear the previously completely landfill-covered sample
+strip, with 0.9992 reciprocal wear and unchanged stock/five finite heaps.
+The worn-route fixture selects the previously unused branch after real
+crossings; traversal falls from 32 to 27 fixed ticks, and blocked detour,
+storm erosion, save and reload pass. Four 30-minute runs (three seeds,
+one repeat) pass; two 90-minute lifecycle runs survive with real robot
+births, failures and wreck recovery (seed 19: three living, eight births,
+six failures; seed 25: one living, five births, five failures). No paid
+model calls. V0 is unchanged.
