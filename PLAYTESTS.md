@@ -1066,3 +1066,28 @@ edge vertices. No paid model calls; frozen v0 preserved.
 Matched Chrome host callback cadence across 1200/390/320 viewports
 remained p95 16.7–16.8ms over three seconds, with no WebGL errors;
 this is not a physical handset performance claim.
+
+### V1: continuous natural waste margins and weathered fragments
+
+Refuse height and coverage now sample shared nearby actual access edges,
+building foundations, heaps, reclaimed decks, basins and refuge entrances
+in a common world-space field, rather than switching the field abruptly
+at the nearest logical lot boundary. Actual foundations, navigable lanes
+and the finite salvage ledger remain distinct. Worn routes clear the same
+continuous mask. Smaller folded, muted fragments and irregular tied
+waterlogged sacks are mixed with the existing recognisable scrap, rock
+and vegetation; the scene no longer depends on large flat bright chips.
+
+Six mixed-layout seeds, 13,776 two-millimetre cross-boundary comparisons:
+maximum surface and raised overlay mask change .00959 (normalized).
+Occupied building/heap cores and crawler clearance remain zero. Four
+fresh seed coverage tests: 85.2–88.6% summed projected landfill area
+relative to open lot area; 872–901m² whole-dry-island projection,
+359–382m² off nominal lots. These are triangle sums, not unique coverage
+or usable inventory. Exact shared foundation, puddle, terrain support,
+240 closed coastal topologies, seven seeded manual hauling scenarios,
+30-minute seeded evolution and v0 smoke passed. Host Chrome three-second
+callback p95 16.7–16.8ms at 1200/390/320; synchronous fresh-seed builds
+roughly 0.98–1.25s versus 0.84–1.08s on the preceding version, not handset
+performance. Actual matched day/night sensor, chase and overview views
+checked for visible terrain and console errors. No paid model calls.
