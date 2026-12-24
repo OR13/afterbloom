@@ -6,20 +6,20 @@
     <meta name="theme-color" content="#040911" />
     <title>Afterbloom</title>
     <meta name="description" content="A self-playing robot colony surviving on a storm-battered island." />
-    <link rel="canonical" href="https://or13.github.io/afterbloom/v0/" />
+    <link rel="canonical" href="https://or13.github.io/afterbloom/v1/" />
     <script>
       // Change the version target here when a newer build is ready.
-      const version = "./v0/";
-      // file:// does not resolve directory indexes as HTTP hosting does.
+      const version = "./v1/";
+      // Three.js modules need HTTP; preserve the standalone v0 file launcher.
       const latest = new URL(
-        window.location.protocol === "file:" ? version + "index.html" : version,
+        window.location.protocol === "file:" ? "./v0/index.html" : version,
         window.location.href
       );
       latest.search = window.location.search;
       latest.hash = window.location.hash;
       window.location.replace(latest.href);
     </script>
-    <noscript><meta http-equiv="refresh" content="0; url=./v0/" /></noscript>
+    <noscript><meta http-equiv="refresh" content="0; url=./v1/" /></noscript>
     <style>
       :root { color-scheme: dark; }
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #040911; color: #aec3bb; font: 1rem system-ui, sans-serif; }
@@ -27,6 +27,6 @@
     </style>
   </head>
   <body>
-    <main><a href="./v0/">Open Afterbloom v0</a></main>
+    <main><a href="./v1/">Open Afterbloom v1</a> · <a href="./v0/">Play the original v0</a></main>
   </body>
 </html>

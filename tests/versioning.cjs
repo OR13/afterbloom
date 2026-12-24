@@ -11,7 +11,7 @@ const { pathToFileURL } = require("node:url");
   let server;
   let landing=process.argv[2];
   const root=process.cwd();
-  const types={".html":"text/html",".js":"text/javascript",".png":"image/png"};
+  const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".png":"image/png"};
   if (!landing) {
     server=http.createServer(async(req,res)=>{
       try{
@@ -42,15 +42,29 @@ const { pathToFileURL } = require("node:url");
         start(19);for(let i=0;i<400;i++)update(.025);save();
         return JSON.parse(localStorage.getItem("afterbloom-waste-1"));
       });
+      const v0raw=await page.evaluate(()=>localStorage.getItem("afterbloom-waste-1"));
+      const v1=new URL("v1/",landing);
+      await page.goto(v1.href);
+      await page.waitForFunction(()=>window.afterbloomV1?.ready);
+      const v1saved=await page.evaluate(()=>{
+        const a=afterbloomV1;a.reset(19);a.step(.25);a.sim.save();
+        return JSON.parse(localStorage.getItem("afterbloom-v1-1"));
+      });
       const rootQuery=new URL(landing);
       rootQuery.searchParams.set("from","version-test");
       rootQuery.hash="resume";
       await page.goto(rootQuery.href);
-      await page.waitForFunction(()=>S?.art&&w);
+      await page.waitForFunction(()=>window.afterbloomV1?.ready);
       const address=new URL(page.url());
-      assert.equal(address.pathname,version.pathname);
+      assert.equal(address.pathname,v1.pathname);
       assert.equal(address.searchParams.get("from"),"version-test");
       assert.equal(address.hash,"#resume");
+      assert.equal(await page.evaluate(()=>localStorage.getItem("afterbloom-waste-1")),v0raw);
+      const seenV1=await page.evaluate(()=>afterbloomV1.sim.state);
+      for(const field of ["age","land","bots","stock","v1Player"])
+        assert.deepEqual(seenV1[field],v1saved[field],field+" v1 save continuity");
+      await page.goto(version.href);
+      await page.waitForFunction(()=>S?.art&&w);
       const seen=await page.evaluate(()=>({
         art:S.art, age:S.age, land:S.land, bots:S.bots, stock:S.stock,
         spriteLoaded:salvageKitEnabled&&industrialKitEnabled
@@ -65,7 +79,7 @@ const { pathToFileURL } = require("node:url");
     }
     const disabled=await browser.newPage({javaScriptEnabled:false});
     await disabled.goto(landing);
-    await disabled.waitForURL(new URL("v0/",landing).href,{timeout:10000});
+    await disabled.waitForURL(new URL("v1/",landing).href,{timeout:10000});
     console.log("PASS no-script redirect");
     await disabled.close();
     if (server){

@@ -1,10 +1,12 @@
 # Afterbloom
 
-[Watch the colony](https://or13.github.io/afterbloom/)
+[Drive a recovery robot (v1)](https://or13.github.io/afterbloom/v1/) · [Watch the original colony (v0)](https://or13.github.io/afterbloom/v0/)
 
 A robot wakes up on a bleak, derelict ocean island. Empty stores. Wreckage washed ashore. No orders. The colony must scavenge, grow and survive its own decay.
 
-Hover or tap a robot, building, road, deck, heap, utility or beached wreckage to inspect it. Resource inventory is hidden; inspection reveals condition and what equipment is needed. Inspection and camera movement never steer the colony. The scene has no persistent text or zoom buttons. Use mouse wheel, touch pinch, or the plus/minus keys to zoom, and drag to pan (0 resets the camera). Hold empty ocean on touch, right-click empty ocean, or press R to reveal the restart icon temporarily. After extinction or stranding the icon is always available. Activate it twice within 3.5 seconds to replace the world. Screen readers retain the colony status; inspection labels remain contextual.
+**V1** is a playable Three.js perspective on the same evolving island. Drive with WASD or arrow keys, drag to look (or click for mouse lock), use E to work at an accessible salvage or hazard site, Tab to resume autonomous work, and V to switch sensor and chase views. Touch controls offer a drive pad, drag-to-look, ACT, AUTO and VIEW. The weather, wet industrial surfaces, ocean, sensor effects and real structures respond to the same evolving world. V1 uses a separate browser save.
+
+**V0** is the original self-playing colony. Hover or tap a robot, building, road, deck, heap, utility or beached wreckage to inspect it. Resource inventory is hidden; inspection reveals condition and what equipment is needed. Inspection and camera movement never steer the colony. The scene has no persistent text or zoom buttons. Use mouse wheel, touch pinch, or the plus/minus keys to zoom, and drag to pan (0 resets the camera). Hold empty ocean on touch, right-click empty ocean, or press R to reveal the restart icon temporarily. After extinction or stranding the icon is always available. Activate it twice within 3.5 seconds to replace the world. Screen readers retain the colony status; inspection labels remain contextual.
 
 ## The waste cycle and industrial evolution
 
@@ -44,8 +46,9 @@ availability; inventory remains hidden.
 
 ## Development
 
-Open index.html (redirects to the latest) or v0/index.html directly, or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves main from the repository root. The root automatically redirects to the latest playable version, currently [v0](https://or13.github.io/afterbloom/v0/). Each version lives in a distinct, self-contained directory, and prior version URLs remain playable; advance the root redirect and canonical/fallback links together only when a later version is ready. Existing saves stay in this browser and origin; the v0 migration retains its existing save key.
+Run `python3 -m http.server 8080 --bind 127.0.0.1` and visit http://127.0.0.1:8080/ for the latest playable version, [v1](https://or13.github.io/afterbloom/v1/). V1 requires HTTP and WebGL2; opening index.html as a file launches the original v0 instead. GitHub Pages serves main from the repository root. Each version lives in a distinct, self-contained directory, and prior version URLs remain playable; advance the root redirect and canonical/fallback links together only when a later version is ready. Existing saves stay in this browser and origin; the v0 migration retains its existing save key.
 
+- v1/src/bridge.js connects the selected robot and manual driving to the original colony simulation; world.js builds real seeded Three.js geometry and weather.js renders the sea, weather and sensor post-processing. Three.js 0.183.2 is vendored under its MIT license. See v1/README.md for tests and controls.
 - v0/src/sim.js runs the seeded simulation, routing and decisions.
 - v0/src/game.js draws the colony, connected roads, rock foundations, industrial equipment, salvage and pixel instruments.
 - v0/src/architecture.js translates each seeded shell into high-density isometric architectural parts, including roof equipment and process-specific structures.

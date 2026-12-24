@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#070b0e">
+  <meta name="description" content="Afterbloom v1. Drive a small salvage robot through a living industrial island.">
+  <title>Afterbloom / V1</title>
+  <link rel="icon" type="image/svg+xml" href="assets/sensor.svg">
+  <link rel="stylesheet" href="src/interface.css">
+</head>
+<body>
+  <main id="viewport" aria-label="Afterbloom 3D robot sensor view" tabindex="0"></main>
+  <div id="loading" role="status"><span>AFTERBLOOM</span><small>ESTABLISHING SENSOR LINK</small></div>
+  <div id="recording" aria-hidden="true"><i></i><span id="unitName">LINK</span><small id="clock">--:--</small></div>
+  <div id="telemetry" role="status">
+    <div class="health"><span>CHASSIS</span><meter id="health" min="0" max="1" value="1"></meter><span id="healthText">100%</span></div>
+    <div id="activity">MANUAL</div><div id="signal"></div>
+  </div>
+  <span id="reticle" aria-hidden="true"></span>
+  <div id="guide" aria-live="polite">WASD · DRAG TO LOOK · E WORK · TAB AUTO · V VIEW</div>
+  <nav id="actions" aria-label="Robot controls">
+    <a href="../v0/" aria-label="Return to Afterbloom v0" title="Version zero">V0</a>
+    <button id="view" aria-label="Switch camera view" title="View (V)">VIEW</button>
+    <button id="auto" aria-label="Toggle autonomous work" title="Autopilot (Tab)" aria-pressed="false">AUTO</button>
+    <button id="act" aria-label="Perform nearby work" title="Work (E)">ACT</button>
+  </nav>
+  <div id="drive" aria-label="Drive joystick" role="group"><span id="stick"></span></div>
+  <button id="reset" hidden>RESTART SECTOR</button>
+  <div id="notice" hidden role="alert"></div>
+  <script src="src/model.js"></script>
+  <script src="src/decoder.js"></script>
+  <script src="src/architecture.js"></script>
+  <script src="src/design.js"></script>
+  <script src="src/sim.js"></script>
+  <script src="src/bridge.js"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
