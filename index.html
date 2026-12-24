@@ -24,73 +24,47 @@
       cursor: grab;
       user-select: none;
     }
-    #status,
-    #controls {
-      position: fixed;
-      bottom: max(18px, env(safe-area-inset-bottom));
-    }
-    #status {
-      left: 18px;
-      width: min(45vw, 248px);
-      cursor: help;
-    }
-    #controls {
-      right: max(10px, env(safe-area-inset-right));
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    button {
-      background: transparent;
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
       border: 0;
-      padding: 2px;
+    }
+    #reset {
+      position: fixed;
+      left: 50%;
+      top: calc(10% + min(80px, 24vw));
+      transform: translateX(-50%);
+      background: #131f29;
+      border: 1px solid #51626a;
+      box-shadow: 0 2px 0 #070c14;
+      padding: 8px;
       min-width: 44px;
       min-height: 44px;
       cursor: pointer;
       touch-action: manipulation;
-      color: #c4d6dd;
-    }
-    button canvas {
-      display: block;
-      width: 40px;
-      height: 40px;
+      color: #b2c3c9;
     }
     #reset canvas {
-      width: 114px;
-      height: auto;
+      display: block;
+      width: 26px;
+      height: 26px;
+      margin: auto;
     }
-    button:hover:not(:disabled) {
+    #reset:hover {
       filter: brightness(1.27);
     }
-    button:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-    button:focus-visible {
+    #reset:focus-visible {
       outline: 2px solid #e68f57;
-      outline-offset: 1px;
+      outline-offset: 2px;
     }
     #ocean.dragging {
       cursor: grabbing;
-    }
-    @media (max-width: 420px) {
-      #controls {
-        gap: 0;
-      }
-      #reset canvas {
-        width: 86px;
-      }
-      #status {
-        width: min(44vw, 170px);
-        left: 10px;
-      }
-    }
-    @media (max-width: 360px) {
-      #status {
-        top: max(12px, env(safe-area-inset-top));
-        bottom: auto;
-        width: 160px;
-      }
     }
     #info,
     #end {
@@ -109,26 +83,29 @@
   </style>
   <canvas
     id="ocean"
-    aria-label="A robot colony scavenging drifting wreckage and building an industrial island."
+    tabindex="0"
+    aria-label="A robot colony scavenging drifting wreckage and building an industrial island. Drag to pan; pinch, scroll or use plus and minus to zoom. Press R or hold empty water to reveal restart."
   ></canvas>
-  <canvas id="status" width="124" height="23" role="img"></canvas>
+  <span
+    id="status"
+    class="sr-only"
+    role="img"
+    aria-label="Colony status"
+  ></span>
   <canvas id="end" width="148" height="38" hidden role="status"></canvas>
   <canvas id="info" width="136" height="35" hidden role="tooltip"></canvas>
-  <div id="controls" role="group" aria-label="Map controls">
-    <button id="zoom-out" aria-label="Zoom out" title="Zoom out (minus)">
-      <canvas width="22" height="22" aria-hidden="true"></canvas>
-    </button>
-    <button id="zoom-in" aria-label="Zoom in" title="Zoom in (plus)">
-      <canvas width="22" height="22" aria-hidden="true"></canvas>
-    </button>
-    <button id="reset" aria-label="Restart">
-      <canvas width="66" height="21" aria-hidden="true"></canvas>
-    </button>
-  </div>
+  <button
+    id="reset"
+    hidden
+    aria-label="Restart"
+    title="Restart colony (press twice to confirm)"
+  >
+    <canvas width="13" height="13" aria-hidden="true"></canvas>
+  </button>
   <script src="src/model.js?v=sector2"></script>
   <script src="src/decoder.js?v=sector2"></script>
   <script src="src/architecture.js?v=wetsteel2"></script>
   <script src="src/design.js?v=wetsteel2"></script>
   <script src="src/sim.js?v=sector7"></script>
-  <script src="src/game.js?v=wetsteel2"></script>
+  <script src="src/game.js?v=unobstructed1"></script>
 </html>

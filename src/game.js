@@ -3299,46 +3299,52 @@ function plate(q, x, y, width, height) {
 const restart = $("reset"),
   statusBox = $("status");
 let armed = false,
-  deadline;
+  deadline,
+  restartUntil = 0;
+function revealRestart() {
+  restartUntil = performance.now() + 8000;
+  restart.hidden = false;
+}
+function refreshRestart() {
+  restart.hidden = !(S?.ended || performance.now() < restartUntil);
+}
 function resetFace() {
-  let q = restart.querySelector("canvas").getContext("2d");
-  q.clearRect(0, 0, 66, 21);
-  plate(q, 0, 0, 66, 21);
-  const k = armed ? "#ff7543" : "#c08d63";
-  letters(
-    q,
-    armed ? "CONFIRM" : "RESTART",
-    21,
-    8,
-    armed ? "#ffcb8b" : "#b2c3c9",
-  );
-  q.fillStyle = k;
+  const q = restart.querySelector("canvas").getContext("2d");
+  q.clearRect(0, 0, 13, 13);
+  q.fillStyle = armed ? "#ff995d" : "#b2c3c9";
   [
-    "0011100",
-    "0100010",
-    "1000001",
-    "1001001",
-    "1111001",
-    "0000010",
-    "0011100",
-  ].forEach((r, j) =>
-    [...r].forEach((a, i) => {
-      if (+a) q.fillRect(7 + i, j + 7, 1, 1);
+    "0000111110000",
+    "0001000001000",
+    "0010000000100",
+    "0100000000010",
+    "0100000000010",
+    "0100000000010",
+    "1111100000010",
+    "0000000000010",
+    "0000000000100",
+    "0001000001000",
+    "0000111110000",
+  ].forEach((row, y) =>
+    [...row].forEach((pixel, x) => {
+      if (pixel === "1") q.fillRect(x, y + 1, 1, 1);
     }),
   );
+
   restart.setAttribute("aria-label", armed ? "Confirm restart" : "Restart");
 }
 restart.onclick = () => {
-  if (!S) return;
+  if (!S || restart.hidden) return;
   clearTimeout(deadline);
   if (!armed) {
     armed = true;
+    revealRestart();
     deadline = setTimeout(() => {
       armed = false;
       resetFace();
     }, 3500);
   } else {
     armed = false;
+    restartUntil = 0;
     pointer = null;
     cameraX = cameraY = 0;
     manualScale = null;
@@ -3350,20 +3356,21 @@ restart.onclick = () => {
     last = performance.now();
   }
   resetFace();
-  drawZoomButtons();
+  refreshRestart();
 };
 function readout() {
-  const q = statusBox.getContext("2d");
-  q.clearRect(0, 0, 124, 23);
   const active = liveBots().length;
   const roads = S.land.filter((c) => c.road && !c.site).length;
-  const text = "SECTOR / " + active + (active === 1 ? " UNIT" : " UNITS");
-  letters(q, text, 3, 3, "#b2c8ce");
-  letters(q, S.land.length + " PLATES / " + roads + " PATHS", 3, 12, "#8da4ae");
-  statusBox.setAttribute(
-    "aria-label",
-    text + " · " + S.land.length + " deck plates · " + roads + " roads",
-  );
+  const label =
+    "Colony: " +
+    active +
+    " active units · " +
+    S.land.length +
+    " deck plates · " +
+    roads +
+    " roads";
+  if (statusBox.getAttribute("aria-label") !== label)
+    statusBox.setAttribute("aria-label", label);
 }
 resetFace();
 function loop(ms) {
@@ -3408,7 +3415,6 @@ atlas.onload = () => {
     else migrateArchitecture();
   }
   fit();
-  drawZoomButtons();
   save();
   last = performance.now();
   requestAnimationFrame(loop);
@@ -3487,14 +3493,6 @@ function hazardInfo(c) {
 }
 let pointer = null;
 function identify(e) {
-  if (e.target === statusBox) {
-    return [
-      "Colony / AI " + level(),
-      liveBots().length + " active / " + S.placed + " built",
-      S.land.filter((c) => c.road && !c.site).length + " paths",
-      ...(S.weather ? ["Weather / " + S.weather.phase] : []),
-    ];
-  }
   let x = (e.x * w) / innerWidth - X,
     y = (e.y * h) / innerHeight - Y;
   for (const item of sceneSprites().reverse()) {
@@ -3640,6 +3638,7 @@ function identify(e) {
 }
 function inspect() {
   ending.hidden = !S.ended;
+  refreshRestart();
   if (S.ended) {
     let q = ending.getContext("2d");
     plate(q, 0, 0, 148, 38);
@@ -3717,25 +3716,8 @@ function inspect() {
       ),
     ) + "px";
 }
-const zoomIn = $("zoom-in"),
-  zoomOut = $("zoom-out");
 const minZoom = 0.65,
   maxZoom = 3.2;
-function drawZoomButtons() {
-  for (const [el, plus] of [
-    [zoomOut, false],
-    [zoomIn, true],
-  ]) {
-    const q = el.querySelector("canvas").getContext("2d");
-    q.clearRect(0, 0, 22, 22);
-    plate(q, 0, 0, 22, 22);
-    q.fillStyle = "#b7c9cd";
-    q.fillRect(6, 10, 10, 2);
-    if (plus) q.fillRect(10, 6, 2, 10);
-  }
-  zoomOut.disabled = zoom <= minZoom + 0.001;
-  zoomIn.disabled = zoom >= maxZoom - 0.001;
-}
 function queueCamera() {
   if (cameraFrame) return;
   cameraFrame = requestAnimationFrame(() => {
@@ -3744,7 +3726,6 @@ function queueCamera() {
       fit();
       draw();
     }
-    drawZoomButtons();
   });
 }
 function setZoom(z, px = innerWidth / 2, py = innerHeight / 2) {
@@ -3765,9 +3746,6 @@ function setZoom(z, px = innerWidth / 2, py = innerHeight / 2) {
   pointer = null;
   queueCamera();
 }
-zoomIn.onclick = () => setZoom(zoom * 1.27);
-zoomOut.onclick = () => setZoom(zoom / 1.27);
-drawZoomButtons();
 screenMap.addEventListener(
   "wheel",
   (e) => {
@@ -3791,6 +3769,10 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     setZoom(zoom / 1.27);
   }
+  if (e.key === "r" || e.key === "R") {
+    e.preventDefault();
+    revealRestart();
+  }
   if (e.key === "0") {
     cameraX = cameraY = 0;
     manualScale = null;
@@ -3800,6 +3782,7 @@ window.addEventListener("keydown", (e) => {
 });
 const touches = new Map();
 let moved = false,
+  holdTimer,
   priorSpan = 0,
   priorMid = null;
 function gestureMetrics() {
@@ -3814,6 +3797,7 @@ function gestureMetrics() {
 screenMap.onpointerdown = (e) => {
   if (e.button !== 0) return;
   if (!touches.size) moved = false;
+  clearTimeout(holdTimer);
   touches.set(e.pointerId, {
     x: e.clientX,
     y: e.clientY,
@@ -3827,8 +3811,24 @@ screenMap.onpointerdown = (e) => {
     const m = gestureMetrics();
     priorSpan = m.span;
     priorMid = m;
-  } else pointer = e;
+  } else {
+    pointer = e;
+    if (e.pointerType === "touch" && !identify(e)) {
+      holdTimer = setTimeout(() => {
+        if (touches.size === 1 && !moved) {
+          pointer = null;
+          moved = true;
+          revealRestart();
+        }
+      }, 700);
+    }
+  }
 };
+screenMap.addEventListener("contextmenu", (e) => {
+  if (identify(e)) return;
+  e.preventDefault();
+  revealRestart();
+});
 screenMap.onpointermove = (e) => {
   const prev = touches.get(e.pointerId);
   if (!prev) {
@@ -3837,6 +3837,7 @@ screenMap.onpointermove = (e) => {
   }
   touches.set(e.pointerId, { ...prev, x: e.clientX, y: e.clientY });
   if (touches.size > 1) {
+    clearTimeout(holdTimer);
     const m = gestureMetrics();
     if (priorSpan > 4 && m.span > 4)
       setZoom((zoom * m.span) / priorSpan, m.x, m.y);
@@ -3850,7 +3851,10 @@ screenMap.onpointermove = (e) => {
     moved = true;
     pointer = null;
   } else {
-    if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 5) moved = true;
+    if (Math.hypot(e.clientX - prev.sx, e.clientY - prev.sy) > 5) {
+      moved = true;
+      clearTimeout(holdTimer);
+    }
     if (moved && w) {
       screenMap.classList.add("dragging");
       manualScale ??= innerWidth / w;
@@ -3862,6 +3866,7 @@ screenMap.onpointermove = (e) => {
   }
 };
 function endGesture(e, cancelled = false) {
+  clearTimeout(holdTimer);
   if (!touches.has(e.pointerId)) return;
   touches.delete(e.pointerId);
   if (!touches.size) {
@@ -3883,16 +3888,8 @@ screenMap.onlostpointercapture = (e) => endGesture(e, true);
 screenMap.onpointerleave = (e) => {
   if (e.pointerType === "mouse" && !touches.size) pointer = null;
 };
-statusBox.onpointermove = (e) => {
-  if (e.pointerType === "mouse") pointer = e;
-};
-statusBox.onpointerdown = (e) => {
-  pointer = e;
-};
-statusBox.onpointerleave = (e) => {
-  if (e.pointerType === "mouse") pointer = null;
-};
 window.addEventListener("blur", () => {
+  clearTimeout(holdTimer);
   pointer = null;
   touches.clear();
   priorSpan = 0;

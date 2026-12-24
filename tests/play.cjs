@@ -24,9 +24,14 @@ const assert = require("node:assert/strict");
       if (process.env.SHOTS)
         await p.screenshot({ path: "/tmp/" + name + ".png" });
     };
-    assert.equal(await p.locator("button").count(), 3);
-    assert.ok(await p.locator("#zoom-in").isVisible());
-    assert.ok(await p.locator("#zoom-out").isVisible());
+    assert.equal(await p.locator("#zoom-in, #zoom-out, #controls").count(), 0);
+    assert.equal(await p.locator("button").count(), 1);
+    assert.ok(!(await p.locator("#reset").isVisible()));
+    assert.ok(
+      await p
+        .locator("#status")
+        .evaluate((el) => el.getBoundingClientRect().width <= 1),
+    );
     await p.evaluate(() => {
       start(19);
       // Inspect material after actual tide arrival so pointer coordinates
@@ -133,16 +138,17 @@ const assert = require("node:assert/strict");
     await shot("trash");
     await hover("unit", /Unit 01/);
     await hover("relay", /Relay/);
-    await p.locator("#status").hover();
-    await p.waitForTimeout(100);
-    assert.match(
-      await tooltip.getAttribute("aria-label"),
-      /Colony|Units|Sector/i,
-    );
     assert.doesNotMatch(
-      await tooltip.getAttribute("aria-label"),
+      await p.locator("#status").getAttribute("aria-label"),
       /Metal\s+\d+|Plastic\s+\d+|Acid\s+\d+/i,
     );
+    await p.keyboard.press("r");
+    assert.ok(await p.locator("#reset").isVisible());
+    await p.evaluate(() => {
+      restartUntil = 0;
+      refreshRestart();
+    });
+    assert.ok(!(await p.locator("#reset").isVisible()));
     await p.mouse.move(3, 3);
     await p.evaluate(() => {
       update = window.fixtureUpdate;

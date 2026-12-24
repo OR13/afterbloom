@@ -30,43 +30,33 @@ const assert = require("node:assert/strict");
         draw();
       });
       await p.waitForTimeout(150);
-      assert.equal(await p.locator("#controls button").count(), 3);
+      assert.equal(
+        await p.locator("#controls, #zoom-in, #zoom-out").count(),
+        0,
+      );
+      assert.ok(!(await p.locator("#reset").isVisible()));
       assert.doesNotMatch(
         await p.locator("#status").getAttribute("aria-label"),
         /metal|plastic|acid|alloy|glass|circuits/i,
       );
-      const bounds = await p.evaluate(() => {
-        const a = document.getElementById("status").getBoundingClientRect(),
-          b = document.getElementById("controls").getBoundingClientRect();
-        return {
-          collision: !(
-            a.right <= b.left ||
-            a.left >= b.right ||
-            a.bottom <= b.top ||
-            a.top >= b.bottom
-          ),
-          fits:
-            b.right <= innerWidth &&
-            b.bottom <= innerHeight &&
-            a.right <= innerWidth &&
-            a.bottom <= innerHeight,
-        };
-      });
-      assert.ok(bounds.fits && !bounds.collision, JSON.stringify(bounds));
+      assert.ok(
+        await p
+          .locator("#status")
+          .evaluate((el) => el.getBoundingClientRect().width <= 1),
+      );
       if (process.env.SHOTS)
         await p.screenshot({
           path: "/tmp/afterbloom-initial-" + viewport.width + ".png",
         });
       const oldWidth = await p.evaluate(() => w);
-      await p.locator("#zoom-in").click();
-      await p.waitForFunction((width) => w < width, oldWidth);
-      const zoomWidth = await p.evaluate(() => w);
-      // A new map extent does not replace the manually selected camera scale.
-      await p.evaluate(() => fit());
-      assert.equal(await p.evaluate(() => w), zoomWidth);
-      await p.locator("#zoom-out").click();
-      await p.waitForFunction((width) => w > width, zoomWidth);
       if (!mobile) {
+        await p.keyboard.press("Equal");
+        await p.waitForFunction((width) => w < width, oldWidth);
+        const zoomWidth = await p.evaluate(() => w);
+        await p.evaluate(() => fit());
+        assert.equal(await p.evaluate(() => w), zoomWidth);
+        await p.keyboard.press("Minus");
+        await p.waitForFunction((width) => w > width, zoomWidth);
         await p.mouse.move(viewport.width * 0.4, viewport.height * 0.4);
         await p.mouse.wheel(0, -100);
         await p.waitForFunction(() => zoom > 1);
@@ -85,25 +75,62 @@ const assert = require("node:assert/strict");
         const x = viewport.width / 2,
           y = viewport.height / 2;
         const initialZoom = await p.evaluate(() => zoom);
+        const pinch = async (from, to) => {
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [
+              { x: x - from, y, id: 1 },
+              { x: x + from, y, id: 2 },
+            ],
+          });
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [
+              { x: x - to, y, id: 1 },
+              { x: x + to, y, id: 2 },
+            ],
+          });
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        };
+        await pinch(32, 68);
+        await p.waitForFunction((z) => zoom > z * 1.5, initialZoom);
+        const zoomWidth = await p.evaluate(() => w);
+        await p.evaluate(() => fit());
+        assert.equal(await p.evaluate(() => w), zoomWidth);
+        await pinch(68, 32);
+        await p.waitForFunction((width) => w > width, zoomWidth);
+        await pinch(32, 60);
+        await p.waitForFunction((z) => zoom > z * 1.4, initialZoom);
+        // Holding empty ocean reveals an icon, but never restarts immediately.
+        const empty = await p.evaluate(() => {
+          for (let y = 20; y < innerHeight - 20; y += 20)
+            for (let x = 20; x < innerWidth - 20; x += 20)
+              if (
+                document.elementFromPoint(x, y) === screenMap &&
+                !identify({ x, y, target: screenMap })
+              )
+                return { x, y };
+          throw Error("No empty water");
+        });
+        const seed = await p.evaluate(() => S.seed);
         await session.send("Input.dispatchTouchEvent", {
           type: "touchStart",
-          touchPoints: [
-            { x: x - 32, y, id: 1 },
-            { x: x + 32, y, id: 2 },
-          ],
+          touchPoints: [{ ...empty, id: 1 }],
         });
-        await session.send("Input.dispatchTouchEvent", {
-          type: "touchMove",
-          touchPoints: [
-            { x: x - 68, y, id: 1 },
-            { x: x + 68, y, id: 2 },
-          ],
-        });
+        await p.waitForSelector("#reset", { state: "visible" });
         await session.send("Input.dispatchTouchEvent", {
           type: "touchEnd",
           touchPoints: [],
         });
-        await p.waitForFunction((z) => zoom > z * 1.5, initialZoom);
+        assert.equal(await p.evaluate(() => S.seed), seed);
+        await p.evaluate(() => {
+          restartUntil = 0;
+          refreshRestart();
+        });
+        assert.ok(!(await p.locator("#reset").isVisible()));
         await session.detach();
       }
       if (process.env.SHOTS)

@@ -4,7 +4,7 @@
 
 A robot wakes up on a bleak, derelict ocean island. Empty stores. Wreckage washed ashore. No orders. The colony must scavenge, grow and survive its own decay.
 
-Hover or tap a robot, building, road, deck, heap, utility or beached wreckage to inspect it. Resource inventory is hidden; inspection reveals condition and what equipment is needed. Inspection and camera movement never steer the colony. Use the map zoom controls or mouse wheel/pinch to explore, and drag to pan. Press **Restart** twice within 3.5 seconds to replace the world.
+Hover or tap a robot, building, road, deck, heap, utility or beached wreckage to inspect it. Resource inventory is hidden; inspection reveals condition and what equipment is needed. Inspection and camera movement never steer the colony. The scene has no persistent text or zoom buttons. Use mouse wheel, touch pinch, or the plus/minus keys to zoom, and drag to pan (0 resets the camera). Hold empty ocean on touch, right-click empty ocean, or press R to reveal the restart icon temporarily. After extinction or stranding the icon is always available. Activate it twice within 3.5 seconds to replace the world. Screen readers retain the colony status; inspection labels remain contextual.
 
 ## The waste cycle and industrial evolution
 
