@@ -701,3 +701,33 @@ robots and 17 commissions. Seed1 finished unchanged at four robots,
 sampled sectors had a fire-caused building collapse; the controlled
 fixture demonstrates that an uncontained fire really can cause one.
 No additional money or Ollama credits were spent.
+
+## World-edge visibility and physical salvage winches
+
+The existing sea fade alone did not mask rain or fog-bank pixels. A final
+opaque black mask is now composited after water, terrain, weather, sprites
+and night lights. Its coarse world-aligned distance field around actual
+projected tiles, including roofs and shore, is rebuilt after camera or
+island extent changes. Hidden objects are excluded from hit inspection
+as well as the visible image. It is not a screen-space vignette.
+
+The targeted test sampled two actual storm frames: all 27,310 fully hidden
+desktop and 31,709 fully hidden phone samples were exactly opaque black.
+The same world point gave identical alpha after pan/zoom, and adding a
+real extension opened the surrounding visibility. An offshore debris
+specimen had actual opaque sprite pixels, but no tooltip when hidden.
+The visible shore and rare practical lights remain legible.
+
+The haul painter now follows the real work phase: cast from the gripper,
+latch at the actual salvage alpha silhouette, reel toward the robot with
+continuous easing and transfer the same object to the carry scale. No
+extra component, fake salvage, or new path. The actual autonomous haul test
+observed 127 frames, stationary cargo until latch, monotonic pull to
+.999996, hook attachment on a real salvage pixel (alpha 252), 224 tackle
+pixels, and exactly one recovered load. Cable and hook never create
+a loot/robot pick ghost. Desktop and phone tests pass. Existing simulation
+source, randomness, hazards and resource recipes remain unchanged.
+Full simulation reports for the six progression seeds, the five extended
+economy seeds and eight collision/finite-scrap replays were byte-identical
+to the preceding amber/fire revision. The visual response changes don't
+consume any material or randomness.

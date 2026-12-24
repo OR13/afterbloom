@@ -156,3 +156,14 @@ and stops when the fire is extinguished. Burned ruins are distinguishable
 from ordinary corrosion by buckled charred cladding, broken beams and brief
 smoldering residue. Existing wear, paid maintenance, and recovery accounting
 remain part of survival.
+
+## Visibility and shoreline recovery
+
+The final world-space visibility mask fades the visible sea into solid black
+around the colony. It conceals all atmospheric effects, hidden off-map
+flotsam and light, including rain and waves; hidden objects are not
+inspectable. The visible area follows the actual growing island rather
+than the screen. Robots cast and retract a cable with a physical hook
+during their real shore-recovery job. The same salvaged object remains at
+its water anchor until caught and is reeled into the robot's carrying
+position. This animation does not change travel, cargo or resource rules.

@@ -37,7 +37,9 @@ camera invariance. The seasons suite compares the same actual grown world at
 day, dawn, night and storm, verifies rare working lights and moving
 world-space fog, and tests pan/zoom on desktop and phone. Fire-response
 fixtures verify actual emergency work, structural collapse, finite scrap,
-and the visible suppression spray and charred ruin. Extended collision replays sample
+and the visible suppression spray and charred ruin. The fog-hook suite
+checks opaque world-edge visibility after all weather, concealed object
+picking, expanding/panning world and actual cast/latch/reel animation. Extended collision replays sample
 salvage conservation alongside routes. The traffic tests check exact
 completed cardinal crossings, save/resume, rainfall decay, blocked edges,
 reciprocal worn-strip rendering, wet-ground animation and conservative

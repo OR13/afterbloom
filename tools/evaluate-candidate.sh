@@ -10,7 +10,7 @@ if [[ -n "$(ls -A "$out")" ]]; then echo "Output directory must be empty" >&2; e
 cd "$candidate"
 # Real entry point; failures block the reviewer and publication.
 python3 tools/test-review-gate.py >>"$out/tests.log" 2>&1
-for test in roads designs infrastructure survival play wear economy progression collision drift salvage salvage-art traffic traffic-art wildlife wildlife-art quay-art night-light atmosphere seasons fire-art fire-response visuals; do
+for test in roads designs infrastructure survival play wear economy progression collision drift salvage salvage-art traffic traffic-art wildlife wildlife-art quay-art night-light atmosphere seasons fire-art fire-response fog-hooks visuals; do
   node "tests/$test.cjs" >>"$out/tests.log" 2>&1
 done
 AGE=1800 SEEDS=1,3,11,19,25,42 node tools/observe-survival.cjs "$out/survival-playtests.json"

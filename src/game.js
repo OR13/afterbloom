@@ -227,6 +227,71 @@ function makeSeaFalloff(coords) {
     ),
   );
 }
+// Final visibility is an opaque, world-aligned black mask, not a screen
+// vignette or another sea-only tint. It runs after all light, weather and
+// sprites. The field includes the tallest projected roof above every tile,
+// so it never clips an industry as the view pans, zooms or the island grows.
+const visibilityStep = 3, visibilityReach = 96;
+let worldVisibility, visibilityPixels, visibilityOriginX, visibilityOriginY;
+function buildWorldVisibility(coords) {
+  const step = visibilityStep, reach = visibilityReach,
+    ox = Math.floor(-X / step) * step,
+    oy = Math.floor(-Y / step) * step,
+    nx = Math.ceil((w-X-ox)/step)+1,
+    ny = Math.ceil((h-Y-oy)/step)+1,
+    padx = Math.ceil(reach/step)+2,
+    pady = Math.ceil(reach/(step*1.55))+2,
+    nw = nx+2*padx, nh = ny+2*pady,
+    field = new Float32Array(nw*nh);
+  field.fill(reach);
+  // Projected deck, roof and coastline occupy one continuous column.
+  // This is map information, never inferred from individual visible pixels.
+  for (const [x,y] of coords) {
+    const a = Math.floor((x-ox)/step)+padx;
+    if(a<0 || a>=nw) continue;
+    for(let b=Math.max(0,Math.floor((y-50-oy)/step)+pady);
+        b<=Math.min(nh-1,Math.floor((y+waterLevel-oy)/step)+pady); b++)
+      field[b*nw+a]=0;
+  }
+  const dy=step*1.55,diag=Math.hypot(step,dy);
+  for(const direction of [1,-1])
+    for(let b=direction===1?1:nh-2;b>=1&&b<nh-1;b+=direction)
+      for(let a=direction===1?1:nw-2;a>=1&&a<nw-1;a+=direction){
+        const i=b*nw+a,j=i-direction*nw;
+        field[i]=Math.min(field[i],field[i-direction]+step,field[j]+dy,
+          field[j-1]+diag,field[j+1]+diag);
+      }
+  worldVisibility ??= document.createElement("canvas");
+  worldVisibility.width=nx;worldVisibility.height=ny;
+  const context=worldVisibility.getContext("2d"),image=context.createImageData(nx,ny);
+  visibilityOriginX=ox;visibilityOriginY=oy;
+  for(let b=0;b<ny;b++)for(let a=0;a<nx;a++){
+    const u=ox+(a+0.5)*step,v=oy+(b+0.5)*step;
+    const d=field[(b+pady)*nw+a+padx],
+      edge=3*Math.sin(u*0.054+v*0.062)+2*Math.cos(v*0.13-u*0.021),
+      z=Math.min(1,Math.max(0,(d+edge-29)/61));
+    image.data[4*(b*nx+a)+3]=Math.round(255*z*z*(3-2*z));
+  }
+  context.putImageData(image,0,0);
+  visibilityPixels=image.data;
+}
+function worldFogAlpha(x,y){
+  if(!worldVisibility || !visibilityPixels)return 255;
+  const a=Math.floor((x-visibilityOriginX)/visibilityStep),
+    b=Math.floor((y-visibilityOriginY)/visibilityStep);
+  if(a<0 || b<0 || a>=worldVisibility.width || b>=worldVisibility.height)return 255;
+  return visibilityPixels[4*(b*worldVisibility.width+a)+3];
+}
+function paintWorldVisibility(){
+  if(p===pickCtx || !worldVisibility)return;
+  p.save();
+  p.globalCompositeOperation="source-over";
+  p.globalAlpha=1;
+  p.imageSmoothingEnabled=false;
+  p.drawImage(worldVisibility,visibilityOriginX,visibilityOriginY,
+    worldVisibility.width*visibilityStep,worldVisibility.height*visibilityStep);
+  p.restore();
+}
 function fogAtlas() {
   if (mistAtlas && mistSeed === S.art.seed) return mistAtlas;
   mistSeed = S.art.seed;
@@ -404,6 +469,7 @@ function fit() {
     q.fillRect(x - 4, y - 5, 6, 2);
   }
   makeSeaFalloff(coords);
+  buildWorldVisibility(coords);
   p.imageSmoothingEnabled = false;
 }
 function lamp(x, y, color, r) {
@@ -2707,7 +2773,7 @@ function structure(c) {
     }
   }
 }
-function floatPos(d, paint = true) {
+function shoreFloatAnchor(d) {
   let x = d.x,
     y = d.y + waterLevel;
   if (d.shoreX !== undefined) {
@@ -2743,23 +2809,34 @@ function floatPos(d, paint = true) {
       y = u[1] + (v[1] - u[1]) * g + edge.out[1] * outside;
     }
   }
-  const b = S.bots.find((b) => b.job?.uid === d.uid && b.phase === "work");
-  if (b && d.hooked) {
-    const [u, v] = grid(b.x, b.y);
-    const f = Math.max(0, Math.min(1, b.time));
-    x += (u - x) * f;
-    y += (v - y) * f;
-    if (paint)
-      worldStroke(
-        [
-          [u, v - 4],
-          [x, y],
-        ],
-        "#81b7b56b",
-        0.52,
-      );
-  }
-  return [Math.round(x), Math.round(y)];
+  return [x,y];
+}
+const smoothHaul=f=>{const z=Math.max(0,Math.min(1,f));return z*z*(3-2*z)};
+function haulPose(d) {
+  const anchor=shoreFloatAnchor(d);
+  if(!d.hooked)return {anchor,position:anchor,size:1};
+  const b=S.bots.find(b=>b.job?.kind==="haul"&&b.job.uid===d.uid&&
+    b.phase==="work"&&alive(b));
+  if(!b)return {anchor,position:anchor,size:1};
+  const [u,v]=grid(b.x,b.y),
+    facing=anchor[0]<u?-1:1,
+    // Same articulated gripper position as the actual robot work pose.
+    W=b.look.hull===2||b.look.hull===4?2.65:2.15,
+    reach=1.15,
+    sideLean=(1-condition(b.health))*0.9,
+    grip=[u+facing*(W+0.35+0.45+reach*0.4+0.41+reach*0.58-0.1),
+          v-2.35+reach*0.38+sideLean+0.25],
+    casting=Math.max(0,Math.min(1,b.time/0.18)),
+    pull=smoothHaul((b.time-0.18)/0.82),
+    // Land at the very same carried bundle attachment used by robot().
+    carry=[u+3.9*facing,v-2.8],
+    position=[anchor[0]+(carry[0]-anchor[0])*pull,
+      anchor[1]+(carry[1]-anchor[1])*pull],
+    size=1-0.53*smoothHaul((pull-0.68)/0.32);
+  return {anchor,position,grip,casting,pull,size,facing,b};
+}
+function floatPos(d) {
+  return haulPose(d).position.map(Math.round);
 }
 function scrap(d) {
   p.save();
@@ -4034,7 +4111,7 @@ function debrisBob(d) {
     : 0;
 }
 function drawScrap(d) {
-  const [x, y] = floatPos(d),
+  const pose=haulPose(d), [x,y]=pose.position.map(Math.round),
     beached = d.shoreX !== undefined && !d.hooked;
   const bob = debrisBob(d);
   const xx = x,
@@ -4063,9 +4140,68 @@ function drawScrap(d) {
       worldStroke([a, b], "#6e8a8640", 0.35);
     }
   }
-  paintSalvage(xx, yy, d.shape, beached || d.hooked ? "beached" : "float");
+  p.save();
+  p.translate(xx,yy);
+  p.scale(pose.size,pose.size);
+  paintSalvage(0,0,d.shape,beached||d.hooked?"beached":"float");
+  p.restore();
+  if(p!==pickCtx && pose.b) paintHaulTackle(d,pose,xx,yy);
   if (p !== pickCtx && !d.hooked && d.fire > 0.015)
     flame(x, y - 2, d.fire, d.uid);
+}
+// Find a real opaque component pixel for the hook to catch. Cache the
+// anchor per rendered shape/approach quadrant, so neither the rope nor
+// the little hook is a pickable synthetic extension of the junk sprite.
+const hookAnchors=new WeakMap();
+function salvageHookOffset(art,dx,dy){
+  const xsign=dx<0?-1:1,ysign=dy<0?-1:1,key=xsign+":"+ysign;
+  let offsets=hookAnchors.get(art);
+  if(!offsets){offsets=new Map();hookAnchors.set(art,offsets)}
+  if(offsets.has(key))return offsets.get(key);
+  const {pixels,density,canvas,ax,ay}=art;
+  let best=Infinity,point=[0,0];
+  for(let iy=0;iy<canvas.height;iy++)for(let ix=0;ix<canvas.width;ix++){
+    if(pixels[4*(iy*canvas.width+ix)+3]<190)continue;
+    const u=(ix+0.5)/density-ax,v=(iy+0.5)/density-ay;
+    const score=(u-3.8*xsign)**2+(v-2*ysign+0.6)**2;
+    if(score<best){best=score;point=[u,v]}
+  }
+  offsets.set(key,point);
+  return point;
+}
+function paintHaulTackle(d,pose,x,y){
+  if(p===pickCtx || !pose.b)return;
+  const art=salvageArt(d.shape,"beached"),
+    [gx,gy]=pose.grip,
+    [ox,oy]=salvageHookOffset(art,gx-pose.anchor[0],gy-pose.anchor[1]),
+    tx=x+ox*pose.size,ty=y+oy*pose.size,
+    c=pose.casting,
+    hx=gx+(tx-gx)*c,hy=gy+(ty-gy)*c-Math.sin(Math.PI*c)*3,
+    dx=hx-gx,dy=hy-gy,
+    length=Math.hypot(dx,dy);
+  if(length<0.3)return;
+  // The rope pays out on a shallow cast, becomes taut as the hook
+  // catches, then shortens continuously as the actual bundle arrives.
+  const sag=Math.min(2.2,length*0.12)*(c<1?0.8:0.18*(1-pose.pull));
+  const points=Array.from({length:7},(_,i)=>{
+    const f=i/6;
+    return [gx+dx*f,gy+dy*f+sag*Math.sin(Math.PI*f)];
+  });
+  p.save();
+  worldStroke(points,"#18201ddd",1.45);
+  worldStroke(points,"#b4aa87",0.72);
+  const ux=dx/length,uy=dy/length,nx=-uy,ny=ux;
+  const k=pose.size*0.72+0.35;
+  // Steel shank and bent hook close around the actual component pixel.
+  const hook=[
+    [hx-ux*1.6*k,hy-uy*1.6*k],
+    [hx,hy],
+    [hx+nx*1.05*k-ux*0.15*k,hy+ny*1.05*k-uy*0.15*k],
+    [hx+nx*0.95*k-ux*0.9*k,hy+ny*0.95*k-uy*0.9*k]
+  ];
+  worldStroke(hook,"#262925",1.15);
+  worldStroke(hook,"#ccd0b0",0.66);
+  p.restore();
 }
 function robot(b, i) {
   const [u, v] = grid(b.x, b.y);
@@ -4088,7 +4224,11 @@ function robot(b, i) {
     : b.job?.x !== undefined
       ? b.job
       : null;
-  const way = next ? grid(next.x - b.x, next.y - b.y) : [ear ?? 1, 0.2];
+  const haul = b.job?.kind==="haul" && b.phase==="work"
+    ? S.debris.find(d=>d.uid===b.job.uid&&d.hooked) : null;
+  const shore = haul ? shoreFloatAnchor(haul) : null;
+  const way = shore ? [shore[0]-u,shore[1]-v] :
+    next ? grid(next.x - b.x, next.y - b.y) : [ear ?? 1, 0.2];
   const facing = way[0] < -0.05 ? -1 : 1,
     away = way[1] < -0.1;
   const travel = alive(b) && b.path?.length > 0;
@@ -5603,6 +5743,7 @@ function draw() {
   paintFogBanks(land,true);
   paintRain(land);
   paintNightLighting(land);
+  paintWorldVisibility();
 }
 const font = {
   A: "25755",
@@ -5873,6 +6014,9 @@ let pointer = null;
 function identify(e) {
   let x = (e.x * w) / innerWidth - X,
     y = (e.y * h) / innerHeight - Y;
+  // The fog is part of what is known about the world, not just paint.
+  // Never expose a tooltip for an object entirely hidden by the mask.
+  if (worldFogAlpha(x,y) >= 250) return;
   for (const item of sceneSprites().reverse()) {
     if (!spriteHit(item, x, y)) continue;
     if (item.kind === 3) {
