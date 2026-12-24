@@ -819,9 +819,39 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfa
   for(const side of [-1,1]){const xx=side*.31;box(xx-.09,.035,-.28,.18,.108,.56,rubber,'detail');for(let j=0;j<6;j++)box(xx-.092,.143,-.25+j*.094,.184,.024,.057,dark,'detail');
    for(const u of [-.19,.05,.20])rod([xx-.092,.093,u],[xx+.092,.093,u],.077,trim,8);}
   rod([.20,.22,.07],[.31,.29,.23],.025,oxide);rod([.31,.29,.23],[.43,.19,.29],.021,trim);
- }else if(type===4){ // bent rusted corrugated scraps
-  const A=[[-.44,.025,-.25],[.31,.055,-.26],[.42,.025,.21],[-.33,.090,.25]],M=A.map(p=>[p[0],p[1]+.021,p[2]]);solid('metal',A,M,oxide);
-  for(let j=0;j<6;j++){const z=-.21+j*.085;rod([-.35,.075+Math.max(0,z)*.18,z],[.32,.075,z],.014,trim,3,'detail');}
+ }else if(type===4){ // thin, torn, corrugated roofing with real buckled ribs
+  // A private shape stream preserves all existing caller RNG consumption,
+  // including drifting cargo placement. Stay inside the old cargo envelope.
+  const R=rand(Math.round(x*173+a*311),Math.round(z*197+size*211),4191),length=.74+R()*.06,width=.43+R()*.055,
+   bend=(R()-.5)*.044,ends=Array.from({length:11},()=>[R(),R()]),rows=[],bottom=[];
+  for(let i=0;i<4;i++){const t=i/3,row=[];
+   for(let j=0;j<11;j++){
+    const f=j/10,edge=j%2===0?0:1,notch=(ends[j][0]>.72?.072:.015)+ends[j][1]*.024,
+     // Torn ends are neither parallel nor regular; intermediate folds have
+     // coherent ridge crests so the object reads as one crumpled steel sheet.
+     u=mix(-length*.5+notch,length*.5-notch*(.35+ends[j][1]),t)+(i===1?bend:i===2?-bend*.55:0),
+     v=(f-.5)*width+Math.sin(t*3.5+f*3.8)*.020+(i===0||i===3?(ends[j][1]-.5)*.014:0),
+     y0=.021+.030*(1-t)+.044*Math.max(0,(t-.55)/.45)*(1-f)+.018*Math.sin(t*3.2+f*4.8)+bend*.22*Math.cos(f*9.3),
+     h=clamp(y0+edge*(.024+.014*Math.sin(t*2.9+f*5)),.016,.116);
+    row.push([u,h,v]);
+   }
+   rows.push(row);bottom.push(row.map(([u,h,v])=>[u,h-.010,v]));
+  }
+  const color=[1,3,5].map(i=>parseInt(oxide.slice(i,i+2),16)),style=new Map();
+  function look(p){
+   if(!style.has(p)){const [u,h,v]=p,grain=noise(u*9,v*9,4191+Math.round(a*193)),oxidation=clamp(.32+.67*noise(u*5+1.3,v*6-1.7,8363+Math.round(a*89)));
+    const tint=burn>.45?[52,45,36]:[111,67,40];
+    style.set(p,{uv:[u*2.1+x*.13,v*2.1+z*.13],tone:rgb(...color.map((n,i)=>mix(n*.94+(grain-.5)*20,tint[i],oxidation*.66)))});
+   }return style.get(p);
+  }
+  const face=(a,b,c)=>{const f=[a,b,c],st=f.map(look);B.tri('scrapmetal',...f.map(P),oxide,st.map(s=>s.uv),{tones:st.map(s=>s.tone)});};
+  const quad=(a,b,c,d)=>{face(a,b,c);face(a,c,d);};
+  for(let i=0;i<3;i++)for(let j=0;j<10;j++){
+   quad(rows[i][j],rows[i][j+1],rows[i+1][j+1],rows[i+1][j]);
+   quad(bottom[i][j],bottom[i+1][j],bottom[i+1][j+1],bottom[i][j+1]);
+  }
+  for(let j=0;j<10;j++){quad(rows[0][j],bottom[0][j],bottom[0][j+1],rows[0][j+1]);quad(rows[3][j+1],bottom[3][j+1],bottom[3][j],rows[3][j]);}
+  for(let i=0;i<3;i++){quad(rows[i+1][0],bottom[i+1][0],bottom[i][0],rows[i][0]);quad(rows[i][10],bottom[i][10],bottom[i+1][10],rows[i+1][10]);}
  }else if(type===5){ // old circuit / utility assembly with solder traces and broken enclosure
   box(-.30,.018,-.19,.60,.035,.39,oxidE());box(-.23,.052,-.15,.42,.025,.31,'#40534a');
   for(let j=0;j<4;j++){const u=-.19+j*.10;box(u,.076,-.095,.063,.034,.073,dark);rod([u,.082,-.025],[u,.082,.125],.006,'#887958',3,'detail');}
@@ -832,11 +862,27 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfa
   for(const u of [-.171,.171])rod([u,.015,.22],[u,.321,.23],.017,dark,4);
  }else if(type===8){ // collapsed small synthetic bag
   bag(false);
- }else if(type===9){ // crushed appliance carcass — broken enamel side plates and grille
-  const lo=[[-.40,.025,-.25],[.33,.018,-.22],[.39,.026,.20],[-.29,.015,.24]],hi=[[-.30,.25,-.19],[.23,.17,-.23],[.29,.20,.13],[-.26,.29,.17]];
-  solid('metal',lo,hi,oxide);box(-.27,.08,.20,.48,.13,.026,dark);
-  for(let i=0;i<6;i++)rod([-.24+i*.07,.10,.227],[-.24+i*.07,.19,.224],.012,trim,3,'detail');
-  const p0=[-.36,.05,-.22],p1=[-.22,.33,-.22],p2=[.21,.28,-.23],p3=[.37,.09,-.21];B.poly('metal',[p0,p1,p2,p3].map(P),choice(r,['#77796d','#706b59','#626a61']));
+ }else if(type===9){ // split, hollow enamel appliance carcass
+  const enamel=choice(r,['#77796d','#706b59','#626a61']),R=rand(Math.round(x*173+a*311),Math.round(z*197+size*211),9271);
+  // Clockwise in top view (CCW x/z coordinates). A caved-in front,
+  // bevelled corners and split uneven rim leave a real dark interior.
+  const footprint=[[-.36,-.19],[-.27,-.245],[.22,-.23],[.37,-.15],[.37,.15],[.25,.225],[-.22,.23],[-.36,.13]],
+   radius=footprint.map(()=>.91+R()*.09),height=[.25,.30,.24,.17,.07,.055,.11,.27],
+   base=footprint.map(([u,v],i)=>[u*radius[i],.017,v*radius[i]]),
+   rim=base.map(([u,h,v],i)=>[u*(.73+R()*.23),height[i]+(R()-.5)*.045,v*(.77+R()*.17)]),
+   floor=base.map(([u,h,v])=>[u*.92,.040,v*.90]),
+   inrim=rim.map(([u,h,v])=>[u*.92,h-.006,v*.90]);
+  const center=[-.012,.017,0],inside=[-.012,.040,0],shades=[enamel,oxide,'#675747','#5b584a','#514941'];
+  for(let i=0;i<8;i++){const j=(i+1)%8,col=shades[Math.floor(R()*shades.length)];
+   B.poly('scrapmetal',[base[i],rim[i],rim[j],base[j]].map(P),col);
+   B.poly('scrapmetal',[rim[i],inrim[i],inrim[j],rim[j]].map(P),'#78664f');
+   B.poly('scrapmetal',[floor[j],inrim[j],inrim[i],floor[i]].map(P),'#403d33');
+   B.tri('scrapmetal',...([base[i],base[j],center].map(P)),oxide);
+   B.tri('scrapmetal',...([floor[j],floor[i],inside].map(P)),'#373a32');
+  }
+  // Broken grille remains in one low corner, inset into the open casing.
+  for(let i=0;i<4;i++){const u=-.17+i*.08,ht=.085+R()*.045;rod([u,.043,.158],[u+(R()-.5)*.065,ht,.18],.011,trim,3,'scrapmetal');}
+  rod([-.20,.10,.185],[.07,.076,.18],.012,oxide,4,'scrapmetal');
  }else if(type===10){ // ragged sheet, creased and rooted on waste
   tarp();
  }else if(type===11){ // crushed short cans, snapped cable and industrial bottle

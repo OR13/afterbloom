@@ -1,4 +1,4 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=refuse1';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=metal1';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -94,7 +94,7 @@ function makeBatches(THREE,materials,colorCache){
   const base=[],cap=[];for(let i=0;i<segments;i++){const off=add(mul(n,Math.cos(TAU*i/segments)),mul(v,Math.sin(TAU*i/segments)));base.push(add(a,mul(off,r)));cap.push(add(b,mul(off,r2)));}for(let i=0;i<segments;i++){let j=(i+1)%segments;poly(k,[base[i],base[j],cap[j],cap[i]],c);}if(segments>3){poly(k,cap,c);poly(k,[...base].reverse(),c);}
  }
  function cord(k,a,b,depth,r,c){let p=a;for(let i=1;i<=9;i++){const u=i/9,q=a.map((v,j)=>mix(v,b[j],u));q[1]-=depth*4*u*(1-u);rod(k,p,q,r,c,3);p=q;}}
- function finish(name){const group=new THREE.Group();group.name=name;for(const [k,b] of buckets){const geo=new THREE.BufferGeometry();for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.Float32BufferAttribute(b[key],stride));geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='fabric'||k==='soil'||k==='landfill';mesh.receiveShadow=true;group.add(mesh);}return group;}
+ function finish(name){const group=new THREE.Group();group.name=name;for(const [k,b] of buckets){const geo=new THREE.BufferGeometry();for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.Float32BufferAttribute(b[key],stride));geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='fabric'||k==='scrapmetal'||k==='soil'||k==='landfill';mesh.receiveShadow=true;group.add(mesh);}return group;}
  return {tri,poly,box,rod,cord,finish};
 }
 function signAtlas(THREE){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;const q=canvas.getContext('2d'),names=['SORTING WORKS','BOILER HOUSE','DERRICK','WINCH 04','SLAG WORKS','SIGNAL MILL','DORMITORY','CONTROL','SHREDDER','ACID BATH','GLASS WORKS','ALLOY WORKS','CIRCUIT PRESS','TIDE STATION','WIND WORKS','SOLAR FIELD','WAVE MOTOR','SUPPLY YARD'];
@@ -585,6 +585,7 @@ export function createWorld({scene,THREE,sim}){
  root.add(ambient,sun,sun.target,torch,torch.target);const nightTint=new THREE.Color(0x9eafb5),dayTint=new THREE.Color(0xf1e0ca),skyNight=new THREE.Color(0x9eafb2),skyDay=new THREE.Color(0xd5e1db);
  const cache=new Map(),mats={},details={};
  for(const [kind,src] of [['metal','metal'],['rock','stone'],['soil','soil']]){const m=materialDetail(THREE,src);details[kind]=m;mats[kind]=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,...m,roughness:1,metalness:kind==='metal'?.31:.04,normalScale:new THREE.Vector2(kind==='soil'?.34:.65,kind==='soil'?.34:.65)});}
+ mats.scrapmetal=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,map:details.metal.map,normalMap:details.metal.normalMap,roughness:.92,metalness:.12,normalScale:new THREE.Vector2(.7,.7)});
  mats.detail=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.74,metalness:.23});
  details.fabric=refuseFabric(THREE);mats.fabric=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,...details.fabric,roughness:1,metalness:0,normalScale:new THREE.Vector2(.7,.7)});
  details.landfill=landfillTextures(THREE);mats.landfill=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,...details.landfill,roughness:.91,metalness:.035,normalScale:new THREE.Vector2(.78,.78)});

@@ -1231,3 +1231,36 @@ seeds, actual wet hollows, grown-edge, surf, sea-day, shelters,
 desktop/touch play, work, AUTO zoom, WebGL restoration, 30-minute
 seeded evolution, root versioning and v0 smoke checks passed. V0
 files unchanged.
+
+### Torn roofing and crushed appliance shells (metal1)
+
+The seeded scrap family now uses actual thin, corrugated steel, asymmetric
+torn ends, ridge creases, folds and continuous oxidized vertex colors instead
+of a flat block with separate rods. Crushed appliances have deformed open
+steel shells, dark interior floors, irregular folded rims and broken grilles.
+The shared rough, textured, shadow-casting material suppresses overly shiny
+metal. The original caller RNG consumption and cargo envelope are preserved;
+no landscape layout, finite inventory, collision or sim change.
+
+Pure tests (`v1-scrap-metal.mjs`): twelve seeded fixtures, 1,416 consistently
+oriented closed-shell triangles, no invalid/degenerate faces, continuous
+sheet UVs/tones, 230 distinct per-fixture sheet colors, rib top height
+<= .110 m in unit models and appliance rim heights .285–.313 m.
+Four real WebGL tests (`v1-scrap-metal-view.cjs`, 19/25/777/101 across
+desktop/mobile viewports): 53,956–81,532 actual corroded scrap triangles,
+3,127–3,617 different quantized tones, zero invalid/degenerate faces, no
+WebGL errors, no state change or free resources. Matched total geometry
++6.2–6.7% in those views; initial landfill surfaces remain 84.8–88.0%
+of open nominal lot area (triangle sums, not unique coverage).
+Matched near sensor/chase, heap detail, and island/shore day/storm/night
+show less shiny rigid sheets and visibly torn hollow appliance boxes.
+Mac Chrome viewport callback p95 16.7–16.8ms for both at 1200/390/320;
+initial rebuild 1.34–1.62s versus 1.22–1.54s baseline in matched session.
+Not a physical phone benchmark. No paid model calls.
+Passed final local terrain/coast/distance/crags/landfill seams, physical
+wet hollows, fabric and metal fixtures, actual coverage and track clearing,
+23-seed finite scrapyard and old-save checks, all eighteen building roles,
+seven physical hauls (including corrugated cargo), grown shoreline, surf,
+sea-day, persistent shelters, desktop/touch play, manual work, AUTO zoom,
+WebGL context restore, 30-minute seeded evolution/collision invariants,
+root versioning and v0 smoke. Frozen v0 bytes remain unchanged.
