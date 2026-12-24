@@ -1264,3 +1264,52 @@ seven physical hauls (including corrugated cargo), grown shoreline, surf,
 sea-day, persistent shelters, desktop/touch play, manual work, AUTO zoom,
 WebGL context restore, 30-minute seeded evolution/collision invariants,
 root versioning and v0 smoke. Frozen v0 bytes remain unchanged.
+
+### Broad weathered salvage heaps (heap1)
+
+The actual finite load piles now have one joined, irregular, seeded
+multi-lobed mantle rather than overlapping steep cones. Each perimeter
+settles to underlying triangulated terrain, with damp pigment, loose
+fragments, stones and scrub at the toe. Static scrap is rigidly tilted
+toward the sampled actual slope and inset using sampled shell/rod
+contact heights; flexible tarp remains draped to the bed. This is
+visual placement, not a rigid-body simulation. Cargo geometry/physics,
+inventory, paths, world height and simulation are unchanged.
+
+Six representative five-load fixture seeds (19,25,777,101,8,257),
+50mm sampled core envelope vs metal1: area above 3cm grew 4.7–20.8%,
+crest excess height fell from 1.46–1.54m to .99–1.06m, and p95
+slope of the raised excess height decreased 69.5–72.7° to
+59.5–61.7°. This is a sampled visual heightfield, not a physical
+mass/volume conservation claim. Lower, broader piles still represent
+the exact finite stock records. Pure geometry tests: eighteen load/
+depletion/burn fixtures with 162 consistently oriented faces each,
+one 18-edge boundary, continuous shared colors, exact interpolated
+support error <1e-15m; all sampled rigid pieces contacted the surface
+and max emitted sample extent 2.004m from the blocked lot center.
+42 rigid contact fixtures preserve pairwise tip-to-anchor distances.
+
+Four actual desktop/mobile WebGL seeds: all 3240 expected core
+triangles present in the actual runtime mesh (5 initial piles each),
+874 sampled seated rigid pieces including the replacement smaller
+fixtures, highest sampled minimum clearance -0.015m, max sample
+extent 2.012m from the lot center. A one-load fixture triggers the
+real rebuild, reducing measured core volume and replacing all 162
+old faces with all 162 new faces; initial stock/saves unchanged.
+Real finite recovery tested separately. No GL errors. Dense actual
+projected coverage of open nominal lots unchanged 84.8–88.0%
+(triangle sums, not unique coverage); matched total geometry slightly
+lower (~0.2–0.4%). Matched actual heap close and normal sensor/chase
+views show less upright/perched scrap and broader connected heaps,
+while retaining the dense surrounding landscape.
+Mac Chrome callback p95 16.7–16.8ms at 1200/390/320 for both,
+synchronous seed rebuilds 1.31–1.66s vs 1.28–1.67s baseline in
+the matched session; physical handset untested. No paid model calls.
+All final local terrain/coast/distance/crags/landfill seam, water,
+fabric/metal and new heap fixtures and actual heap/metal/fabric
+render checks, coverage and track clearing, 23-seed finite scrapyard
+and old saves, 18 building roles, seven actual drifts/hauls, physical
+wet hollows, grown coast, surf, sea-day, shelters, desktop/touch play,
+manual work, AUTO zoom, context restoration, 30-minute seeded
+evolution/collision, root versioning and v0 smoke passed. Frozen v0
+unchanged.

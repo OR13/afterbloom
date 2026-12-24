@@ -705,9 +705,22 @@ function drawTracks(B,ground,roads,seed,c,deck){
 // is transformed around a measured base so support comes from sampled terrain.
 // Never creates a stock entry: pile mass/readable models are views of the
 // simulation's existing load records and any purely decorative edge litter.
-export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfaceAt=null){
- const a=Number.isFinite(yaw)?yaw:r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(tilt),st=Math.sin(tilt);
- const P=([u,h,v])=>{const Y=h*ct-v*st,V=h*st+v*ct;return [x+size*(u*co-V*si),y+size*Y,z+size*(u*si+V*co)];};
+export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfaceAt=null,seat=false){
+ const a=Number.isFinite(yaw)?yaw:r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(seat?tilt*.38:tilt),st=Math.sin(seat?tilt*.38:tilt);
+ // Static heap debris sits in the local surface frame, not in an arbitrary
+ // upright frame. Rigid rotation preserves the object shape; the separate
+ // seating pass below chooses its final contact height. Cargo is unchanged.
+ let frame=null;
+ if(seat&&surfaceAt&&type!==10){
+  const d=Math.max(.16,size*.33),gx=(surfaceAt(x+d,z)-surfaceAt(x-d,z))/(2*d),gz=(surfaceAt(x,z+d)-surfaceAt(x,z-d))/(2*d),
+   k=Math.min(1,.76/(Math.hypot(gx,gz)||1)),g=[gx*k,gz*k],unit=v=>{const n=Math.hypot(...v)||1;return v.map(q=>q/n);},
+   N=unit([-g[0],1,-g[1]]),X=unit([co,g[0]*co+g[1]*si,si]),Z=[X[1]*N[2]-X[2]*N[1],X[2]*N[0]-X[0]*N[2],X[0]*N[1]-X[1]*N[0]];
+  frame=[X,N,Z];
+ }
+ const P=([u,h,v])=>{const Y=h*ct-v*st,V=h*st+v*ct;
+  if(frame){const [X,N,Z]=frame;return [x+size*(u*X[0]+Y*N[0]+V*Z[0]),y+size*(u*X[1]+Y*N[1]+V*Z[1]),z+size*(u*X[2]+Y*N[2]+V*Z[2])];}
+  return [x+size*(u*co-V*si),y+size*Y,z+size*(u*si+V*co)];
+ };
  const oxide=burn>.45?'#493d33':choice(r,['#82604b','#846b53','#7c8076','#6f7776','#667e87','#495f6c','#7e9090','#a19e8c','#7e776e']);
  const trim=burn>.45?'#35332c':'#77766a',dark='#333c39',rubber='#242b29',black='#202623';
  function solid(k,A,C,col){const pts=[...A,...C],mid=pts.reduce((a,b)=>a.map((v,i)=>v+b[i]/pts.length),[0,0,0]);
@@ -921,19 +934,46 @@ function wasteType(entry,r){
  if(k.includes('plate')||k.includes('laminate'))return 4;
  return Math.floor(r()*10);
 }
-function drawHeap(B,c,cells,seed){
+// Seat static scrap in the actual triangulated pile. Measure its emitted
+// rigid shell (and rod extremities) against the same support used for the
+// heap. A small percentile-based inset lets irregular edges nest into the
+// refuse without making the entire prop hover on a single high point.
+// No economy or collision entry is created.
+export function settleHeapScrap(B,x,y,z,r,size,type,burn,tilt,heapY){
+ if(type===10){scrapObject(B,x,y,z,r,size,type,burn,tilt,null,heapY);return null;} // already draped to each bed vertex
+ const calls=[],gaps=[],cache=new Map();
+ function gap(p,radius=0){const key=p[0]+','+p[2];let h=cache.get(key);if(h===undefined){h=heapY(p[0],p[2]);cache.set(key,h);}gaps.push(p[1]-h-radius);}
+ const C={
+  tri(k,p,q,v,col,uv,surf){calls.push(['tri',k,[p,q,v],col,uv,surf]);gap(p);gap(q);gap(v);},
+  poly(k,pts,col){calls.push(['poly',k,pts,col]);for(const p of pts)gap(p);},
+  rod(k,p,q,radius,col,n,r2=radius){calls.push(['rod',k,[p,q],radius,col,n,r2]);gap(p,radius);gap(q,r2);},
+ };
+ scrapObject(C,x,y,z,r,size,type,burn,tilt,null,heapY,true);
+ gaps.sort((a,b)=>a-b);
+ const low=gaps[0]??0,contact=gaps[Math.floor(gaps.length*.09)]??0;
+ let shift=clamp(-contact-.040*size,-.22*size,.115*size);
+ if(low>0)shift=Math.min(shift,-low-.012*size);
+ const move=p=>[p[0],p[1]+shift,p[2]];
+ for(const [method,k,pts,...args] of calls){const q=pts.map(move);if(method==='poly')B.poly(k,q,...args);else B[method](k,...q,...args);}
+ return {size,type,shift,minGap:low+shift,contactGap:contact+shift,maxGap:(gaps.at(-1)??0)+shift,samples:gaps.length};
+}
+export function drawHeap(B,c,cells,seed){
  const x=c.x*TILE,z=c.y*TILE,entries=[c.pile,...(c.pile.more||[])];
  const actual=entries.filter(Boolean),headFuel=clamp(c.pile.fuel??1),mass=actual.reduce((n,q)=>n+Math.max(.12,clamp(q.fuel??1))*(.45+.55*headFuel),0);
- const visible=actual.slice(0,8),scale=clamp(Math.sqrt(mass),.42,2.62),radius=clamp(.39+scale*.52,.53,1.59),height=clamp(.19+Math.pow(mass,.83)*.35,.22,1.72);
+ const visible=actual.slice(0,8),scale=clamp(Math.sqrt(mass),.42,2.62),radius=clamp(.44+scale*.59,.56,1.63),height=clamp(.16+Math.pow(mass,.81)*.30,.20,1.46);
  const r=rand(c.x,c.y,seed+345032),angle=r()*TAU,CX=x+(r()-.5)*.16,CZ=z+(r()-.5)*.16;
- const burn=clamp(Math.max(c.fire||0,1-headFuel)),palette=burn>.48?['#34342d','#40392f','#4b4032','#48453b','#363e38']:['#555b56','#5e6059','#697773','#6c6659','#4d585b','#616967','#8b8b7d'];
- const core=[];
- function face(a,b,d,col){
-   B.tri('landfill',a,b,d,burn>.48?'#94877a':'#e4e0d5');core.push([a,b,d]);
-   // Compressed refuse is not homogeneous stone: broken sheet edges,
-   // oxide patches, torn dark polymer and circuit flakes cover its facets.
-   // All tiny pieces are fixed to the actual sloping side, not floating.
-   const fragments=liteVisual?5:7;
+ const burn=clamp(Math.max(c.fire||0,1-headFuel)),core=[],toneCache=new Map();
+ function vertexTone(p){
+   if(!toneCache.has(p)){const a=noise(p[0]*1.6,p[2]*1.7,seed+19291),b=noise(p[0]*4.3,p[2]*4.1,seed+71931),
+    wet=clamp((a-.45)*.9),q=mix(218,155,wet)+18*(b-.5),heat=burn*.52;
+    toneCache.set(p,rgb(mix(q+4,122,heat),mix(q+1,111,heat),mix(q-9,99,heat)));
+   }return toneCache.get(p);
+ }
+ function face(a,b,d){
+   // Continuous vertex pigment controls damp patches across the heap;
+   // the original compressed-landfill texture supplies high-frequency detail.
+   B.tri('landfill',a,b,d,'#dedad0',null,{tones:[a,b,d].map(vertexTone)});core.push([a,b,d]);
+   const fragments=liteVisual?3:4;
    for(let k=0;k<fragments;k++){
     const u=.12+r()*.57,v=.07+r()*(.81-u),span=.06+r()*.17;
     const P=(j,l,h=.008)=>[a[0]+(b[0]-a[0])*j+(d[0]-a[0])*l,a[1]+(b[1]-a[1])*j+(d[1]-a[1])*l+h,a[2]+(b[2]-a[2])*j+(d[2]-a[2])*l];
@@ -944,29 +984,36 @@ function drawHeap(B,c,cells,seed){
     B.tri('metal',p0,p1,p2,shard);B.tri('metal',p0,p2,p3,shard);
    }
  }
- function mound(cx,cz,rad,high,seedly){
-  const rr=rand(c.x,c.y,seedly),n=10,phase=rr()*TAU,rings=[];
-  const levels=[0,.28,.73,1.0],width=[1.0,.87,.51,.18];
-  const rays=Array.from({length:n},()=>.77+.28*rr());
-  for(let j=0;j<levels.length;j++){
-   const ring=[];for(let k=0;k<n;k++){
-    const a=phase+TAU*k/n,dist=rad*width[j]*rays[k]*(.91+rr()*.15),u=cx+Math.cos(a)*dist,v=cz+Math.sin(a)*dist*(.76+.13*rr());
-    const yy=sampleTerrainHeight(u,v,cells,seed)+(j===0?-.018:high*levels[j]*(.80+.22*rr()));
-    ring.push([u,yy,v]);
-   }rings.push(ring);
-  }
-  for(let j=0;j<rings.length-1;j++)for(let k=0;k<n;k++){
-   const l=(k+1)%n,a=rings[j][k],b=rings[j][l],d=rings[j+1][k],e=rings[j+1][l],col=choice(rr,palette);
-   face(a,d,b,col);face(b,d,e,rr()<.32?choice(rr,palette):col);
-  }
-  const p=[cx+.05, sampleTerrainHeight(cx,cz,cells,seed)+high*.96,cz-.035];
-  for(let k=0;k<n;k++)face(rings.at(-1)[k],p,rings.at(-1)[(k+1)%n],choice(rr,palette));
+ // One continuous, non-overlapping terrain mantle, with broad slumped lobes
+ // instead of two hard cone meshes. The footprint is ragged and anisotropic;
+ // crest position and its low runnels vary coherently within the same heap.
+ // More actual stored material spreads and raises the mound. Burn/load
+ // depletion therefore reduces its envelope without a disconnected visual.
+ const rr=rand(c.x,c.y,seed+401121),n=18,phase=rr()*TAU,elong=.78+rr()*.16,
+   rings=[],rs=[.19,.40,.63,.82,1],lobes=[],
+   rays=Array.from({length:n},(_,k)=>.88+.10*Math.sin(k*TAU/n*3+phase)+.07*Math.sin(k*TAU/n*5-phase*.7)+rr()*.045);
+ for(let k=0;k<3;k++){const a=phase+k*TAU/3+(rr()-.5)*.46;lobes.push({u:Math.cos(a)*(.22+rr()*.24),v:Math.sin(a)*(.22+rr()*.24),w:.18+rr()*.16,h:.69+rr()*.29});}
+ function vertex(u,v,rho){
+   const ux=u*Math.cos(angle)-v*Math.sin(angle),uz=u*Math.sin(angle)+v*Math.cos(angle),
+    x1=CX+ux,z1=CZ+uz,du=u/radius,dv=v/radius,lobe=Math.max(...lobes.map(l=>l.h*Math.exp(-((du-l.u)**2+(dv-l.v)**2)/l.w))),
+    groove=noise(du*5.1+4.7,dv*5.1-1.2,seed+81921),feather=1-smooth((rho-.30)/.70),
+    relief=height*feather*(.46+.44*lobe+.11*(groove-.5)),
+    bed=sampleTerrainHeight(x1,z1,cells,seed);
+   return [x1,bed+(rho===1?-.018:relief-.014),z1];
  }
- mound(CX,CZ,radius,height,seed+401121);
- if(mass>2.2){
-   const off=.47+radius*.10;
-   const u=CX+Math.cos(angle)*off,v=CZ+Math.sin(angle)*off;
-   mound(u,v,radius*.64,height*.65,seed+903319);
+ for(const t of rs){
+   const ring=[];
+   for(let i=0;i<n;i++){
+    const a=phase+TAU*i/n,rad=Math.min(1.69,radius*rays[i])*t;
+    ring.push(vertex(rad*Math.cos(a),rad*Math.sin(a)*elong,t));
+   }
+   rings.push(ring);
+ }
+ const center=vertex(0,0,0);
+ for(let i=0;i<n;i++){const j=(i+1)%n;face(rings[0][i],center,rings[0][j]);}
+ for(let k=0;k<rings.length-1;k++)for(let i=0;i<n;i++){
+  const j=(i+1)%n,a=rings[k+1][i],b=rings[k+1][j],d=rings[k][i],e=rings[k][j];
+  face(a,d,b);face(b,d,e);
  }
  function heapY(u,v){
   let h=sampleTerrainHeight(u,v,cells,seed);
@@ -976,7 +1023,7 @@ function drawHeap(B,c,cells,seed){
    if(a>=-1e-5&&b>=-1e-5&&a+b<=1.00001)h=Math.max(h,p[1]+a*(q[1]-p[1])+b*(r[1]-p[1]));
   }return h;
  }
- const placed=[];
+ const placed=[],contacts=[];
  for(const [j,entry] of visible.entries()){
   const id=entry.uid??entry.shape??j,pr=rand(c.x,c.y,seed+39121+id*719),fuel=clamp(entry.fuel??1),heat=clamp(Math.max(burn,1-fuel));
   const hero=wasteType(entry,pr),count=3+Math.floor(fuel*3);
@@ -1001,7 +1048,7 @@ function drawHeap(B,c,cells,seed){
    if(!best||(k>1&&best.score<-.34))continue;
    const {u,v,h}=best,tilt=(rr()-.5)*(k===1?.55:.36);
    placed.push({u,v,h,radius:objRad});
-   scrapObject(B,u,h-.055,v,rr,size,type,heat,tilt,null,heapY);
+   const seat=settleHeapScrap(B,u,h-.055,v,rr,size,type,heat,tilt,heapY);if(seat)contacts.push(seat);
   }
  }
  // A low ground-level apron of fragments visibly tapers away from the
@@ -1013,14 +1060,25 @@ function drawHeap(B,c,cells,seed){
    const rr=rand(c.x,c.y,seed+55213+i*801),a=angle+i*2.399963,R=radius*(.47+.36*rr()),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
    if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.46)continue;
    const Y=heapY(U,V),sz=.67+rr()*.44;
-   scrapObject(B,U,Y-.045,V,rr,sz,choice(rr,[4,7,9,10,10,12,13]),burn,(rr()-.5)*.62,null,heapY);
+   const seat=settleHeapScrap(B,U,Y-.045,V,rr,sz,choice(rr,[4,7,9,10,10,12,13]),burn,(rr()-.5)*.62,heapY);if(seat)contacts.push(seat);
  }
  const fringe=Math.min(liteVisual?22:28,Math.ceil(mass*(liteVisual?4.4:5.6)));
  for(let i=0;i<fringe;i++){
   const rr=rand(c.x,c.y,seed+33859+i*1823),a=angle+i*2.399963,R=radius*(1.02+rr()*.16),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
   if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.71)continue;
-  const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11,12,13]),burn,(rr()-.5)*.16,null,heapY);
+  const Y=heapY(U,V),seat=settleHeapScrap(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11,12,13]),burn,(rr()-.5)*.16,heapY);if(seat)contacts.push(seat);
  }
+ // Integrate the shallow, damp toe with the existing weeds and mineral
+ // scrap. This is not a load and never crosses the blocked lot boundary.
+ for(let i=0;i<Math.min(18,Math.ceil(mass*4));i++){
+   const pr=rand(c.x,c.y,seed+61773+i*1317),a=angle+i*2.399963,r=radius*(.86+.19*pr()),u=CX+Math.cos(a)*r,v=CZ+Math.sin(a)*r;
+   if(Math.max(Math.abs(u-x),Math.abs(v-z))>1.67)continue;
+   const Y=heapY(u,v),sz=.07+pr()*.08;
+   if(burn<.65&&pr()<.34)tuft(B,u,Y+.004,v,pr,.30+.35*(c.weeds||0),false,false,burn);
+   else stone(B,u,Y-.008,v,sz,.028+pr()*.055,sz*(.68+pr()*.25),pr,choice(pr,PEBBLE),'rock');
+ }
+ return {core,heapY,mass,radius,height,contacts};
+
 }
 function shelterDistance(x,z,s){
  const ax=s.entrance.x*TILE,az=s.entrance.y*TILE,bx=s.inside.x*TILE,bz=s.inside.y*TILE,dx=bx-ax,dz=bz-az;
