@@ -662,12 +662,47 @@ export function createWorld({scene,THREE,sim}){
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`});const haze=new THREE.Points(pgeo,smokeMat);haze.frustumCulled=false;haze.renderOrder=3;moving.add(haze);
- const maxHauls=16,ropeSections=24,cargoScale=.65,lineCoords=new Float32Array(maxHauls*ropeSections*2*3),lineGeo=new THREE.BufferGeometry(),lineMat=new THREE.LineBasicMaterial({color:0x8e8976});
+ // A real wet wire rope: bounded dynamic tube with transported frames, not
+ // a screen-space one-pixel line. The tube follows the checked sagged,
+ // support-constrained centreline exactly. Radius fits its ground clearance.
+ const maxHauls=16,ropeSections=24,ropeSides=8,cargoScale=.65,ropeRadius=.0125;
+ const ringCount=ropeSections+1,ropeVertices=maxHauls*ringCount*ropeSides;
+ const ropePos=new Float32Array(ropeVertices*3),ropeNorm=new Float32Array(ropeVertices*3),ropeTint=new Float32Array(ropeVertices*3);
+ const ropeGeo=new THREE.BufferGeometry(),ropeIndex=[];
+ for(let k=0;k<maxHauls;k++)for(let j=0;j<ropeSections;j++)for(let i=0;i<ropeSides;i++){
+   const a=(k*ringCount+j)*ropeSides+i,b=(k*ringCount+j)*ropeSides+(i+1)%ropeSides,c=a+ropeSides,d=b+ropeSides;
+   ropeIndex.push(a,b,c,b,d,c);
+ }
+ ropeGeo.setIndex(ropeIndex);
+ for(const [name,buffer] of [['position',ropePos],['normal',ropeNorm],['color',ropeTint]])ropeGeo.setAttribute(name,new THREE.BufferAttribute(buffer,3).setUsage(THREE.DynamicDrawUsage));
+ const ropeMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.65,metalness:.48});
+ const ropes=new THREE.Mesh(ropeGeo,ropeMat);ropes.name='Braided recovery cable';ropes.frustumCulled=false;moving.add(ropes);
+ function writeRope(k,points){
+   let normal=null,distance=0;const tangent=new THREE.Vector3(),binormal=new THREE.Vector3(),offset=new THREE.Vector3();
+   for(let j=0;j<points.length;j++){
+     const p=points[j];tangent.subVectors(points[Math.min(j+1,points.length-1)],points[Math.max(j-1,0)]).normalize();
+     if(tangent.lengthSq()<.001)tangent.set(0,1,0);
+     if(j)distance+=p.distanceTo(points[j-1]);
+     // Parallel transport keeps the strand direction coherent across bends.
+     if(normal)normal.addScaledVector(tangent,-normal.dot(tangent)).normalize();
+     if(!normal||normal.lengthSq()<.1){normal=new THREE.Vector3().crossVectors(tangent,Math.abs(tangent.y)>.92?new THREE.Vector3(1,0,0):up).normalize();}
+     binormal.crossVectors(tangent,normal).normalize();
+     for(let i=0;i<ropeSides;i++){
+       const a=i/ropeSides*TAU,twist=a*3-distance*44.0,r=ropeRadius*(.93+.07*Math.cos(twist));
+       offset.copy(normal).multiplyScalar(Math.cos(a)).addScaledVector(binormal,Math.sin(a));
+       const q=((k*ringCount+j)*ropeSides+i)*3;
+       ropePos[q]=p.x+offset.x*r;ropePos[q+1]=p.y+offset.y*r;ropePos[q+2]=p.z+offset.z*r;offset.toArray(ropeNorm,q);
+       const tone=.44+.12*Math.cos(twist)+.025*Math.sin(distance*13);
+       ropeTint[q]=tone*.98;ropeTint[q+1]=tone;ropeTint[q+2]=tone*.91;
+     }
+   }
+ }
  const hookMat=new THREE.MeshStandardMaterial({color:0x998f7b,roughness:.58,metalness:.65});
  const hookPath=new THREE.CatmullRomCurve3([[0,0,0],[-.05,.014,0],[-.067,.06,0],[-.018,.097,0],[.018,.073,0],[.018,.145,0]].map(p=>new THREE.Vector3(...p)));
- const hookGeo=new THREE.TubeGeometry(hookPath,13,.016,5,false),eyeGeo=new THREE.TorusGeometry(.026,.009,5,10);
+ const hookGeo=new THREE.TubeGeometry(hookPath,18,.020,7,false),eyeGeo=new THREE.TorusGeometry(.026,.011,7,14);
+ const latchGeo=new THREE.CylinderGeometry(.008,.010,.079,6),latchMat=new THREE.MeshStandardMaterial({color:0x68645b,roughness:.62,metalness:.60});
  const hooks=Array.from({length:maxHauls},()=>{const g=new THREE.Group(),j=new THREE.Mesh(hookGeo,hookMat),eye=new THREE.Mesh(eyeGeo,hookMat);
-   eye.position.set(.018,.161,0);g.add(j,eye);g.name='Salvage grappling hook';g.visible=false;moving.add(g);return g;});
+   eye.position.set(.018,.161,0);const latch=new THREE.Mesh(latchGeo,latchMat);latch.position.set(-.023,.048,0);latch.rotation.z=-.90;g.add(j,eye,latch);g.name='Salvage grappling hook';g.visible=false;moving.add(g);return g;});
  const eyeLocal=new THREE.Vector3(.018,.161,0),gripLocal=new THREE.Vector3(.265-.225,.347-.475,-.671+.076),up=new THREE.Vector3(0,1,0);
  const hauls=[],haulSupportCache=new WeakMap();
  function gripping(g){g.updateMatrixWorld(true);const arm=g.getObjectByName('Manipulator hinge');return arm?arm.localToWorld(gripLocal.clone()):g.localToWorld(new THREE.Vector3(.265,.347,-.671));}
@@ -686,7 +721,50 @@ export function createWorld({scene,THREE,sim}){
    const anchor=new THREE.Vector3(...model.userData.haulAnchor).multiplyScalar(cargoScale).applyQuaternion(model.quaternion);
    return {grip,center:grip.clone().sub(anchor)};
  }
- lineGeo.setAttribute('position',new THREE.BufferAttribute(lineCoords,3).setUsage(THREE.DynamicDrawUsage));const ropes=new THREE.LineSegments(lineGeo,lineMat);ropes.frustumCulled=false;moving.add(ropes);
+ // Welding is a separate hot emissive effect, not part of the smoke
+ // particle budget. Two tapered crossed ribbons per ember read from
+ // different views; trajectories are deterministic, short ballistic arcs.
+ const weldJobs=new Set(['build','repair','pave','powerline','pipeline','utilityRepair','fabricate','extend']);
+ const maxSparks=320,sparkPos=new Float32Array(maxSparks*3*3),sparkTint=new Float32Array(maxSparks*3*3),sparkGeo=new THREE.BufferGeometry();
+ for(const [k,b] of [['position',sparkPos],['color',sparkTint]])sparkGeo.setAttribute(k,new THREE.BufferAttribute(b,3).setUsage(THREE.DynamicDrawUsage));
+ const sparkMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,toneMapped:false});
+ const sparks=new THREE.Mesh(sparkGeo,sparkMat);sparks.name='Welding / ballistic incandescent metal';sparks.frustumCulled=false;moving.add(sparks);
+ let sparkCount=0;const welding=[];
+ const ribbon=(head,tail,width,hot)=>{
+   if(sparkCount>=maxSparks-1)return;
+   const dir=head.clone().sub(tail).normalize();
+   const side=new THREE.Vector3().crossVectors(dir,Math.abs(dir.y)>.94?new THREE.Vector3(1,0,0):up).normalize().multiplyScalar(width);
+   const second=new THREE.Vector3().crossVectors(dir,side).normalize().multiplyScalar(width);
+   const glow=[2.7+2.7*hot,.30+2.9*hot*hot,.035+1.8*hot*hot*hot],cool=[.42+.7*hot,.055+.55*hot,.008+.1*hot];
+   for(const v of [side,second]){
+     const offset=sparkCount*9;
+     tail.toArray(sparkPos,offset);head.clone().add(v).toArray(sparkPos,offset+3);head.clone().sub(v).toArray(sparkPos,offset+6);
+     sparkTint.set([...cool,...glow,...glow],offset);
+     sparkCount++;
+   }
+ };
+ function drawWeld(b,robot){
+   const source=gripping(robot),yaw=robot.rotation.y,axis=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),side=new THREE.Vector3(-axis.z,0,axis.x);
+   const key=b.unitId||1,cycle=clock*3.8+key*.31,gate=(cycle%1)<.68,first=sparkCount;
+   // Irregular bursts with short overlap; each particle's lifetime is
+   // tied to its launch tick, not render frame rate.
+   const tick=Math.floor(clock*38);
+   for(let n=0;n<12&&sparkCount<maxSparks-2;n++){
+     const birth=tick-n,t=clock-birth/38,r=random(birth,key,774),phase=(birth/38*3.8+key*.31)%1;
+     if(phase>=.68||phase<0||t<0||t>.16+r()*.17)continue;
+     const velocity=axis.clone().multiplyScalar(.4+r()*1.6).addScaledVector(side,(r()-.5)*2.3);velocity.y=.7+r()*2.1;
+     const at=u=>source.clone().addScaledVector(velocity,u).addScaledVector(up,-4.9*u*u);
+     const head=at(t),tail=at(Math.max(0,t-.018-r()*.025));
+     if(head.y<surfaceHeight(head.x,head.z)+.012)continue;
+     const hot=clamp(1-t/.32);ribbon(head,tail,.008+.009*hot,hot);
+   }
+   // A compact white-hot fork at the working claw, only during arc-on.
+   if(gate&&sparkCount<maxSparks-2){
+     const jitter=.018+.018*hash(tick,key,996),head=source.clone().addScaledVector(axis,jitter).addScaledVector(up,.009);
+     ribbon(head,source.clone().addScaledVector(axis,-.025),.022,1);
+   }
+   welding.push({unit:b.unitId,kind:b.job.kind,source:source.toArray(),arc:gate,triangles:sparkCount-first});
+ }
  const disposeGeo=g=>g?.traverse(o=>{if(o.geometry)o.geometry.dispose();});
  const pileCount=c=>c.pile?1+(c.pile.more?.length||0):0;
  const signature=S=>[(S.art?.seed??0),...S.land.map(c=>[c.x,c.y,c.t,c.look?.seed??0,!!c.site,!!c.wrecked,!!c.salvaged,pileCount(c),c.pile?[c.pile,...(c.pile.more||[])].map(q=>q.uid??q.shape??0).join(':'):'',!!c.road,!!(c.integrity<=0),wearStage(c.health??1),!!(c.powerLine>.02),!!(c.pipeLine>.02)].join(',')),...(S.scrap||[]).map(q=>[q.uid,q.x,q.y,q.sourceId].join(',')),...(S.wildlifeShelters||[]).map(q=>q.id).sort(),...S.bots.filter(b=>(b.health??1)<=0).map(b=>[b.unitId,!!b.salvaged].join(','))].join(';');
@@ -797,9 +875,9 @@ export function createWorld({scene,THREE,sim}){
   for(const [k,g] of actors)if(!units.has(k)){actors.delete(k);retire(g);}
   for(const [k,o] of carried)if(!loadIds.has(k)){moving.remove(o.g);carried.delete(k);}
   for(const [k,o] of assembly)if(!assemblyIds.has(k)){moving.remove(o.g);assembly.delete(k);}
-  let count=0,ropeCount=0,hookCount=0;hauls.length=0;for(const h of hooks)h.visible=false;const put=(p,r,col,s)=>{if(count>=maxHaze)return;particles.set(p,count*3);tint.set(col,count*3);psize[count]=r;aOpacity[count]=s;count++;};
+  let count=0,ropeCount=0,hookCount=0;sparkCount=0;welding.length=0;hauls.length=0;for(const h of hooks)h.visible=false;const put=(p,r,col,s)=>{if(count>=maxHaze)return;particles.set(p,count*3);tint.set(col,count*3);psize[count]=r;aOpacity[count]=s;count++;};
   for(const [j,p] of stacks.entries())for(let i=0;i<10;i++){let u=(clock*.14+i*.10+j*.17)%1;put([p[0]+u*u*2.5,p[1]+u*2.85,p[2]+u*.58+Math.sin(i*1.11+clock*.43)*u*.18],.45+u*1.35,[.12,.14,.132],.14*Math.sin(PI*u));}
-  for(const b of bots)if(b.phase==='work'&&['build','repair','pave','powerline','pipeline','fabricate'].includes(b.job?.kind)&&(Math.sin(clock*4.1+b.unitId)>0)){const ex=b.x*T,ez=b.y*T,ey=surfaceHeight(ex,ez);for(let j=0;j<4;j++){const u=(clock*1.8+j*.23)%1;put([ex+.28+u*.70*Math.cos(j*2.27),ey+.50+u*.5-u*u*.86,ez+.32+u*.49*Math.sin(j*2.27)],.04*(1-u*.6),[1,.57,.11],.85*(1-u));}}
+  for(const b of bots)if((b.health??1)>0&&b.phase==='work'&&weldJobs.has(b.job?.kind)){const robot=actors.get(b.unitId??b);if(robot)drawWeld(b,robot); }
   for(const b of bots)if((b.health??1)>0&&(b.health??1)<.46&&b.job){
    const h=b.health,x=b.x*T,z=b.y*T,y=surfaceHeight(x,z);
    const pulse=Math.max(0,Math.sin(clock*5.2+b.unitId*.71)-(.71+h*.45));
@@ -857,22 +935,24 @@ export function createWorld({scene,THREE,sim}){
    // Catenary-like slack at payout, drawn taut during loaded drag; a wet
    // cable can sag to, but not cut through, the rendered ground or water.
    const span=grip.distanceTo(eye),sag=span*(progress<castEnd?.15*(1-cast)+.045:.012+.025*(1-hoist));
-   let prev=grip,cable=[];
+   const points=[grip],cable=[];
    if(hook.visible&&span>.02)for(let j=1;j<=ropeSections;j++){
      const f=j/ropeSections,q=grip.clone().lerp(eye,f);
      const free=q.y-4*f*(1-f)*sag;
      // Endpoints are exact attachment transforms; no artificial floor lift
      // at the two endpoints. Only intermediate cable is constrained.
      if(j<ropeSections)q.y=Math.max(free,supportAt(q.x,q.z,clock,storm));
-     cable.push(q.toArray());lineCoords.set(prev.toArray(),ropeCount++*3);lineCoords.set(q.toArray(),ropeCount++*3);prev=q;
+     cable.push(q.toArray());points.push(q);
    }
+   if(points.length===ringCount)writeRope(ropeCount++,points);
    hauls.push({uid:d.uid,robot:b.unitId,progress,pull,grip:grip.toArray(),hook:tip.toArray(),anchor:attach.toArray(),eye:eye.toArray(),cargo:g.position.toArray(),target:dest.center.toArray(),span,sag,ground,castEnd,cable});
   }
   for(const [k,g] of cargo)if(!goods.has(k)){moving.remove(g);cargo.delete(k);}
   fireView.update(clock);
   pgeo.setDrawRange(0,count);for(const k of Object.keys(pgeo.attributes))pgeo.attributes[k].needsUpdate=true;smokeMat.uniforms.tick.value=clock;
-  lineGeo.setDrawRange(0,ropeCount);lineGeo.attributes.position.needsUpdate=true;
+  ropeGeo.setDrawRange(0,ropeCount*ropeSections*ropeSides*6);for(const a of Object.values(ropeGeo.attributes))a.needsUpdate=true;
+  sparkGeo.setDrawRange(0,sparkCount*3);for(const a of Object.values(sparkGeo.attributes))a.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,get haulPhysics(){return hauls.map(h=>({...h}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();hookGeo.dispose();eyeGeo.dispose();hookMat.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
 }
