@@ -1193,20 +1193,36 @@ function damageTone(x,z,seed,c){
  const char=fire*clamp(1-Math.hypot(dx,dz)*.47+patch*.49);
  return {hurt,fire,char};
 }
+// Damp reclamation ecology uses world-space fields, not lot edges. Broad
+// hollows receive darker silt and damp scrub, while exposed tongues of
+// mineral rubble stay relatively barren. Small irregular rivulets break
+// up their borders. Only art uses this field; hazards still come from sim.
+export function wetlandField(x,z,seed,basinDistance=Infinity){
+ const broad=noise(x*.092+11.1,z*.092-7.3,seed+69013),
+   crinkle=noise(x*.27-5.4,z*.27+8.1,seed+69041),
+   grit=noise(x*1.19,z*1.19,seed+69103),
+   veins=noise(x*.16+crinkle*.85,z*.16-crinkle*.64,seed+69203),
+   rim=1-smooth((basinDistance-1.05)/1.27),
+   wet=smooth((broad*.61+veins*.25+crinkle*.14+rim*.29-.35)/.36),
+   mud=wet*smooth((veins*.52+crinkle*.30+grit*.18+rim*.15-.35)/.40),
+   growth=smooth((broad*.54+crinkle*.30+rim*.27+grit*.16-.33)/.38),
+   stone=smooth(((1-broad)*.43+veins*.31+crinkle*.22+grit*.12-.40)/.35);
+ return {wet,mud,growth,stone,rim};
+}
 function terrainTone(x,z,seed,c,roads,b){
  const s=noise(x*.17,z*.17,seed+389),s2=noise(x*.62,z*.62,seed+71),s3=noise(x*3.7,z*3.7,seed+139),[road,rut]=route(x,z,roads);
  const deposit=noise(x*.27+3.1,z*.27-8.4,seed+801),edgeMoist=1-smooth((basinDist(x,z,b)-.78)/.84);
- const wet=clamp((.70-s*.48-s2*.29)*1.65+rut*.26+edgeMoist*.32+deposit*.09),{hurt:dead,char}=damageTone(x,z,seed,c),acid=clamp(c.contamination||0);
+ const biome=wetlandField(x,z,seed,basinDist(x,z,b)),wet=clamp((.70-s*.48-s2*.29)*1.35+rut*.26+edgeMoist*.22+deposit*.09+biome.wet*.28),{hurt:dead,char}=damageTone(x,z,seed,c),acid=clamp(c.contamination||0);
  // Broad continuous ecological patches pass through physical hex boundaries.
  // Lichen and green salt brush, gray sediment/bedrock, ochre compacted soil:
  // no random colour step at each logical or physical cell.
  const reach=accessDistance(x,z,c,roads),slopepatch=noise(x*.105+8.6,z*.105-5.2,seed+91307),strata=noise(x*.31+3.5,z*.31-11.6,seed+27839),fine=noise(x*1.26,z*1.26,seed+931);
- const green=smooth((slopepatch*.58+strata*.28+fine*.14-.30)/.42)*(.48+.48*(c.weeds||0))*(1-road)*(1-clamp(wet*.22))*(1-char),stone=smooth((s*.52+s2*.29+(1-deposit)*.19-.46)/.38)*(1-green*.85)*(1-road*.90);
+ const green=smooth((slopepatch*.58+strata*.28+fine*.14-.30)/.42)*(.22+.44*(c.weeds||0)+.48*biome.growth)*(1-road)*(1-clamp(wet*.18))*(1-char),stone=smooth((s*.42+s2*.24+(1-deposit)*.19+biome.stone*.25-.46)/.38)*(1-green*.85)*(1-road*.90);
  const oldLane=c.road||c.t>=0?.38:0,open=(1-smooth((reach-.30)/.88))*oldLane,track=clamp(Math.max(open,road*1.24));
- const dark=wet*19+edgeMoist*3+dead*12+char*32,grit=(s3-.5)*12+(fine-.5)*5;
+ const mud=biome.mud*(1-green*.39),dark=wet*19+mud*17+edgeMoist*3+dead*12+char*32,grit=(s3-.5)*13+(fine-.5)*6;
  let red=88+18*stone-24*green+9*track,gr=83+18*stone+17*green-6*track,blue=70+24*stone-17*green-21*track;
  const silt=clamp(.35+.65*noise(x*1.8,z*1.8,seed+22817))*edgeMoist;
- red+=deposit*8+acid*6-dark+grit-rut*9+7*silt;gr+=deposit*2+acid*8-dark+grit-rut*10+5*silt;blue+=wet*7-dark+grit-rut*11+4*silt;
+ red+=deposit*8+acid*6-dark+grit-rut*9+7*silt+mud*7;gr+=deposit*2+acid*8-dark+grit-rut*10+5*silt+mud*2;blue+=wet*5-dark+grit-rut*11+4*silt-mud*4;
  return rgb(red,gr,blue);
 }
 const landfillVertexCache=new WeakMap(),basinWaterLevels=new WeakMap();
@@ -1283,12 +1299,12 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  if(b&&!deck){
   const rr=rand(c.x,c.y,seed+77103);
   for(let j=0;j<33;j++){
-   const a=TAU*j/33+rr()*.22,cluster=.34+.66*noise(b.x*.65+Math.cos(a)*1.9,b.z*.65+Math.sin(a)*1.9,seed+77491);
+   const a=TAU*j/33+rr()*.22,cluster=.26+.74*noise(b.x*.65+Math.cos(a)*1.9,b.z*.65+Math.sin(a)*1.9,seed+77491);
    const d=1.08+rr()*.40,[X,Z]=basinPoint(b,a,d);
    if(Math.abs(X-x)>1.92||Math.abs(Z-z)>1.92||route(X,Z,roads)[0]>.22||accessDistance(X,Z,c,roads)<.59||rr()>cluster)continue;
    const Y=sampleTerrainHeight(X,Z,cells,seed),m=.035+rr()*.10,char=damageTone(X,Z,seed,c).char;
-   if(j%4===0&&char<.48)tuft(B,X,Y+.003,Z,rr,.25+(c.weeds||.03)*.45+cluster*.25,true,cluster>.60,char);
-   else if(j%3===0)stone(B,X,Y-.022,Z,m*1.5,m*.37,m*.76,rr,choice(rr,PEBBLE),'detail');
+   if(j%3===0&&char<.48&&cluster>.34)tuft(B,X,Y+.003,Z,rr,.32+(c.weeds||.03)*.42+cluster*.33,true,cluster>.51,char);
+   else if(j%3===1)stone(B,X,Y-.032,Z,m*1.8,m*.48,m*.94,rr,choice(rr,PEBBLE),'detail');
    else {const ang=rr()*TAU,co=Math.cos(ang),si=Math.sin(ang),P=(u,v,h)=>{let U=X+u*co-v*si,V=Z+u*si+v*co;return[U,sampleTerrainHeight(U,V,cells,seed)+h,V];};
     B.tri('detail',P(-m,-m*.48,.008),P(m*.70,-m*.24,.012),P(m*.24,m*.84,.010),choice(rr,['#6e7368','#575f59','#6b6252','#716450']));
    }
@@ -1507,9 +1523,10 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     // Soil-darkened edges, moss and old plastic all share patches of the
     // same continuous field. No abrupt unweathered white geometric border.
     const blend=smooth((f.reduce((n,q)=>n+q/3,0)-threshold)/.43),
-      moss=smooth((noise(u*.29+3.2,v*.29-4.1,seed+39843)-.46)/.42),
-      coat=mix(.58,.98,blend)*(1-.17*moss);
-    const tone=heat>.6?'#8e877e':rgb(209*coat,207*coat+9*moss,191*coat-6*moss);addFace(p,tone);
+      biome=wetlandField(u,v,seed,basinDist(u,v,wetBank(u,v))),
+      moss=smooth((noise(u*.29+3.2,v*.29-4.1,seed+39843)-.46)/.42)*.30+.70*biome.growth,
+      mud=biome.mud,coat=mix(.58,.98,blend)*(1-.21*moss-.21*mud);
+    const tone=heat>.6?'#8e877e':rgb(209*coat+5*mud,207*coat+20*moss-5*mud,191*coat-15*moss-16*mud);addFace(p,tone);
     // Tiny shards belong to a compacted garbage surface. White fragments,
     // dull blue plastics and rusted sheet edges overlap each other in tight
     // clusters, rather than repeating a giant triangular motif.
@@ -1553,6 +1570,38 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
       if(colonisation>.60&&k%4===0)for(let j=0;j<2;j++){
         const U=u+(R()-.5)*.51,V=v+(R()-.5)*.51;
         if(localMask(U,V,.11)>.19)tuft(B,U,heightAt(U,V)-.004,V,R,vigour*.73,wetness<1.75,true,heat);
+      }
+    }
+  }
+  // Selected pockets of reclaimed wet rubbish support dense islands of
+  // fresh growth and cobbles, leaving the existing traffic network open.
+  if(c.t<0&&!c.pile&&!c.site)for(let k=0;k<(liteVisual?27:38);k++){
+    const R=rand(c.x,c.y,seed+845117+k*1031),u=x+(R()-.5)*3.76,v=z+(R()-.5)*3.76,
+      owner=get(cells,Math.round(u/TILE),Math.round(v/TILE)),density=localMask(u,v,.14),
+      wetness=basinDist(u,v,wetBank(u,v)),biome=wetlandField(u,v,seed,wetness);
+    if(!owner||owner.t>=0||owner.site||density<.18||wetness<1.12||heat>.65||
+       accessDistance(u,v,c,roads)<.75||!clearShelter(u,v,.58))continue;
+    const hazard=clamp(owner.weeds||0),cleared=owner.lastVisit>0&&hazard<.035&&numAge(state?.age,owner.lastVisit)<18;
+    if(cleared)continue;
+    // Rock and plant pockets overlap at transitions: roots colonise the
+    // cracks between wet slate shards and partly buried landfill. Larger
+    // rock bodies remain low (decorative relief, not new crawler support).
+    const rockSite=k%3===0,likelihood=rockSite?.13+.74*biome.stone+.12*biome.rim:
+      .045+.83*Math.pow(biome.growth,1.3)+hazard*.26+.13*biome.rim;
+    if(R()>likelihood)continue;
+    const y=heightAt(u,v),m=.12+Math.pow(R(),1.4)*.25;
+    if(rockSite){
+      const rx=m*(1.03+R()*.43),rz=m*(.70+R()*.36),ry=m*(.32+R()*.23);
+      if(localMask(u,v,Math.max(rx,rz)+.13)<.13)continue;
+      let ground=y;for(let j=0;j<8;j++){const a=j*TAU/8;ground=Math.min(ground,heightAt(u+rx*Math.cos(a),v+rz*Math.sin(a)));}
+      stone(B,u,Math.min(y,ground+.075)-.018,v,rx,ry,rz,R,choice(R,ROCK),'detail');
+    }else {
+      const vigour=clamp(.35+.55*biome.growth+.12*biome.rim+.12*hazard);
+      tuft(B,u,y-.004,v,R,vigour,biome.wet>.5,k%4!==0,heat);
+      if(biome.growth>.65&&k%3===0)for(let j=0;j<2;j++){
+        const U=u+(R()-.5)*.46,V=v+(R()-.5)*.42;
+        if(Math.abs(U-x)<1.89&&Math.abs(V-z)<1.89&&localMask(U,V,.14)>.19&&clearShelter(U,V,.48)&&basinDist(U,V,wetBank(U,V))>1.12&&accessDistance(U,V,c,roads)>.75)
+         tuft(B,U,heightAt(U,V)-.004,V,R,vigour*.88,biome.wet>.5,true,heat);
       }
     }
   }
