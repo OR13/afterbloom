@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
     for(const c of s.land){for(const dx of [-1.95,1.95])for(const dz of [-1.95,1.95]){const x=c.x*4+dx,z=c.y*4+dz,v=camera.position.clone().set(x,a.world.surfaceHeight(x,z),z).project(camera);if(Number.isFinite(v.x+v.y)){maxX=Math.max(maxX,Math.abs(v.x));maxY=Math.max(maxY,Math.abs(v.y));}}}
     let coastX=0,coastY=0;
     if((s.v1AutoZoom||0)>.99){const yard=a.world.root.children.find(g=>g.name.startsWith("Yard /")),v=camera.position.clone();
-      for(const g of yard.children){if(!/ (soil|rock|metal)$/.test(g.name))continue;const positions=g.geometry.attributes.position;
+      for(const g of yard.children){if(!/ (soil|rock|metal|landfill)$/.test(g.name))continue;const positions=g.geometry.attributes.position;
         for(let i=0;i<positions.count;i++){if(positions.getY(i)<-1.5)continue;v.fromBufferAttribute(positions,i).project(camera);coastX=Math.max(coastX,Math.abs(v.x));coastY=Math.max(coastY,Math.abs(v.y));}}}
     return {maxX,maxY,coastX,coastY,zoom:s.v1AutoZoom||0,auto:s.v1Auto,cam:camera.position.toArray(),player:[b.x,b.y],inputs:[a.sim.manual.x,a.sim.manual.z],first:a.sim.firstPerson,visible:g?.visible,age:s.age,reset:!document.getElementById('reset').hidden,gl:a.renderer.getContext().getError()}});
   const before=await state();assert.equal(before.zoom,0);assert.ok(before.auto);

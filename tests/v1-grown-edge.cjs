@@ -18,11 +18,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    }
    if(!target)throw Error('no actual built coastal platform');
    a.world.update(0,S.age);a.atmosphere.update(.025,S.age);
-   const terrain=await import(new URL('src/terrain.js?v=hex1',location.href)),contour=terrain.upperCoastlineSegments(S.land,S.art.seed);
+   const terrain=await import(new URL('src/terrain.js?v=natural1',location.href)),contour=terrain.upperCoastlineSegments(S.land,S.art.seed);
    const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /'));
-   const q=n=>Math.round(n*1000),key=(x,z)=>q(x)+','+q(z);
-   const vertices=new Set();for(const g of yard.children)if(/ (soil|metal)$/.test(g.name)){
-     const p=g.geometry.attributes.position;for(let i=0;i<p.count;i++)vertices.add(key(p.getX(i),p.getZ(i)));}
+   const q=n=>Math.round(n*1000),key=(x,y,z)=>q(x)+','+q(y)+','+q(z);
+   const cells=new Map(S.land.map(c=>[c.x+','+c.y,c]));
+   // Steep upper ground now legitimately uses rock, not only soil.
+   // Assert its *exact physical elevation* in the rendered mesh as well.
+   const vertices=new Set();for(const g of yard.children)if(/ (soil|rock|metal)$/.test(g.name)){
+     const p=g.geometry.attributes.position;for(let i=0;i<p.count;i++)vertices.add(key(p.getX(i),p.getY(i),p.getZ(i)));}
    const logical=[];for(const c of S.land)for(const [dx,dz] of dirs)if(!s.deck(c.x+dx,c.y+dz)){
      const x=c.x*4+dx*2,z=c.y*4+dz*2;
      logical.push({a:[x-dz*2,z+dx*2],b:[x+dz*2,z-dx*2],deck:c.born!==undefined});
@@ -30,7 +33,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    const distance=(p,s)=>{const vx=s.b[0]-s.a[0],vz=s.b[1]-s.a[1],x=p[0]-s.a[0],z=p[1]-s.a[1],t=Math.max(0,Math.min(1,(x*vx+z*vz)/(vx*vx+vz*vz)));return Math.hypot(x-vx*t,z-vz*t);};
    const shapes={land:[],deck:[]};let missing=0;
    for(const edge of contour){
-     for(const [x,z] of [edge.a,edge.b]){let found=false;for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)if(vertices.has((q(x)+dx)+','+(q(z)+dz)))found=true;if(!found)missing++;}
+     for(const [x,z] of [edge.a,edge.b]){const y=terrain.sampleTerrainHeight(x,z,cells,S.art.seed);let found=false;for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(let dy=-1;dy<=1;dy++)if(vertices.has((q(x)+dx)+','+(q(y)+dy)+','+(q(z)+dz)))found=true;if(!found)missing++;}
      const m=[(edge.a[0]+edge.b[0])*.5,(edge.a[1]+edge.b[1])*.5];
      let best=Infinity,kind='land';for(const o of logical){const d=distance(m,o);if(d<best){best=d;kind=o.deck?'deck':'land'}}
      shapes[kind].push(best);

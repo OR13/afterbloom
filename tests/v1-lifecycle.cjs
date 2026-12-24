@@ -22,7 +22,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    b.health=h;c.health=h;a.sim.state.age+=1;a.step(.025);
    const life=a.world.lifecycle,unit=life.units.find(u=>u.id===b.unitId),building=life.buildings.find(k=>k.x===c.x&&k.y===c.y);
    const mesh=a.world.root.children[0].children.find(g=>g.userData.unitId===b.unitId);
-   let hash=2166136261;for(const g of mesh.children){for(const v of g.geometry.attributes.position.array)hash=Math.imul(hash^Math.round(v*1e5),16777619);for(const v of g.geometry.attributes.color.array)hash=Math.imul(hash^Math.round(v*1e5),16777619);}
+   let hash=2166136261;mesh.traverse(g=>{if(!g.geometry)return;for(const v of g.geometry.attributes.position.array)hash=Math.imul(hash^Math.round(v*1e5),16777619);for(const v of g.geometry.attributes.color.array)hash=Math.imul(hash^Math.round(v*1e5),16777619);});
    results.push({h,stage:unit.stage,variant:unit.variant,building:building.stage,speed:speed(b),hash:hash>>>0,x:b.x,y:b.y});
   }
   // Real building health expiry creates a one-time wreck bundle, and its

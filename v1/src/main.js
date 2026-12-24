@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=hex1";
-import {createAtmosphere} from "./weather.js?v=hex1";
+import {createWorld} from "./world.js?v=natural1";
+import {createAtmosphere} from "./weather.js?v=natural1";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21,7 +21,7 @@ function islandBounds(land){
     // Frame the generated coast, not just logical grid centers. Static mesh
     // positions are in world metres; cached until the yard is regenerated.
     for(const g of yard?.children||[]){
-      if(!/ (soil|rock|metal)$/.test(g.name)||!g.geometry)continue;
+      if(!/ (soil|rock|metal|landfill)$/.test(g.name)||!g.geometry)continue;
       if(!g.geometry.boundingBox)g.geometry.computeBoundingBox();
       box.union(g.geometry.boundingBox);
     }
@@ -39,9 +39,9 @@ function islandBounds(land){
 function fitOverview(heading,land){
   const bounds=islandBounds(land),aspect=camera.aspect;
   if(overviewFit&&overviewFit.heading===heading&&overviewFit.aspect===aspect)return overviewFit;
-  const sn=Math.sin(heading),cs=Math.cos(heading),rise=.80,back=.60;
+  const sn=Math.sin(heading),cs=Math.cos(heading),rise=.75,back=Math.sqrt(1-rise*rise);
   const basisR=new THREE.Vector3(cs,0,-sn),basisU=new THREE.Vector3(-sn*rise,back,-cs*rise),basisB=new THREE.Vector3(sn*back,rise,cs*back);
-  const geometry=(overviewYard?.children||[]).filter(g=>/ (soil|rock|metal)$/.test(g.name)&&g.geometry).map(g=>g.geometry.attributes.position.array);
+  const geometry=(overviewYard?.children||[]).filter(g=>/ (soil|rock|metal|landfill)$/.test(g.name)&&g.geometry).map(g=>g.geometry.attributes.position.array);
   const visit=fn=>{
     if(!geometry.length){for(const x of [bounds.min.x,bounds.max.x])for(const y of [Math.max(-1.5,bounds.min.y),bounds.max.y])for(const z of [bounds.min.z,bounds.max.z])fn(x,y,z);return;}
     for(const a of geometry)for(let i=0;i<a.length;i+=3)if(a[i+1]>=-1.5)fn(a[i],a[i+1],a[i+2]);

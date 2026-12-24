@@ -972,3 +972,50 @@ material recovery and fire effects observed. Desktop/mobile WebGL controls,
 weather, overview, depth-masked ocean, shadows, lifecycle and v0 routing
 checks passed. Host Chrome animation callback p95 16.8ms at 1200/390/320
 viewports (not a physical-phone frame-rate guarantee).
+
+## Natural maritime landfill (2026-12-23)
+
+The owner's aerial reference called for a coherent rocky island, gently
+eroded shorelines, overgrown hills and ditches, worn dirt corridors, and
+an enormous amount of rubbish rather than sparse debris on a tiled slab.
+The new physical terrain removes discrete ring-height drops and introduces
+shared rounded waterline curves, a continuous slope envelope, lower
+coastal lots, naturally varying headlands, actual shallow pebbly coves,
+layered grounded rock outcrops, broad terrain relief and graded access.
+Actual hex support and logical simulation/save compatibility remain.
+A coherent seed-dependent deposit field adds deep consolidated raises
+(up to ~1.6m before grade/foundation blending) and irregular low supported
+debris layers. New original procedural textured refuse material, individual
+fragments and large nested objects are distributed throughout the actual
+landscape, not just one pile per logical tile. Only genuinely stored salvage
+counts toward finite inventory. Actual paths follow existing traffic; future
+routes always remain accessible. Retain natural vegetation and the ongoing
+ecology/colony lifecycle.
+
+Water uses 16m actual-contour distance, sampled submerged terrain, moving
+swell and wind chop, shallows and broken shore foam. Daylight reveals
+nearshore water without painting a uniform neon rim; nighttime and distant
+map edges remain dark. Daylight fill reveals rock fractures and refuse
+without changing night lighting or actual facility power. The overview
+is more oblique. The salvage arm has a real shoulder hinge and rises
+during cast/pickup; the same mounted claw defines the hook and load anchor.
+No paid model calls or external runtime art.
+
+Validation: 240 closed coast contour cases, 51,516 upper triangles,
+10,816 nominal coverage / 31,681 off-grid exact support samples;
+max height interpolation error 3.2e-15m. Coast mantle slope p95
+42–48° across three mixed layouts (previous 68–74°), <0.05% of
+triangles exceed 60° (previously 9–19%). Physically shallow beach
+area 97–167m². 3,840 route samples p95 15.52°, max 30.9°, sustained
+27.3°. Four fresh generated seed landfill material meshes alone
+had 7,551–9,861 triangles and 299–420m² summed projected surface
+area; actual finite heaps stay five / 20–24 loads per 23 seed check.
+All seven actual haul tests pass continuous pickup, rope and cargo
+clearance, saved mid-haul restore and reset. Real desktop/mobile
+movement, AUTO camera, grown coastline, geometry, wildlife refuges
+and ecology, weather, sea reveal, fire, wear/repair, 30-minute
+deterministic evolution, versioning and frozen v0 gates passed.
+Actual calm day sea samples 5–8m offshore remain visible at 1200,
+390, and 320 widths, distant samples 15.5–20m remain dark during day
+and night. Host Chrome callback p95 16.8ms at the tested viewport
+sizes; not physical-device performance.

@@ -1,4 +1,4 @@
-import {coastlineSegments} from "./terrain.js?v=hex1";
+import {coastlineSegments} from "./terrain.js?v=natural1";
 // The salvage bot's weather station. All space-dependent effects use metres (4 m / tile).
 // Film grain, optics and water on the lens are applied AFTER the lit 3-D world is drawn.
 const noise = `
@@ -26,9 +26,9 @@ float swell(vec2 p, float t) {
 // True saturated Euclidean distance at each texel center. The previous
 // raster capped the per-segment bounding rectangle at 5m but encoded 8m;
 // a 3m discontinuity appeared as large rectangular offshore light patches.
-export function contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h}){
+export function contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h,reach=8}){
   const bytes=new Uint8Array(w*h);bytes.fill(255);
-  const px=spanX/w,pz=spanZ/h,reach=8,reach2=reach*reach;
+  const px=spanX/w,pz=spanZ/h,reach2=reach*reach;
   for(const {a,b} of contour){
     const [ax,az]=a,[bx,bz]=b,vx=bx-ax,vz=bz-az,len=vx*vx+vz*vz;
     if(len<1e-9)continue;
@@ -54,14 +54,14 @@ export function contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h}){
 }
 // Distance and weather volumes follow the real mean-waterline hex
 // geometry, never the old square simulation footprint. Extend the domain
-// by the full eight-metre distance reach plus a margin for drift and rain.
+// by the full sixteen-metre distance reach plus a margin for drift and rain.
 function distanceField(THREE, land, world, seed) {
   const contour=coastlineSegments(land,seed);
   const places=contour.flatMap(({a,b})=>[a,b]);
-  const minX=Math.min(0,...places.map(p=>p[0]))-10,minZ=Math.min(0,...places.map(p=>p[1]))-10;
-  const spanX=Math.max(0,...places.map(p=>p[0]))+10-minX,spanZ=Math.max(0,...places.map(p=>p[1]))+10-minZ;
+  const minX=Math.min(0,...places.map(p=>p[0]))-18,minZ=Math.min(0,...places.map(p=>p[1]))-18;
+  const spanX=Math.max(0,...places.map(p=>p[0]))+18-minX,spanZ=Math.max(0,...places.map(p=>p[1]))+18-minZ;
   const w=Math.min(256,Math.max(2,Math.ceil(spanX*2.6))),h=Math.min(256,Math.max(2,Math.ceil(spanZ*2.6)));
-  const bytes=contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h});
+  const bytes=contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h,reach:16});
 
   // Resolve the actual intersection of rock/cliff/pile triangles at
   // the mean water level (rather than outlining square grid cells).
@@ -104,7 +104,7 @@ function distanceField(THREE, land, world, seed) {
       if(p.length===2)paintSegment(p[0][0],p[0][1],p[1][0],p[1][1]);
     }
   }
-  if(!shoreSegments)for(let i=0;i<bytes.length;i++)washBytes[i]=Math.min(255,Math.round(bytes[i]*8/4.5));
+  if(!shoreSegments)for(let i=0;i<bytes.length;i++)washBytes[i]=Math.min(255,Math.round(bytes[i]*16/4.5));
   const texture=arr=>{
     const tex=new THREE.DataTexture(arr,w,h,THREE.RedFormat);
     tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;return tex;
@@ -123,8 +123,8 @@ function heightField(THREE,land,world,box){
   const heights=new Uint8Array(hw*hh);
   for(let j=0;j<hh;j++)for(let i=0;i<hw;i++){
     const X=minX+(i+.5)*spanX/hw,Z=minZ+(j+.5)*spanZ/hh;
-    const y=Math.max(-1.5,world?.coastalSupport?.(X,Z)??-1.5);
-    heights[j*hw+i]=Math.max(0,Math.min(255,Math.round((y+2)*255/12)));
+    const y=Math.max(-4,world?.coastalSupport?.(X,Z)??-4);
+    heights[j*hw+i]=Math.max(0,Math.min(255,Math.round((y+4)*255/14)));
   }
   const heightTex=new THREE.DataTexture(heights,hw,hh,THREE.RedFormat);
   heightTex.magFilter=heightTex.minFilter=THREE.LinearFilter;heightTex.unpackAlignment=1;heightTex.needsUpdate=true;
@@ -171,14 +171,14 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
   });
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat); sky.frustumCulled=false;sky.renderOrder=-100; group.add(sky);
   let coast=distanceField(T,sim.state?.land??[],world,sim.state?.art?.seed??sim.state?.seed??0), oldLand=sim.state?.land, oldN=oldLand?.length??0;
-  const waterU={...u,shore:{value:coast.tex},island:{value:coast.islandTex},tileBox:{value:coast.box},wakes:{value:Array.from({length:6},()=>new T.Vector4(0,0,0,0))},lampDirs:{value:Array.from({length:6},()=>new T.Vector2(0,0))},lamps:{value:Array.from({length:4},()=>new T.Vector4())},lampTint:{value:Array.from({length:4},()=>new T.Color(0,0,0))}};
+  const waterU={...u,shore:{value:coast.tex},island:{value:coast.islandTex},bedHeight:{value:coast.heightTex},tileBox:{value:coast.box},wakes:{value:Array.from({length:6},()=>new T.Vector4(0,0,0,0))},lampDirs:{value:Array.from({length:6},()=>new T.Vector2(0,0))},lamps:{value:Array.from({length:4},()=>new T.Vector4())},lampTint:{value:Array.from({length:4},()=>new T.Color(0,0,0))}};
   const seaMat=new T.ShaderMaterial({uniforms:waterU,
     vertexShader:`varying vec3 wp; uniform float t,storm; ${wavelengths}
       void main(){wp=(modelMatrix*vec4(position,1.)).xyz;
       wp.y+=swell(wp.xz,t)*(.66+storm*1.32);
       gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
     fragmentShader:`varying vec3 wp; uniform float t,day,storm,density,flash,seed,wet,gust,overview; uniform vec3 haze;
-      uniform sampler2D shore,island; uniform vec4 tileBox,lamps[4],wakes[6]; uniform vec2 lampDirs[6]; uniform vec3 lampTint[4];
+      uniform sampler2D shore,island,bedHeight; uniform vec4 tileBox,lamps[4],wakes[6]; uniform vec2 lampDirs[6]; uniform vec3 lampTint[4];
       ${noise} ${wavelengths}
       void main(){
         vec2 p=wp.xz; vec3 e=cameraPosition-wp;float dist=length(e);vec3 v=normalize(e);
@@ -212,10 +212,10 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // Dark cold water under a diffuse, broken sky reflection.
         // Keep the storm a graphite-green/blue, with only the grazing
         // sky highlights reading as the polluted amber atmosphere.
-        vec3 dark=mix(vec3(.003,.010,.014),vec3(.009,.027,.034),day);
+        vec3 dark=mix(vec3(.003,.010,.014),vec3(.018,.055,.064),day);
         float cloudsInReflection=clouds(r.xz/(max(.0,r.y)+.22)*1.22+vec2(.008*t,seed*.34));
-        vec3 skyShade=mix(vec3(.016,.027,.033),vec3(.071,.103,.117),day);
-        vec3 skyLight=mix(vec3(.035,.052,.057),vec3(.31,.265,.214),day);
+        vec3 skyShade=mix(vec3(.016,.027,.033),vec3(.065,.135,.158),day);
+        vec3 skyLight=mix(vec3(.035,.052,.057),vec3(.22,.31,.34),day);
         vec3 reflected=mix(skyShade,skyLight,smoothstep(.20,.84,cloudsInReflection));
         reflected=mix(reflected,haze*.62,(1.-smoothstep(.02,.42,r.y))*(.12+.15*day));
         reflected*=1.-.42*storm;
@@ -223,14 +223,14 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // A long broken specular shoulder from a broad low-angle sky;
         // the small wave normals produce the reflected wind streaks.
         float sheen=max(dot(r,normalize(vec3(-.65,.19,-.74))),0.);
-        col+=day*(1.-.48*storm)*vec3(.32,.27,.21)*(.18*pow(sheen,24.)+.55*pow(sheen,130.));
+        col+=day*(1.-.48*storm)*vec3(.14,.19,.19)*(.19*pow(sheen,24.)+.38*pow(sheen,130.));
         col+=vec3(.025,.039,.043)*pow(clamp(r.y,0.,1.),3.)*storm*fresnel;
         float reflectedDeck=max(dot(n,normalize(v+normalize(vec3(-.65,.26,-.74)))),0.);
         col+=mix(vec3(.009,.018,.024),vec3(.12,.105,.086),day)
           *(.24+.76*packet)*(.18*pow(reflectedDeck,16.)+.40*pow(reflectedDeck,58.));
         // Shadowed troughs and wind-facing crests retain coherent
         // surface texture even from the downward overview.
-        col*=.68+.35*clamp(.5+.5*cos(chop),0.,1.)+.13*packet;
+        col*=.58+.44*clamp(.5+.5*cos(chop),0.,1.)+.20*packet;
         // From above, rain-roughened moving crests and their shadowed
         // troughs read as broken water rather than a diffuse blue halo.
         float wavePlate=pow(max(0.,sin(chop+.42*sin(c2))),8.);
@@ -243,32 +243,39 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         vec2 su=(p-tileBox.xy)/tileBox.zw;
         bool inBox=all(greaterThanEqual(su,vec2(0.)))&&all(lessThanEqual(su,vec2(1.)));
         float shoreDist=inBox?texture2D(shore,su).r*4.5:4.5;
-        // Swash follows the intersected rock/metal geometry, then
-        // fragments as the crest recedes. Foam is thin at the actual
-        // waterline with separate transient parallel broken patches.
-        float spume=vnoise(vec2(along*.71,across*.38)-vec2(.28*t,.06*t));
-        float splinter=vnoise(vec2(along*2.4,across*4.3)+vec2(-.14*t,.08*t));
-        float lace=1.-smoothstep(.025,.13,abs(vnoise(vec2(along*6.2,across*3.4)-vec2(.6*t,.15*t))-.50));
-        float tide=.34+.28*sin(along*.39-t*1.15+packet*2.)+.45*storm;
-        float run=max(.07,tide+.39*spume+.20*s);
-        float lip=1.-smoothstep(.028,.17+storm*.11,abs(shoreDist-run+splinter*.16));
-        // Sheltered patches have no froth at all; wave energy falls
-        // in broken clusters along the coast. Interrupt the geometry-
-        // aligned lip at metre-scale intervals rather than tracing it.
-        float shelter=vnoise(p*.74+vec2(-t*.10,t*.04));
-        float breakerGate=smoothstep(.42,.75,shelter+.14*cos(along*.49-t*1.2));
-        float wash=lip*smoothstep(.39,.73,spume+.15*splinter)*(.13+.30*storm);
-        wash+=.26*(1.-smoothstep(.045,.25+storm*.18,shoreDist))*smoothstep(.38,.72,spume)*(.22+.78*lace);
-        wash+=.22*lace*smoothstep(.42,.78,spume)*(1.-smoothstep(.08,1.20+storm*.50,shoreDist))*storm;
-        wash*=breakerGate;
-        float shallows=(1.-smoothstep(.15,3.7,shoreDist))*(.5+.5*spume);
-        col=mix(col,col*.79+vec3(.004,.007,.007)*(.50+.50*day),shallows*.66);
-        // Broken whitecap filaments advect with a true wind-facing
-        // crest, interrupted along their width by moving packets.
-        float ch=pow(max(0.,sin(chop)),13.);
-        float foamLine=ch*smoothstep(.38,.69,packet)*smoothstep(.17,.43,s+packet*.15);
-        float ridgeFoam=smoothstep(.42,.56,s)*(1.-smoothstep(.56,.64,s));
-        float crest=(foamLine*.73+ridgeFoam*.19)*storm*storm*(.21+.79*lace);
+        // Actual mean waterline distance and bottom elevation drive shoaling.
+        // Dark offshore swells turn to translucent slate/green shallows,
+        // then moving broken foam sheets climb each irregular rock and cove.
+        float bed=inBox?texture2D(bedHeight,su).r*14.-4.:-4.;
+        float depth=max(.0,wp.y-bed),shoal=1.-smoothstep(.18,2.45,depth);
+        float spume=vnoise(vec2(along*.68,across*.55)-vec2(.34*t,.08*t));
+        float splinter=vnoise(vec2(along*2.3,across*3.7)+vec2(-.17*t,.09*t));
+        float laceField=vnoise(vec2(along*5.1,across*4.4)-vec2(.64*t,.24*t));
+        float lace=1.-smoothstep(.035,.18,abs(laceField-.49));
+        float tide=.50+.31*sin(along*.39-t*1.18+packet*2.)+.48*storm;
+        float run=max(.07,tide+.57*spume+.35*s);
+        float lip=1.-smoothstep(.055,.29+storm*.09,abs(shoreDist-run+splinter*.21));
+        float sp=shoreDist*3.5+t*1.95+1.6*spume+.8*sin(across*.68-t*.39);
+        float bands=pow(.5+.5*cos(sp),8.);
+        float shelter=vnoise(p*.65+vec2(-t*.10,t*.05));
+        float breakerGate=smoothstep(.26,.69,shelter+.18*cos(along*.49-t*1.2));
+        // Foam's leading lip and receding white lace leave open patches of
+        // water between wave runs; don't paint a single luminous contour.
+        float energy=.42+.33*storm+.11*day;
+        float wash=(lip*(.09+.91*smoothstep(.30,.71,spume))+.45*bands*(1.-smoothstep(.8,3.8,shoreDist))*smoothstep(.30,.73,spume))*energy;
+        wash+=.44*lace*(1.-smoothstep(.08,1.70+storm*.65,shoreDist))*smoothstep(.28,.67,spume);
+        wash+=.22*(1.-smoothstep(.04,.23,shoreDist))*(.5+.5*lace)*smoothstep(.20,.65,splinter);
+        wash*=.12+.88*breakerGate;
+        float shallows=(1.-smoothstep(.28,4.1,shoreDist))*(.4+.6*shoal);
+        vec3 shallowColor=mix(vec3(.009,.023,.022),vec3(.058,.14,.123),day);
+        // Pebbles and submerged ridges distort the underlying water color,
+        // with travelling caustic fragments only on shallow wet rock.
+        float bottom=clouds(p*.52+vec2(.05*t,-.04*t));
+        col=mix(col,shallowColor*(.58+.62*bottom)+col*.28,shallows*.86);
+        float ch=pow(max(0.,sin(chop)),15.);
+        float foamLine=ch*smoothstep(.44,.73,packet)*smoothstep(.16,.43,s+packet*.15);
+        float ridgeFoam=smoothstep(.40,.57,s)*(1.-smoothstep(.57,.66,s));
+        float crest=(foamLine*.44+ridgeFoam*.13)*(.17+.83*storm)*(.18+.82*lace);
         // Actual floating objects contribute small broken standing wakes;
         // no extra objects or coast-independent white rectangles.
         for(int j=0;j<6;j++){
@@ -279,35 +286,53 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           float wake=(1.-smoothstep(.03,.17,abs(crossWake-(.13+trail*.23))))*smoothstep(.06,.28,trail)*(1.-smoothstep(.50,1.65,trail));
           wash+=ob.w*(ring*.30+wake*.18)*smoothstep(.39,.75,spume+.19*lace);
         }
-        vec3 foam=mix(vec3(.10,.117,.116),vec3(.22,.25,.23),day);
-        foam*=.84+.16*splinter;
+        vec3 foam=mix(vec3(.10,.135,.139),vec3(.53,.65,.64),day);
+        foam*=.78+.22*splinter;
         col=mix(col,foam,clamp(wash+crest,0.,.82));
         col+=flash*vec3(.03,.042,.055)*fresnel;
         // The distant horizon dissolves in the sky but local bank fog is
         // integrated in world space below. Far water stays coherent.
-        float fromIsland=inBox?texture2D(island,su).r*8.:8.;
+        float fromIsland=inBox?texture2D(island,su).r*16.:16.;
         float marineDistance=smoothstep(2.8,8.,fromIsland);
         float fogFactor=1.-exp(-density*density*dist*dist);
         // Low maritime mist darkens and softens distant wave stripes.
         // The first few metres of rock-adjacent water retain their detail;
         // distant water fades into the same sooty horizon as the cloud deck.
-        vec3 marineHaze=haze*.31+vec3(.005,.007,.009);
+        vec3 marineHaze=mix(haze*.24+vec3(.009,.018,.023),vec3(.045,.079,.086),day*.54);
         float offshore=marineDistance*(1.-overview);
         col=mix(col,col*.46+dark*.27,offshore*.76);
         float maritime=offshore*(1.-exp(-max(0.,dist-3.)*.061));
-        vec3 outColor=mix(col,mix(haze,marineHaze,offshore),max(fogFactor,maritime*.91));
+        vec3 outColor=mix(col,mix(haze,marineHaze,.43+.57*offshore),max(fogFactor,maritime*.91));
         // From the high autonomous overview, fog belongs to the
         // island and local coast. Darken water beyond its true edge
         // rather than blanketing the island with camera-distance haze.
         float fleck=vnoise(p*.35+vec2(seed,seed*.43))-.5;
-        float localSea=1.-smoothstep(.80,4.4,fromIsland+fleck*.82);
+        float daylightSea=day*(1.-.72*storm);
+        float localSea=1.-smoothstep(mix(1.0,4.4,daylightSea),mix(4.5,13.2,daylightSea),fromIsland+fleck*.95);
         // At a high view the water itself stays almost black, with a thin,
         // broken intertidal band reflecting only the dirty low cloud deck.
-        vec3 overhead=col*vec3(.47,.41,.32);
+        // An overhead view needs the small wind-driven waves visible
+        // between swells. Grazing specular highlights look like broad neon
+        // stripes at this distance, so integrate the short-wave relief
+        // separately from the large-swell reflection.
+        float capillary=dot(p,vec2(-5.4,3.2))-t*4.6+3.7*spume;
+        float twist=vnoise(p*1.55+vec2(-t*.027,t*.045));
+        float rippleField=.5+.11*sin(c2+5.5*packet+1.8*twist)+.095*sin(c3+4.*spume)
+          +.07*sin(c4+splinter*3.8)+.10*sin(capillary+5.*twist);
+        float packetDetail=.64*vnoise(p*.85+vec2(.08*t,-.12*t))+.36*vnoise(p*2.3+vec2(-.09*t,.05*t));
+        float flecks=smoothstep(.48,.79,rippleField)*(.38+.62*packetDetail);
+        float longTrough=.91+.09*(.5+.5*cos(chop+3.2*spume));
+        vec3 deepOverview=mix(vec3(.008,.019,.024),vec3(.034,.064,.078),day);
+        vec3 shoreOverview=mix(vec3(.014,.030,.029),vec3(.061,.107,.104),day);
+        vec3 overhead=mix(deepOverview,shoreOverview,shallows*.86);
+        overhead*=longTrough*(.77+.23*rippleField+.30*packetDetail);
+        overhead+=vec3(.035,.043,.045)*flecks*(.12+.34*day+.21*storm);
+        overhead=mix(overhead,col*.42,.05+.09*storm);
         // Keep local whitecaps/wash legible even as the deep water goes
         // nearly black. No diffuse emissive rim painted around the island.
-        overhead=mix(overhead,foam*.62,clamp((wash+crest)*.92,0.,.7));
-        outColor=mix(outColor,overhead*(.018+.982*localSea),overview);
+        overhead=mix(overhead,foam*mix(.55,.85,daylightSea),clamp((wash+crest)*.77,0.,.76));
+        float aerial=mix(overview,smoothstep(.03,.78,overview),day*.8);
+        outColor=mix(outColor,overhead*(.018+.982*localSea),aerial);
         gl_FragColor=vec4(outColor,1.);}`
   });
   const plane=new T.PlaneGeometry(288,288,144,144); plane.rotateX(-Math.PI/2);
@@ -437,8 +462,8 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           float scud=vnoise(xz*vec2(.194,.23)+vec2(-.14*w.y,.11*w.y));
           vec2 gu=(w.xz-groundBox.xy)/groundBox.zw;
           bool islandBox=all(greaterThanEqual(gu,vec2(0.)))&&all(lessThanEqual(gu,vec2(1.)));
-          float terrain=islandBox?texture2D(groundTex,gu).r*12.-2.:-1.5;
-          float islandDist=islandBox?texture2D(islandTex,gu).r*8.:8.;
+          float terrain=islandBox?max(-1.5,texture2D(groundTex,gu).r*14.-4.):-1.5;
+          float islandDist=islandBox?texture2D(islandTex,gu).r*16.:16.;
           // A dense, low cloud confined to the real island footprint and
           // immediate ocean perimeter. Upper decks remain visible from
           // an overhead view; no screen-relative slab or infinite sea mist.
@@ -452,7 +477,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           float upper=exp(-pow((w.y-terrain-2.4-large*.7)/1.12,2.));
           float ragged=smoothstep(.27,.70,large*.70+scud*.30+storm*.08);
           float fade=smoothstep(.95,3.7,along);
-          float amount=(.061+.15*storm)*islandLocal*ragged*(bank+upper*.25)*fade*stepLen*(1.-overview*.36);
+          float amount=(.038+.17*storm)*islandLocal*ragged*(bank+upper*.25)*fade*stepLen*(1.-overview*.45);
           float alpha=1.-exp(-amount);
           vec3 cool=mix(vec3(.008,.014,.021),vec3(.065,.071,.068),day);
           // Sooty droplets scatter a subdued storm light, not a
@@ -507,9 +532,14 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           vec3 w=(viewToWorld*vec4(q.xyz/q.w,1.)).xyz;
           vec2 coord=(w.xz-groundBox.xy)/groundBox.zw;
           bool inside=all(greaterThanEqual(coord,vec2(0.)))&&all(lessThanEqual(coord,vec2(1.)));
-          float d=inside?texture2D(islandTex,coord).r*8.:8.;
+          float d=inside?texture2D(islandTex,coord).r*16.:16.;
           float driftNoise=vnoise(w.xz*.27+vec2(11.,-7.))-.5;
-          float hide=smoothstep(.72,4.15,d+driftNoise*.70)*overview;
+          // Sea level in hazy daylight gets a wide coastal reveal; the
+          // above-water opaque world, rain and other objects retain close
+          // falloff. Night and storms still disappear into empty darkness.
+          float seaSurface=1.-smoothstep(-.80,-.40,w.y);
+          float daylightSea=day*(1.-.72*storm)*seaSurface;
+          float hide=smoothstep(mix(.72,3.8,daylightSea),mix(4.15,13.0,daylightSea),d+driftNoise*.85)*overview;
           c=mix(c,vec3(.00035,.00050,.00058),hide);
         }
         // Use display-space grain: black stays black without crushing the bot's midtones.
@@ -564,7 +594,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         oldTopology=signature;
         coast.tex.dispose();coast.islandTex.dispose();coast.heightTex.dispose();
         coast=distanceField(T,land,world,visualSeed);shoreBuilds++;heightBuilds++;
-        waterU.shore.value=coast.tex;waterU.island.value=coast.islandTex;waterU.tileBox.value=coast.box;
+        waterU.shore.value=coast.tex;waterU.island.value=coast.islandTex;waterU.bedHeight.value=coast.heightTex;waterU.tileBox.value=coast.box;
         sensorU.groundTex.value=coast.heightTex;sensorU.islandTex.value=coast.islandTex;sensorU.groundBox.value=coast.box;
         spray.geometry.dispose();spray.geometry=makeSpray(land);
       }else if(geometryChanged){
@@ -572,7 +602,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // without moving any coastal tile/pile. Keep the expensive
         // waterline field; only refresh the height/impact guide.
         coast.heightTex.dispose();coast.heightTex=heightField(T,land,world,coast.box);heightBuilds++;
-        sensorU.groundTex.value=coast.heightTex;
+        sensorU.groundTex.value=coast.heightTex;waterU.bedHeight.value=coast.heightTex;
       }
       if(topologyChanged||geometryChanged){impacts.geometry.dispose();impacts.geometry=makeImpacts(land);}
       oldN=land.length;oldLand=land;worldStamp=terrainMesh;

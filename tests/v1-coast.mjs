@@ -150,3 +150,27 @@ angles.sort((a,b)=>a-b);sustained.sort((a,b)=>a-b);
 assert.ok(angles[Math.floor(angles.length*.95)]<30,'typical route grade too steep');
 assert.ok(sustained.at(-1)<40,'sustained one-metre route grade too steep');
 console.log('Mixed physical route grade',{samples:angles.length,p95:angles[Math.floor(angles.length*.95)],instantaneousMax:angles.at(-1),sustainedMax:sustained.at(-1)});
+// Natural maritime coast regression. Measure the actual rendered base
+// terrain faces outside nominal land (not camera angles): the shore should
+// possess broad shallow beach area and very little near-vertical mantle.
+// Tall standalone outcrops remain intentional; these metrics cover the
+// continuous hex-derived geological surface beneath those outcrops.
+const naturalGrades=[];
+for(const seed of [19,25,777]){
+ const lots=[];
+ for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)if(Math.abs(x)+Math.abs(y)<5)lots.push({x,y,t:-1,...(Math.abs(x)+Math.abs(y)>=3&&(x+y)%2===0?{born:120}:{})});
+ const cells=new Map(lots.map(c=>[c.x+','+c.y,c])),slopes=[];let steep=0,beachArea=0,nearSeaArea=0;
+ for(const c of lots)for(const hex of terrainPhysicalHexes(c,cells,seed))if(hex.ring<3)for(const tri of hex.triangles){
+  const P=tri[0].map((v,i)=>(v+tri[1][i]+tri[2][i])/3);
+  if(cells.has(Math.round(P[0]/4)+','+Math.round(P[2]/4)))continue;
+  const u=tri[1].map((v,i)=>v-tri[0][i]),v=tri[2].map((v,i)=>v-tri[0][i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+  const len=Math.hypot(...n),angle=Math.acos(Math.min(1,Math.abs(n[1])/(len||1)))*180/Math.PI;
+  slopes.push(angle);if(angle>60)steep++;
+  if(P[1]<-.25&&P[1]>-1.49){nearSeaArea+=len*.5;if(angle<22)beachArea+=len*.5;}
+ }
+ slopes.sort((a,b)=>a-b);const p95=slopes[Math.floor(slopes.length*.95)],steepFraction=steep/slopes.length;
+ assert.ok(p95<55&&steepFraction<.02,'continuous coastal mantle is too steep');
+ assert.ok(beachArea>60&&beachArea/nearSeaArea>.22,'not enough physical shallow beach area');
+ naturalGrades.push({seed,p95,steepFraction,beachArea,nearSeaArea});
+}
+console.log('Natural maritime slope and real shallow shingle area',naturalGrades);

@@ -32,7 +32,7 @@ const url=process.argv[2]||'http://127.0.0.1:8127/v1/';
      }
      // Hex mantle and raised masses can extend well past nominal cells.
      const yard=r.children.find(o=>o.name.startsWith('Yard /')),v=new THREE.Vector3();
-     for(const g of yard.children){if(!/ (soil|rock|metal)$/.test(g.name))continue;const pos=g.geometry.attributes.position;
+     for(const g of yard.children){if(!/ (soil|rock|metal|landfill)$/.test(g.name))continue;const pos=g.geometry.attributes.position;
        for(let i=0;i<pos.count;i++){if(pos.getY(i)<-1.5)continue;v.fromBufferAttribute(pos,i).project(sh);extent=Math.max(extent,Math.abs(v.x),Math.abs(v.y));}}
      const free=s.land.filter(c=>a.sim.isWalkable(c));
      for(const c of free.slice(0,5)){b.x=c.x;b.y=c.y;s.age+=.04;a.world.update(.04,s.age);}

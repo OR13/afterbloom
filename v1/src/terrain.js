@@ -28,32 +28,33 @@ function stone(B,x,y,z,rx,ry,rz,r,tone,kind='rock',crawlerSupport=null){
 const numAge=(age,when)=>Number.isFinite(age)?age-when:1000;
 const get=(cells,i,j)=>cells.get(i+','+j);
 function roadData(c,cells,seed){
- const x=c.x*TILE,z=c.y*TILE,hub=[x+(H(c.x,c.y,seed+401)-.5)*.49,z+(H(c.y,c.x,seed+402)-.5)*.49];
- const ns=DIR.map(([dx,dz])=>get(cells,c.x+dx,c.y+dz));
- const roads=[];
+ const x=c.x*TILE,z=c.y*TILE,hub=[x+(H(c.x,c.y,seed+401)-.5)*.76,z+(H(c.y,c.x,seed+402)-.5)*.76],roads=[];
  for(let i=0;i<4;i++){
-  const n=ns[i];if(!n||n.site)continue;
-  const wear=Math.max(c.trail?.[(i+3)%4]||0,n.trail?.[(i+1)%4]||0);
-  if(!((c.road&&n.road)||wear>.1||(c.road&&n.t>=0)))continue;
-  const [dx,dz]=DIR[i],h=H(c.x+Math.min(0,dx),c.y+Math.min(0,dz),seed+(dx?9:19))-.5;
-  // Identical endpoint across tile boundaries.
-  const end=[x+dx*2+(dz?h*.38:0),z+dz*2+(dx?h*.38:0)];
-  // Both sides use one canonical shared crossing and the direction-independent
-  // wear, so one robot crossing stamps the SAME paired tracks on both tiles.
-  const strength=clamp(wear+(c.road&&n.road?.58:c.road?.37:0));
-  roads.push({end,hub,wear:strength,width:.52,dir:[dx,dz],edge:[Math.min(c.x,n.x),Math.min(c.y,n.y),dx?1:2]});
+  const [dx,dz]=DIR[i],n=get(cells,c.x+dx,c.y+dz);if(!n||n.site)continue;
+  const wear=Math.max(c.trail?.[(i+3)%4]||0,n.trail?.[(i+1)%4]||0),h=H(c.x+Math.min(0,dx),c.y+Math.min(0,dz),seed+(dx?9:19))-.5;
+  const end=[x+dx*2+(dz?h*.61:0),z+dz*2+(dx?h*.61:0)],strength=clamp(wear+(c.road&&n.road?.58:c.road?.37:0));
+  const visible=(c.road&&n.road)||wear>.1||(c.road&&n.t>=0),len=Math.hypot(end[0]-hub[0],end[1]-hub[1]),control=[end[0]-dx*len*.49,end[1]-dz*len*.49];
+  // Access corridors are geometry-placement reservations, not fabricated
+  // traffic. Only real road/trail activity stains or carves a path.
+  roads.push({end,hub,control,wear:visible?strength:0,width:.58,dir:[dx,dz],edge:[Math.min(c.x,n.x),Math.min(c.y,n.y),dx?1:2]});
  }
  return roads;
 }
+function roadDistance(x,z,road){
+ const {end,hub,control}=road,mid=control||[(hub[0]+end[0])*.5,(hub[1]+end[1])*.5];
+ let best=Infinity,a=hub;
+ for(let j=1;j<=5;j++){const t=j/5,f=1-t,b=[f*f*hub[0]+2*f*t*mid[0]+t*t*end[0],f*f*hub[1]+2*f*t*mid[1]+t*t*end[1]],dx=b[0]-a[0],dz=b[1]-a[1],g=clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1));
+  best=Math.min(best,Math.hypot(x-a[0]-g*dx,z-a[1]-g*dz));a=b;}
+ return best;
+}
 function route(x,z,roads){
  let f=0,rut=0;
- for(const {end,hub,wear,width} of roads){
-  const dx=end[0]-hub[0],dz=end[1]-hub[1],a=x-hub[0],b=z-hub[1],len=Math.hypot(dx,dz);
-  const t=clamp((a*dx+b*dz)/(len*len)),d=Math.hypot(a-t*dx,b-t*dz);
-  const f0=clamp((width+.12-d)/.31)*wear;
+ for(const road of roads){const {wear,width}=road;if(wear<=0)continue;
+  const d=roadDistance(x,z,road),f0=clamp((width+.16-d)/.35)*wear;
   f=Math.max(f,f0);rut=Math.max(rut,Math.max(0,1-Math.abs(d-.35)/.13)*wear);
  }return [f,rut];
 }
+function accessDistance(x,z,c,roads){return Math.min(Math.hypot(x-c.x*TILE,z-c.y*TILE),...roads.map(r=>roadDistance(x,z,r)));}
 // Island-scale coherent relief. A different world seed yields a different
 // headland/ ridge pattern, not independent random block heights. The gentle
 // terraces are softened channels in the geological height, hence walkable.
@@ -69,10 +70,33 @@ function relief(x,z,seed){
  const softened=(k+.18*t+.82*smooth(t))*.72;
  return clamp(mix(h,softened,.36),.12,5.95);
 }
-export function foundationHeight(c,cells,seed){
- return c?relief(c.x*TILE,c.y*TILE,seed):0;
+// Native coastal lots descend with the actual occupied footprint instead
+// of retaining a plateau that breaks abruptly into sea. This smooth inward
+// distance field also drives foundation elevations and route center grades;
+// a reclaimed shore can be lower without displacing saved logical tiles.
+const lotLevelCache=new WeakMap();
+function coastInteriorDistance(x,z,cells){
+ const cx=Math.round(x/TILE),cz=Math.round(z/TILE);if(!get(cells,cx,cz))return 0;
+ let d=8.5;
+ for(let j=cz-2;j<=cz+2;j++)for(let i=cx-2;i<=cx+2;i++)if(!get(cells,i,j)){
+  d=Math.min(d,Math.hypot(Math.max(0,Math.abs(x-i*TILE)-2),Math.max(0,Math.abs(z-j*TILE)-2)));
+ }
+ return d;
 }
-function basin(c,seed){
+function landElevation(x,z,cells,seed){
+ const distance=coastInteriorDistance(x,z,cells),headland=smooth((noise(x*.088+6.1,z*.088-2.7,seed+79201)-.27)/.53);
+ const foot=.36+.31*headland,blend=foot+(1-foot)*smooth(distance/(7.2+1.5*(1-headland)));
+ const coast=.29+.58*noise(x*.14,z*.14,seed+9511);
+ return mix(coast,relief(x,z,seed),blend);
+}
+function lotLevel(c,cells,seed){
+ let a=lotLevelCache.get(cells);if(!a||a.seed!==seed){a={seed,values:new Map()};lotLevelCache.set(cells,a);}
+ const key=c.x+','+c.y;if(!a.values.has(key))a.values.set(key,landElevation(c.x*TILE,c.y*TILE,cells,seed));return a.values.get(key);
+}
+export function foundationHeight(c,cells,seed){
+ return c?lotLevel(c,cells,seed):0;
+}
+function basin(c,cells,seed){
  if(!c||c.t>=0||c.pile||c.site||c.born!==undefined||H(c.x,c.y,seed+887)>.94)return null;
  const r=rand(c.x,c.y,seed+981),angle=r()*TAU,rx=.60+r()*.26,rz=.43+r()*.24,phase=r()*TAU;
  // Prefer natural lee pockets at the shoulders, keeping primary traversal
@@ -81,14 +105,14 @@ function basin(c,seed){
  for(const sx of [-1,1])for(const sz of [-1,1]){
    const x=c.x*TILE+sx*(.94+r()*.14),z=c.y*TILE+sz*(.94+r()*.14);
    let rim=Infinity,crest=-Infinity;
-   for(let i=0;i<16;i++){const a=i*TAU/16,u=Math.cos(a)*rx*1.03,v=Math.sin(a)*rz*1.03,yy=relief(x+u*Math.cos(angle)-v*Math.sin(angle),z+u*Math.sin(angle)+v*Math.cos(angle),seed);rim=Math.min(rim,yy);crest=Math.max(crest,yy);}
+   for(let i=0;i<16;i++){const a=i*TAU/16,u=Math.cos(a)*rx*1.03,v=Math.sin(a)*rz*1.03,yy=landElevation(x+u*Math.cos(angle)-v*Math.sin(angle),z+u*Math.sin(angle)+v*Math.cos(angle),cells,seed);rim=Math.min(rim,yy);crest=Math.max(crest,yy);}
    const score=(crest-rim)+r()*.095;if(!best||score<best.score)best={x,z,angle,rx,rz,phase,level:rim-.030,depth:.094+r()*.043,score};
  }
  return best.score>.79?null:best;
 }
 const basinCache=new WeakMap();
 function getBasin(c,cells,seed){if(!c)return null;let rec=basinCache.get(cells);if(!rec||rec.seed!==seed){rec={seed,m:new Map()};basinCache.set(cells,rec);}
- const key=c.x+','+c.y;if(!rec.m.has(key))rec.m.set(key,basin(c,seed));return rec.m.get(key);
+ const key=c.x+','+c.y;if(!rec.m.has(key))rec.m.set(key,basin(c,cells,seed));return rec.m.get(key);
 }
 function basinDist(x,z,b){
  if(!b)return 9;const u=x-b.x,v=z-b.z,p=(Math.cos(b.angle)*u+Math.sin(b.angle)*v)/b.rx,q=(-Math.sin(b.angle)*u+Math.cos(b.angle)*v)/b.rz,a=Math.atan2(q,p);
@@ -109,26 +133,47 @@ function safeGrade(x,z,cells,seed){
  const cx=Math.round(x/TILE),cz=Math.round(z/TILE);let sum=0,weight=0,blend=0;
  for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++){
    const c=get(cells,i,j);if(!traversable(c))continue;
-   const X=i*TILE,Z=j*TILE,h=relief(X,Z,seed);
+   const X=i*TILE,Z=j*TILE,h=lotLevel(c,cells,seed);
    for(const [dx,dz] of [[1,0],[0,1]]){
      const other=get(cells,i+dx,j+dz);if(!traversable(other))continue;
      const t=clamp(((x-X)*dx+(z-Z)*dz)/TILE),u=X+t*dx*TILE,v=Z+t*dz*TILE,d=Math.hypot(x-u,z-v);
      const w=1-smooth((d-.49)/.82);if(w<=0)continue;
-     const grade=mix(h,relief(X+dx*TILE,Z+dz*TILE,seed),t),priority=w*w*w;
+     const grade=mix(h,lotLevel(other,cells,seed),t),priority=w*w*w*Math.exp(-d*d/.11);
      sum+=priority*grade;weight+=priority;blend=Math.max(blend,w);
    }
  }
  return weight?{h:sum/weight,blend}:null;
+}
+// Cohesive buried landfill mass is part of the real terrain, not a
+// painted plane or a pile of inaccessible collision geometry. The same
+// deterministic broad deposit field drives its dressing below. Actual
+// recoverable heaps are separate simulation records.
+function landfillDensity(x,z,seed){
+ const broad=noise(x*.096+4.2,z*.096-1.8,seed+31843),finger=noise(x*.22+5.1,z*.22-3.7,seed+801),grit=noise(x*.54,z*.54,seed+112889);
+ return smooth((broad*.59+finger*.29+grit*.12-.27)/.49);
+}
+function landfillRelief(x,z,cells,seed){
+ const c=get(cells,Math.round(x/TILE),Math.round(z/TILE));if(!c)return 0;
+ const density=landfillDensity(x,z,seed),roll=noise(x*.18+8.1,z*.18-9.2,seed+44179),access=accessDistance(x,z,c,roadsFor(c,cells,seed));
+ // Deep consolidated ridges of spent debris at high density, smoothly
+ // feathered into brown physical lanes and natural coast. The final grade
+ // and construction foundation/puddle rules remain authoritative.
+ const depth=smooth((density-.22)/.67)*(1.08+.53*roll),shoulder=smooth((access-.39)/.99),coast=smooth(coastInteriorDistance(x,z,cells)/1.25);
+ return depth*shoulder*coast*(c.born!==undefined?.25:1);
 }
 function yAt(x,z,cells,seed){
  const cx=Math.floor(x/TILE+.5),cz=Math.floor(z/TILE+.5),c=get(cells,cx,cz);
  const b=noise(x*.81,z*.81,seed+59),a=noise(x*.33,z*.33,seed+22),broad=noise(x*.29,z*.29,seed+389);
  const [track,rut]=c?route(x,z,roadsFor(c,cells,seed)):[0,0];
  const shoulder=c?DIR.reduce((n,[dx,dz])=>get(cells,c.x+dx,c.y+dz)?n:Math.max(n,clamp((dx*(x-c.x*TILE)+dz*(z-c.y*TILE)-.92)/1.08)),0):0;
- const knoll=noise(x*.185+2.7,z*.185-1.3,seed+30021),cut=noise(x*.30,z*.30,seed+5431);
- const ridge=Math.pow(Math.max(0,1-Math.abs(cut-.60)*3.35),2)*smooth((knoll-.30)/.40)*1.65*(1-.67*track);
- const main=relief(x,z,seed)+ridge,micro=(a-.5)*.095+(b-.5)*.035+shoulder*(.04+.12*broad);
- let y=main+micro*(1-.85*track)-rut*.056;
+ const knoll=noise(x*.125+2.7,z*.155-1.3,seed+30021),cut=noise(x*.19+z*.045,z*.135,seed+5431),erosion=noise(x*.37,z*.29,seed+8605);
+ // Rounded maritime hills and shallow eroded ditches among the paths,
+ // rather than a narrow ridge function that builds near-vertical wedges.
+ const hump=smooth((knoll-.29)/.52)*smooth((1-Math.abs(cut-.57)*2.25))*1.30;
+ const ditch=smooth((.39-erosion)/.31)*.25;
+ const ridge=(hump-ditch)*(1-.72*track);
+ const main=landElevation(x,z,cells,seed)+ridge*(.56+.44*smooth(coastInteriorDistance(x,z,cells)/4)),micro=(a-.5)*.095+(b-.5)*.035+shoulder*(.04+.12*broad);
+ let y=main+micro*(1-.85*track)-rut*.056+landfillRelief(x,z,cells,seed);
  // Each puddle's concave bed and its level are independent of triangle
  // noise; gently taper back to the true hillside beyond the rim.
  const patch=getBasin(c,cells,seed),dist=basinDist(x,z,patch);
@@ -184,6 +229,8 @@ function nearestLot(cells,x,z){
 function hexTopology(cells,seed){
  let cached=hexTopoCache.get(cells);if(cached?.seed===seed)return cached;
  const hex=new Map(),groups=new Map(),candidates=new Set();
+ const count=Math.max(1,cells.size),center=[...cells.values()].reduce((v,c)=>[v[0]+c.x*TILE/count,v[1]+c.y*TILE/count],[0,0]);
+ const angle=H(43,87,seed+3321)*Math.PI,ax=Math.cos(angle),az=Math.sin(angle);
  for(const c of cells.values()){
    const x=c.x*TILE,z=c.y*TILE,q0=Math.floor((x-5)/(HEX_R*1.5)),q1=Math.ceil((x+5)/(HEX_R*1.5));
    for(let q=q0;q<=q1;q++){const r0=Math.floor((z-5)/(HEX_R*Math.sqrt(3))-q*.5),r1=Math.ceil((z+5)/(HEX_R*Math.sqrt(3))-q*.5);for(let r=r0;r<=r1;r++)candidates.add(hexKey(q,r));}
@@ -197,34 +244,27 @@ function hexTopology(cells,seed){
   const reach=HEX_R+.39+(c.born!==undefined?.08+.18*bend:.15+1.10*smooth((broad-.20)/.67)+.30*bend);
   if(dist<=reach)hex.set(key,{q,r,x,z,c,ring:0});
  }
- // Expand the exact hex union into a continuous natural sloping coast.
- // Ring 2's outer boundary is the real mean sea level, and ring 3 is its
- // submerged toe. Overlaps/concave coves are resolved by a single set.
+ // Select a continuous coastal reach from physical terrain rather than two
+ // rigid offset bands. Wider beaches occupy low coves, taller exposed
+ // crags receive long weathered talus slopes. A flood-fill ensures only
+ // connected hexes enter the mantle; no disconnected square appendages.
  let frontier=[...hex.values()];
- for(let ring=1;ring<=2;ring++){
+ for(let step=1;step<=6&&frontier.length;step++){
   const next=[];
   for(const h of frontier)for(const [dq,dr] of HEX_DIR){
     const q=h.q+dq,r=h.r+dr,key=hexKey(q,r);if(hex.has(key))continue;
-    const [x,z]=hexXY(q,r),{c}=nearestLot(cells,x,z);if(!c)continue;
-    const width=noise(x*.11+5.3,z*.11-9.7,seed+99081),ragged=noise(x*.28,z*.28,seed+9137);
-    // Variable coastal reach: exposed high headlands get wider talus
-    // fields, narrow eroded banks have only one ring. Adjacent shoreline
-    // sectors taper together instead of repeating three concrete steps.
-    if(ring===2&&width+.20*ragged<.38)continue;
-    const item={q,r,x,z,c,ring};hex.set(key,item);next.push(item);
+    const [x,z]=hexXY(q,r),{c,dist}=nearestLot(cells,x,z);if(!c)continue;
+    const width=noise(x*.085+5.3,z*.085-9.7,seed+99081),ragged=noise(x*.23,z*.23,seed+9137);
+    const elevation=relief(x,z,seed);
+    const ox=x-center[0],oz=z-center[1],len=Math.hypot(ox,oz)||1;
+    const axis=Math.abs((ox*ax+oz*az)/len),shape=(axis*axis-.50)*1.60+noise(x*.07+1.3,z*.07,seed+8303)*.55;
+    const reach=clamp(3.22+1.95*smooth((width-.21)/.64)+.34*elevation+.42*(ragged-.5)+shape,3.4,7.2);
+    if(step>1&&dist>reach)continue;
+    const item={q,r,x,z,c,ring:step===1?1:2};hex.set(key,item);next.push(item);
   }
   frontier=next;
  }
- // Additional broad shallow headland lobes, selected coherently; only
- // where two adjacent second-tier hexes support the new shelf.
- const broad=[];
- for(const h of hex.values())if(h.ring===2)for(const [dq,dr] of HEX_DIR){
-  const q=h.q+dq,r=h.r+dr,key=hexKey(q,r);if(hex.has(key))continue;
-  const [x,z]=hexXY(q,r),{c}=nearestLot(cells,x,z);
-  if(c&&noise(x*.11+5.3,z*.11-9.7,seed+99081)>.66&&HEX_DIR.filter(([a,b])=>hex.get(hexKey(q+a,r+b))?.ring===2).length>=2)broad.push({q,r,x,z,c,ring:2});
- }
- for(const h of broad)hex.set(hexKey(h.q,h.r),h);
- // Add submerged toe along the entire real boundary regardless of width.
+ // Add submerged toe along the actual irregular boundary.
  for(const h of [...hex.values()])for(const [dq,dr] of HEX_DIR){
   const q=h.q+dq,r=h.r+dr,key=hexKey(q,r);if(hex.has(key))continue;
   const [x,z]=hexXY(q,r),{c}=nearestLot(cells,x,z);if(c)hex.set(key,{q,r,x,z,c,ring:3});
@@ -234,21 +274,78 @@ function hexTopology(cells,seed){
  }
  cached={seed,hex,groups};hexTopoCache.set(cells,cached);return cached;
 }
-// Boundary edges use the very same subdivided hex vertices as the physical
-// mesh. This is also the waterline used by the atmosphere and ocean shader.
-export function coastlineSegments(land,seed,upper=false){
- const cells=new Map(land.map(c=>[hexKey(c.x,c.y),c])),{hex}=hexTopology(cells,seed),limit=upper?0:2,segments=[];
- for(const h of hex.values()){
+// Shoreline smoothing uses the actual directed hex boundary, not a painted
+// polygon. The shared displacement is carried into nearby triangles so
+// scalloped hex corners become continuous eroded rock curves without
+// opening seams in the physical mesh.
+function rawBoundary(topology,limit,seed){
+ const segments=[];
+ for(const h of topology.hex.values()){
   if(h.ring>limit)continue;
   for(let k=0;k<6;k++){
-   const [dq,dr]=HEX_DIR[k],n=hex.get(hexKey(h.q+dq,h.r+dr));if(n&&n.ring<=limit)continue;
-   for(let s=0;s<HEX_N;s++){
-    const p=hexVertex(h,k,HEX_N-s,s),q=hexVertex(h,k,HEX_N-s-1,s+1);
-    segments.push({a:physicalXZ(...p,seed),b:physicalXZ(...q,seed)});
+   const [dq,dr]=HEX_DIR[k],n=topology.hex.get(hexKey(h.q+dq,h.r+dr));if(n&&n.ring<=limit)continue;
+   for(let j=0;j<HEX_N;j++){
+    const p=hexVertex(h,k,HEX_N-j,j),q=hexVertex(h,k,HEX_N-j-1,j+1);
+    segments.push({p,q,a:physicalXZ(...p,seed),b:physicalXZ(...q,seed)});
    }
   }
  }
  return segments;
+}
+function roundedShore(topology,seed){
+ if(topology.rounded)return topology.rounded;
+ const edges=rawBoundary(topology,2,seed),nodes=new Map(),bins=new Map(),BIN=1.15;
+ for(const {p,q,a,b} of edges){
+  const A=hexKey(...p),B=hexKey(...q);
+  if(!nodes.has(A))nodes.set(A,{a,neighbors:new Set()});
+  if(!nodes.has(B))nodes.set(B,{a:b,neighbors:new Set()});
+  nodes.get(A).neighbors.add(B);nodes.get(B).neighbors.add(A);
+ }
+ for(const node of nodes.values())node.pos=node.a.slice();
+ // Six-sided outlines are naturally bowed, with a long rounded curvature
+ // instead of a direct staircase. Cap displacements to keep the nearby
+ // physical cells from folding; every shared corner uses one value.
+ for(let step=0;step<8;step++){
+  const next=new Map();
+  for(const [key,node] of nodes){
+   if(node.neighbors.size!==2){next.set(key,node.pos);continue;}
+   const [a,b]=[...node.neighbors].map(k=>nodes.get(k).pos);
+   const x=node.pos[0]*.50+(a[0]+b[0])*.25,z=node.pos[1]*.50+(a[1]+b[1])*.25;
+   const dx=x-node.a[0],dz=z-node.a[1],L=Math.hypot(dx,dz),cap=.31+.14*noise(node.a[0]*.15,node.a[1]*.15,seed+48913),f=Math.min(1,cap/(L||1));
+   next.set(key,[node.a[0]+dx*f,node.a[1]+dz*f]);
+  }
+  for(const [key,pos] of next)nodes.get(key).pos=pos;
+ }
+ for(const node of nodes.values()){
+  node.dx=node.pos[0]-node.a[0];node.dz=node.pos[1]-node.a[1];
+  const key=hexKey(Math.floor(node.a[0]/BIN),Math.floor(node.a[1]/BIN));if(!bins.has(key))bins.set(key,[]);bins.get(key).push(node);
+ }
+ const contour=edges.map(({p,q})=>({a:nodes.get(hexKey(...p)).pos,b:nodes.get(hexKey(...q)).pos}));
+ topology.rounded={nodes,bins,contour};return topology.rounded;
+}
+function coastXZ(i,j,topology,seed){
+ const rounded=roundedShore(topology,seed),key=hexKey(i,j),node=rounded.nodes.get(key);if(node)return node.pos;
+ const [x,z]=physicalXZ(i,j,seed),cx=Math.floor(x/1.15),cz=Math.floor(z/1.15);let dx=0,dz=0,w=0,best=Infinity;
+ for(let v=cz-1;v<=cz+1;v++)for(let u=cx-1;u<=cx+1;u++)for(const a of rounded.bins.get(hexKey(u,v))||[]){
+   const d=Math.hypot(x-a.a[0],z-a.a[1]);if(d>1.20)continue;
+   const f=1/Math.max(.04,d*d);dx+=a.dx*f;dz+=a.dz*f;w+=f;best=Math.min(best,d);
+ }
+ if(!w)return [x,z];
+ const taper=(1-smooth(best/1.20))*.88;
+ return [x+dx/w*taper,z+dz/w*taper];
+}
+function distanceToCoast(x,z,contour){
+ let d2=Infinity;
+ for(const {a,b} of contour){
+   const vx=b[0]-a[0],vz=b[1]-a[1],t=clamp(((x-a[0])*vx+(z-a[1])*vz)/(vx*vx+vz*vz||1)),u=x-a[0]-vx*t,v=z-a[1]-vz*t;
+   d2=Math.min(d2,u*u+v*v);
+ }
+ return Math.sqrt(d2);
+}
+export function coastlineSegments(land,seed,upper=false){
+ const cells=new Map(land.map(c=>[hexKey(c.x,c.y),c])),topology=hexTopology(cells,seed);
+ if(!upper)return roundedShore(topology,seed).contour;
+ return rawBoundary(topology,0,seed).map(({p,q})=>({a:coastXZ(...p,topology,seed),b:coastXZ(...q,topology,seed)}));
 }
 export const upperCoastlineSegments=(land,seed)=>coastlineSegments(land,seed,true);
 // Exact triangulation of every physical hex. Barycentric subdivisions
@@ -259,7 +356,7 @@ function hexMesh(cells,seed){
  const topology=hexTopology(cells,seed),vertices=new Map(),groups=new Map(),bins=new Map(),BIN=2;
  function vtx(h,k,i,j){
   const [a,b]=hexVertex(h,k,i,j),key=hexKey(a,b);let v=vertices.get(key);
-  if(!v){const [x,z]=physicalXZ(a,b,seed);v={p:[x,0,z],min:h.ring,max:h.ring};vertices.set(key,v);}
+  if(!v){const [x,z]=coastXZ(a,b,topology,seed);v={p:[x,0,z],min:h.ring,max:h.ring};vertices.set(key,v);}
   else{v.min=Math.min(v.min,h.ring);v.max=Math.max(v.max,h.ring);}
   return v;
  }
@@ -271,17 +368,29 @@ function hexMesh(cells,seed){
   }
   const rec={h,tris:tris.map(t=>t.map(v=>v.p))};group.hexes.push(rec);(h.ring===0?group.upper:group.shore).push(...rec.tris);
  }
- // Global terrain relief plus a tapered, asymmetric slope from the
- // coastline. At a ring junction the vertex belongs to both sides and thus
- // cannot split. The exposed reclaimed margin slopes into actual riprap.
+ // Single continuous slope envelope based on exact distance to the mean
+ // shoreline and nominal land, NOT a separate height formula for each
+ // hex row. It leaves all nominal lanes/foundations untouched, and carries
+ // eroded shoulders gradually into broad coves. Every boundary vertex
+ // lies on the same sea height as the atmosphere's contour.
+ const contour=roundedShore(topology,seed).contour;
  for(const {p,min,max} of vertices.values()){
-   const [x,,z]=p,{dist,c}=nearestLot(cells,x,z),base=yAt(x,z,cells,seed),n=noise(x*.68,z*.68,seed+9001),coarse=noise(x*.13,z*.13,seed+7001);
-   const shelfWidth=2.45+1.50*coarse,profile=smooth((dist-.08)/shelfWidth);
-   if(min===0){const out=smooth((dist-.08)/1.95);p[1]=Math.max(-.76,mix(base,-.89,out*(c?.born!==undefined?.36:.84)));}
-   else if(max>=3)p[1]=min<3?-1.50:-2.15-.52*n;
-   else if(min===1)p[1]=mix(Math.max(.10,base),-1.48,Math.max(.27+.1*n,profile));
-   else p[1]=mix(Math.max(.1,base),-1.50,Math.max(.72+.12*n,profile));
-
+   const [x,,z]=p,{dist,c}=nearestLot(cells,x,z),base=yAt(x,z,cells,seed);
+   if(min<3&&max>=3){p[1]=-1.50;continue;}
+   if(dist<=.00001&&min<3){p[1]=base;continue;}
+   const shore=distanceToCoast(x,z,contour);
+   if(min===3){p[1]=-1.50-Math.min(1.20,.45*shore+.12*shore*noise(x*.73,z*.73,seed+913));continue;}
+   const t=clamp(dist/(dist+shore||1)),profile=.37*t+.63*smooth(t),beach=smooth((.56-noise(x*.115+3.2,z*.115,seed+9721))/.34);
+   const ease=1-Math.pow(1-profile,1+.46*beach);
+   // Broad water-cut ledges and sediment pockets, fading to zero at
+   // both ends. Variation is continuous across hex and logical edges.
+   const splash=Math.sin(Math.PI*t),warp=noise(x*.14,z*.11,seed+2131)*2.6;
+   const strata=noise(x*.64+z*.18+warp,z*.19-warp*.52,seed+9011),gully=noise(x*.43,z*.36,seed+7613);
+   const rock=((strata-.5)*.79-(1-smooth((gully-.18)/.58))*.19)*splash*(1-.67*beach);
+   p[1]=mix(base,-1.50,ease)+rock;
+   // Land-facing surface stays above mean sea level until the actual
+   // shoreline boundary, avoiding internal false islands or foam rings.
+   p[1]=Math.max(-1.50+Math.min(.07,shore*.065),p[1]);
  }
  for(const g of groups.values())for(const t of [...g.upper,...g.shore]){
    const xs=t.map(v=>v[0]),zs=t.map(v=>v[2]);
@@ -305,7 +414,7 @@ export function terrainSurfaceTriangles(c,cells,seed){return hexMesh(cells,seed)
  * six three-segment side chains). The API is independent of logical saves. */
 export function terrainPhysicalHexes(c,cells,seed){
  return (hexMesh(cells,seed).groups.get(hexKey(c.x,c.y))?.hexes||[]).map(({h,tris})=>({
-  q:h.q,r:h.r,ring:h.ring,triangles:tris,sides:Array.from({length:6},(_,k)=>Array.from({length:HEX_N+1},(_,j)=>physicalXZ(...hexVertex(h,k,HEX_N-j,j),seed)))
+  q:h.q,r:h.r,ring:h.ring,triangles:tris,sides:Array.from({length:6},(_,k)=>Array.from({length:HEX_N+1},(_,j)=>coastXZ(...hexVertex(h,k,HEX_N-j,j),hexTopology(cells,seed),seed)))
  }));
 }
 export function sampleTerrainHeight(x,z,cells,seed){return hexSample(x,z,cells,seed)??0;}
@@ -318,6 +427,31 @@ function indexApron(cells,seed,tri){
  const xs=tri.map(p=>p[0]),zs=tri.map(p=>p[2]);
  for(let j=Math.floor(Math.min(...zs)/APRON_BIN);j<=Math.floor(Math.max(...zs)/APRON_BIN);j++)for(let i=Math.floor(Math.min(...xs)/APRON_BIN);i<=Math.floor(Math.max(...xs)/APRON_BIN);i++){
   const key=hexKey(i,j);if(!a.bins.has(key))a.bins.set(key,[]);a.bins.get(key).push(tri);
+ }
+}
+// Individual maritime outcrops are continuous irregular rock masses with
+// rounded weathered shoulders and staggered strata. Their base samples the
+// actual sloping terrain at every vertex; cap and flanks are also indexed
+// for off-grid cargo/rope support. No detached decorative boulders hover.
+function crag(B,x,z,rx,rz,rise,angle,r,cells,seed){
+ const n=10+Math.floor(r()*4),phase=r()*TAU,A=[],M=[],U=[],T=[],tones=['#716c60','#747368','#62675f','#69645a','#7b7262','#595e57'];
+ const center=hexSample(x,z,cells,seed)??-2.65,co=Math.cos(angle),si=Math.sin(angle);
+ const pos=(u,v,lift)=>{const X=x+co*u-si*v,Z=z+si*u+co*v;return [X,(hexSample(X,Z,cells,seed)??-2.65)+lift,Z];};
+ for(let k=0;k<n;k++){
+  const a=phase+k*TAU/n,f=.78+.22*r(),u=Math.cos(a)*rx*f,v=Math.sin(a)*rz*f;
+  A.push(pos(u,v,-.10-rise*.12));
+  M.push(pos(u*(.86+.12*r()),v*(.87+.11*r()),rise*(.22+.19*r())));
+  U.push(pos(u*(.60+.14*r())+.035*rx,v*(.58+.18*r()),rise*(.56+.19*r())));
+  T.push(pos(u*(.31+.18*r())+.07*rx,v*(.30+.16*r()),rise*(.79+.15*r())));
+ }
+ const face=(p,q,v,tone)=>{B.tri('rock',p,q,v,tone);indexApron(cells,seed,[p,q,v]);};
+ const cap=[x+.05*rx*co,center+rise*.96,z+.05*rx*si],base=choice(r,tones);
+ for(let k=0;k<n;k++){
+  const j=(k+1)%n,side=k%3===0?choice(r,tones):base,tone=k%4===1?'#595e55':side;
+  face(A[k],A[j],M[j],side);face(A[k],M[j],M[k],side);
+  face(M[k],M[j],U[j],tone);face(M[k],U[j],U[k],side);
+  face(U[k],U[j],T[j],side);face(U[k],T[j],T[k],side);
+  face(T[k],T[j],cap,k%4===0?choice(r,tones):base);
  }
 }
 export function sampleApronHeight(x,z,cells,seed){
@@ -348,8 +482,8 @@ export function sampleCrawlerHeight(x,z,cells,seed){
 // spine, bent tips, and folded width; shoots stay rooted while density and
 // height reflect the persistent weed hazard and the local puddle moisture.
 function tuft(B,x,y,z,r,strength,wet,overgrown,burn=0){
- const stemColors=burn>.30?['#51483b','#494638','#444839','#5a5141']:wet?['#596041','#535d42','#65664b','#404c38']:['#646148','#58604a','#515943','#68664a'];
- const leafColors=burn>.30?['#63523b','#5c573c','#4b4b34','#7a674b']:wet?['#626e46','#5c6948','#46563b','#80784e']:['#646a48','#747353','#515c42','#85734d'];
+ const stemColors=burn>.30?['#51483b','#494638','#444839','#5a5141']:wet?['#596848','#536742','#657552','#40543a']:['#69674a','#60714d','#556547','#747355'];
+ const leafColors=burn>.30?['#63523b','#5c573c','#4b4b34','#7a674b']:wet?['#647b4f','#5c704c','#46633f','#858251']:['#71804f','#807959','#526942','#8b7950'];
  const count=Math.max(5,Math.floor((overgrown?10+Math.floor(strength*6):6+Math.floor(strength*6))*(liteVisual?.74:1))),scale=overgrown?.26+.26*strength:.14+.27*strength;
  const base=[x,y,z];
  function frond(a,h,reach,w,col){
@@ -400,7 +534,7 @@ function drawTracks(B,ground,roads,seed,c,deck){
    for(let j=0;j<n;j++){
     const r=H(edge[0]*31+flank+j*73,edge[1]*19+j*7,seed+edge[2]),t=j===0?-.020:j/n,t1=j===n-1?1+.085/Math.max(.4,len):(j+1)/n;
     const center=point((t+t1)*.5,off),base=terrainTone(center[0],center[1],seed,c,[],null),value=parseInt(base.slice(1,3),16);
-    const taper=roads.length===1?smooth((t+.066)/.22):1;
+    const taper=roads.filter(r=>r.wear>.09).length===1?smooth((t+.066)/.22):1;
     const shade=(deck?72:value)-(deck?17:23)*wear*taper+(r-.5)*11,ww=w*(.60+.65*r)*(.22+.78*taper);
     // Muted irregular clods ONLY augment the continuous physical rut. Gaps
     // and scuffed edges reveal the soil between individual tread impressions.
@@ -427,7 +561,7 @@ function drawTracks(B,ground,roads,seed,c,deck){
 export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
  const a=Number.isFinite(yaw)?yaw:r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(tilt),st=Math.sin(tilt);
  const P=([u,h,v])=>{const Y=h*ct-v*st,V=h*st+v*ct;return [x+size*(u*co-V*si),y+size*Y,z+size*(u*si+V*co)];};
- const oxide=burn>.45?'#493d33':choice(r,['#815c41','#806751','#72786a','#62645a','#667376']);
+ const oxide=burn>.45?'#493d33':choice(r,['#82604b','#846b53','#7c8076','#6f7776','#667e87','#495f6c','#7e9090','#a19e8c','#7e776e']);
  const trim=burn>.45?'#35332c':'#77766a',dark='#333c39',rubber='#242b29',black='#202623';
  function solid(k,A,C,col){const pts=[...A,...C],mid=pts.reduce((a,b)=>a.map((v,i)=>v+b[i]/pts.length),[0,0,0]);
   const polygon=pp=>{const u=pp[1].map((n,i)=>n-pp[0][i]),v=pp[2].map((n,i)=>n-pp[0][i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],p=pp.reduce((a,b)=>a.map((v,i)=>v+b[i]/pp.length),[0,0,0]);const front=n.reduce((f,v,i)=>f+v*(p[i]-mid[i]),0);B.poly(k,(front<0?pp.slice().reverse():pp).map(P),col);};
@@ -465,7 +599,7 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
   for(let j=0;j<3;j++)box(-.24,.067+j*.074,.229,.48,.023,.025,dark);
   for(const u of [-.171,.171])rod([u,.015,.22],[u,.321,.23],.017,dark,4);
  }else if(type===8){ // torn synthetic refuse sack, folded seam and knotted neck
-  const tone=burn>.45?'#34312b':choice(r,['#393d32','#45493e','#505347','#3e4946','#555344']),n=8;
+  const tone=burn>.45?'#34312b':choice(r,['#41473d','#4d5147','#5e6761','#48656e','#586a81','#898e85','#b3b0a3']),n=8;
   const A=[],M=[],C=[];for(let j=0;j<n;j++){const a=j*TAU/n,k=.79+r()*.18;
     A.push([Math.cos(a)*.25*k,.018,Math.sin(a)*.20*k]);M.push([Math.cos(a)*.30*k,.14+r()*.045,Math.sin(a)*.24*k]);
     C.push([Math.cos(a)*.17*k+.023,.24+r()*.052,Math.sin(a)*.12*k-.024]);}
@@ -479,7 +613,7 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
   for(let i=0;i<6;i++)rod([-.24+i*.07,.10,.227],[-.24+i*.07,.19,.224],.012,trim,3,'detail');
   const p0=[-.36,.05,-.22],p1=[-.22,.33,-.22],p2=[.21,.28,-.23],p3=[.37,.09,-.21];B.poly('metal',[p0,p1,p2,p3].map(P),choice(r,['#77796d','#706b59','#626a61']));
  }else if(type===10){ // torn tarpaulin and sheet fragments, low noninteractive litter
-  const A=[[-.39,.012,-.18],[-.16,.034,-.27],[.16,.025,-.17],[.40,.014,.02],[.22,.06,.22],[-.16,.045,.28],[-.37,.011,.12]],center=[-.02,.087,.015],tone=burn>.45?'#4a4034':choice(r,['#555a4c','#716957','#474f49','#555747']);
+  const A=[[-.39,.012,-.18],[-.16,.034,-.27],[.16,.025,-.17],[.40,.014,.02],[.22,.06,.22],[-.16,.045,.28],[-.37,.011,.12]],center=[-.02,.087,.015],tone=burn>.45?'#4a4034':choice(r,['#65736c','#7a807e','#8f9a8e','#525f6d','#557885','#45636f','#9d9b88','#c1beb0']);
   for(let j=0;j<A.length;j++)B.tri('detail',P(center),P(A[j]),P(A[(j+1)%A.length]),j%3===0?'#5e5a49':tone);
   rod(A[2],center,.008,'#78715f',3,'detail');rod(A[5],center,.008,'#343b35',3,'detail');
  }else if(type===11){ // crushed short cans, snapped cable and industrial bottle
@@ -519,23 +653,23 @@ function wasteType(entry,r){
 function drawHeap(B,c,cells,seed){
  const x=c.x*TILE,z=c.y*TILE,entries=[c.pile,...(c.pile.more||[])];
  const actual=entries.filter(Boolean),headFuel=clamp(c.pile.fuel??1),mass=actual.reduce((n,q)=>n+Math.max(.12,clamp(q.fuel??1))*(.45+.55*headFuel),0);
- const visible=actual.slice(0,8),scale=clamp(Math.sqrt(mass),.42,2.62),radius=clamp(.39+scale*.52,.53,1.59),height=clamp(.15+Math.pow(mass,.83)*.30,.20,1.47);
+ const visible=actual.slice(0,8),scale=clamp(Math.sqrt(mass),.42,2.62),radius=clamp(.39+scale*.52,.53,1.59),height=clamp(.19+Math.pow(mass,.83)*.35,.22,1.72);
  const r=rand(c.x,c.y,seed+345032),angle=r()*TAU,CX=x+(r()-.5)*.16,CZ=z+(r()-.5)*.16;
- const burn=clamp(Math.max(c.fire||0,1-headFuel)),palette=burn>.48?['#34342d','#40392f','#4b4032','#48453b','#363e38']:['#45493f','#5a5546','#565e55','#65503c','#4b5046','#4b554e','#70614d'];
+ const burn=clamp(Math.max(c.fire||0,1-headFuel)),palette=burn>.48?['#34342d','#40392f','#4b4032','#48453b','#363e38']:['#555b56','#5e6059','#697773','#6c6659','#4d585b','#616967','#8b8b7d'];
  const core=[];
  function face(a,b,d,col){
-   B.tri('detail',a,b,d,col);core.push([a,b,d]);
+   B.tri('landfill',a,b,d,burn>.48?'#94877a':'#e4e0d5');core.push([a,b,d]);
    // Compressed refuse is not homogeneous stone: broken sheet edges,
    // oxide patches, torn dark polymer and circuit flakes cover its facets.
    // All tiny pieces are fixed to the actual sloping side, not floating.
-   const fragments=liteVisual?3:5;
+   const fragments=liteVisual?5:7;
    for(let k=0;k<fragments;k++){
     const u=.12+r()*.57,v=.07+r()*(.81-u),span=.06+r()*.17;
     const P=(j,l,h=.008)=>[a[0]+(b[0]-a[0])*j+(d[0]-a[0])*l,a[1]+(b[1]-a[1])*j+(d[1]-a[1])*l+h,a[2]+(b[2]-a[2])*j+(d[2]-a[2])*l];
     const U=Math.min(.86-v,u+span),V=Math.min(.90-U,v+span*.72);
     if(U<=u||V<=v)continue;
     const p0=P(u,v),p1=P(U,v+.009),p2=P(U-.012,V,.021),p3=P(u+.01,V);
-    const shard=burn>.45?choice(r,['#333a33','#413d34','#514537','#62513e']):choice(r,['#323b37','#71614d','#655b4d','#777568','#715038','#444b44','#53605a']);
+    const shard=burn>.45?choice(r,['#333a33','#413d34','#514537','#62513e']):choice(r,['#3d4646','#71614d','#647c82','#a5a79d','#714e37','#667789','#bac0b5','#556b75','#8e8f87','#7c9297']);
     B.tri('metal',p0,p1,p2,shard);B.tri('metal',p0,p2,p3,shard);
    }
  }
@@ -603,18 +737,18 @@ function drawHeap(B,c,cells,seed){
  // accumulated mass. It is part of this same load pile, not new inventory.
  // Long plates and torn polymer drape over the compressed faces. This
  // breaks up the underlying core into a dense irregular junk silhouette.
- const skins=Math.min(liteVisual?11:15,Math.ceil(mass*(liteVisual?2.4:2.8)));
+ const skins=Math.min(liteVisual?15:20,Math.ceil(mass*(liteVisual?3.2:4.2)));
  for(let i=0;i<skins;i++){
    const rr=rand(c.x,c.y,seed+55213+i*801),a=angle+i*2.399963,R=radius*(.47+.36*rr()),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
    if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.46)continue;
    const Y=heapY(U,V),sz=.67+rr()*.44;
-   scrapObject(B,U,Y-.045,V,rr,sz,choice(rr,[4,4,7,9,10]),burn,(rr()-.5)*.62);
+   scrapObject(B,U,Y-.045,V,rr,sz,choice(rr,[4,7,9,10,10,12,13]),burn,(rr()-.5)*.62);
  }
- const fringe=Math.min(liteVisual?16:20,Math.ceil(mass*(liteVisual?3.6:4.2)));
+ const fringe=Math.min(liteVisual?22:28,Math.ceil(mass*(liteVisual?4.4:5.6)));
  for(let i=0;i<fringe;i++){
   const rr=rand(c.x,c.y,seed+33859+i*1823),a=angle+i*2.399963,R=radius*(1.02+rr()*.16),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
   if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.71)continue;
-  const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11]),burn,(rr()-.5)*.16);
+  const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11,12,13]),burn,(rr()-.5)*.16);
  }
 }
 function shelterDistance(x,z,s){
@@ -731,15 +865,19 @@ function damageTone(x,z,seed,c){
  return {hurt,fire,char};
 }
 function terrainTone(x,z,seed,c,roads,b){
- const s=noise(x*.21,z*.21,seed+389),s2=noise(x*.62,z*.62,seed+71),s3=noise(x*4.7,z*4.7,seed+139),[road,rut]=route(x,z,roads);
- const deposit=noise(x*.38+3.1,z*.38-8.4,seed+801),edgeMoist=1-smooth((basinDist(x,z,b)-.78)/.84);
- const wet=clamp((.73-s*.53-s2*.28)*1.70+rut*.25+edgeMoist*.32+deposit*.09);
- const damp=wet*.85,grit=s3*(1-road)*.9;
- const acid=clamp(c.contamination||0),{hurt:dead,char}=damageTone(x,z,seed,c);
- const moss=clamp((noise(x*.49,z*.49,seed+678)-.36)*2.1)*(.12+(c.weeds||.03)*.79)*(1-road)*1.3;
- const salt=clamp((deposit-.58)*2.4)*(1-wet)*(1-road)*.9,stain=clamp((.47-deposit)*2.6)*(c.pile?.65:.30)*(1-road);
- const mottled=.70+.30*noise(x*2.1,z*2.1,seed+441);const base=mix(73,97,s)+grit*7-damp*27-edgeMoist*9-road*5*mottled-rut*13*mottled-dead*12-char*30+salt*11-stain*15;
- return rgb(base+5+acid*7-moss*12+char*4+stain*9,base+4+acid*8+moss*10-stain*4,base-3+wet*7-acid*3-moss*14-char*3-stain*5);
+ const s=noise(x*.17,z*.17,seed+389),s2=noise(x*.62,z*.62,seed+71),s3=noise(x*3.7,z*3.7,seed+139),[road,rut]=route(x,z,roads);
+ const deposit=noise(x*.27+3.1,z*.27-8.4,seed+801),edgeMoist=1-smooth((basinDist(x,z,b)-.78)/.84);
+ const wet=clamp((.70-s*.48-s2*.29)*1.65+rut*.26+edgeMoist*.32+deposit*.09),{hurt:dead,char}=damageTone(x,z,seed,c),acid=clamp(c.contamination||0);
+ // Broad continuous ecological patches pass through physical hex boundaries.
+ // Lichen and green salt brush, gray sediment/bedrock, ochre compacted soil:
+ // no random colour step at each logical or physical cell.
+ const reach=accessDistance(x,z,c,roads),slopepatch=noise(x*.105+8.6,z*.105-5.2,seed+91307),strata=noise(x*.31+3.5,z*.31-11.6,seed+27839),fine=noise(x*1.26,z*1.26,seed+931);
+ const green=smooth((slopepatch*.58+strata*.28+fine*.14-.30)/.42)*(.48+.48*(c.weeds||0))*(1-road)*(1-clamp(wet*.22))*(1-char),stone=smooth((s*.52+s2*.29+(1-deposit)*.19-.46)/.38)*(1-green*.85)*(1-road*.90);
+ const oldLane=c.road||c.t>=0?.38:0,open=(1-smooth((reach-.30)/.88))*oldLane,track=clamp(Math.max(open,road*1.24));
+ const dark=wet*22+edgeMoist*8+dead*12+char*32,grit=(s3-.5)*12+(fine-.5)*5;
+ let red=88+18*stone-24*green+9*track,gr=83+18*stone+17*green-6*track,blue=70+24*stone-17*green-21*track;
+ red+=deposit*8+acid*6-dark+grit-rut*9;gr+=deposit*2+acid*8-dark+grit-rut*10;blue+=wet*7-dark+grit-rut*11;
+ return rgb(red,gr,blue);
 }
 export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  const x=c.x*TILE,z=c.y*TILE,R=rand(c.x,c.y,seed+913),deck=c.born!==undefined,ns=DIR.map(([dx,dz])=>get(cells,c.x+dx,c.y+dz));
@@ -752,7 +890,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  const group=hexMesh(cells,seed).groups.get(hexKey(c.x,c.y)),groundTris=group?.upper||[];
  for(const {h,tris} of group?.hexes||[]){
   if(h.ring!==0)continue;
-  const patch=H(h.q,h.r,seed+55119),rough=noise(h.x*.43,h.z*.43,seed+3821);
+  const patch=noise(h.x*.39,h.z*.39,seed+55119);
   // Physical hex cells are subtly distinguished by strata/compacted
   // aggregate rather than outlined with artificial grid lines.
   for(const tri of tris){
@@ -761,8 +899,13 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     const {hurt,char}=damageTone(cx,cz,seed,c),rust=clamp((noise(cx*.94,cz*.94,seed+1288)-.44)*3)*hurt,oxide=clamp(noise(cx*2.3,cz*2.3,seed+1197)-.31)*rust;
     const col=rgb(72+patch*11+rust*23-char*26,72+patch*9-rust*11-char*29,65+patch*8-oxide*22-char*26);B.tri('metal',...tri,col);
    }else{
-    const tone=terrainTone(cx,cz,seed,c,roads,b),v=[1,3,5].map(i=>parseInt(tone.slice(i,i+2),16)),d=(patch-.5)*5+(rough-.5)*4;
-    B.tri('soil',...tri,rgb(v[0]+d,v[1]+d,v[2]+d));
+    const [a,d,e]=tri,A=d.map((v,i)=>v-a[i]),D=e.map((v,i)=>v-a[i]),n=[A[1]*D[2]-A[2]*D[1],A[2]*D[0]-A[0]*D[2],A[0]*D[1]-A[1]*D[0]],steep=1-Math.abs(n[1])/(Math.hypot(...n)||1);
+    // Naturally exposed off-grid slopes are weathered stone. This avoids
+    // smearing the same soil texture down a sheer face or coloring a lot.
+    if(steep>.12&&!get(cells,Math.round(cx/TILE),Math.round(cz/TILE))&&nearestLot(cells,cx,cz).dist>.35){
+     const mineral=noise(cx*.27,cz*.27,seed+8511),seam=noise(cx*.83+4.5,cz*.83-2.1,seed+14453),lichen=noise(cx*.17+7.2,cz*.17,seed+9021),v=79+mineral*30+(seam-.5)*18;
+     B.tri('rock',...tri,rgb(v+lichen*8,v+lichen*4,v-lichen*7));
+    }else B.tri('soil',...tri,terrainTone(cx,cz,seed,c,roads,b));
    }
   }
  }
@@ -800,25 +943,50 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     else stone(B,X,Y-.012,Z,m*1.35,m*.33,m*.85,rr,choice(rr,PEBBLE),'detail');
    }
  }
- // A continuous staggered hex mantle, not a vertical square extrusion.
- // Lower cells share the exact upper vertex and continue through submerged
- // basalt. The outer waterline is computed directly from the same lattice.
+ // Continuous maritime rock and shingle: altitude, slope and coherent
+ // geologic strata determine material, not axial row labels. Exposed slopes
+ // receive interlocking large outcrops; quiet coves receive washed pebbles.
  for(const {h,tris} of group?.hexes||[]){
-  if(h.ring===0)continue;
-  const rr=rand(h.q,h.r,seed+77931),bedrock=noise(h.x*.22,h.z*.22,seed+913);
-  for(const tri of tris){
-   const X=tri.reduce((n,p)=>n+p[0]/3,0),Z=tri.reduce((n,p)=>n+p[2]/3,0),Y=tri.reduce((n,p)=>n+p[1]/3,0),layer=noise(X*.45,Z*.45,seed+11355),d=(layer-.5)*9;
+  if(h.ring===0&&nearestLot(cells,h.x,h.z).dist<.95)continue;
+  const rr=rand(h.q,h.r,seed+77931),bedrock=noise(h.x*.14+h.z*.045,h.z*.15,seed+913),beach=noise(h.x*.115+3.2,h.z*.115,seed+9721);
+  if(h.ring!==0)for(const tri of tris){
+   const X=tri.reduce((n,p)=>n+p[0]/3,0),Z=tri.reduce((n,p)=>n+p[2]/3,0),Y=tri.reduce((n,p)=>n+p[1]/3,0);
+   const [a,b,d]=tri,u=b.map((v,i)=>v-a[i]),v=d.map((v,i)=>v-a[i]),nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0],slope=1-Math.abs(ny)/(Math.hypot(nx,ny,nz)||1);
+   const warp=noise(X*.14,Z*.11,seed+2131)*2.6,layer=noise(X*.64+Z*.18+warp,Z*.19-warp*.52,seed+9011),dye=(layer-.5)*18;
    const base=terrainTone(X,Z,seed,c,roads,null),tone=[1,3,5].map(i=>parseInt(base.slice(i,i+2),16));
-   const wet=smooth((Y+1.53)/2.40),value=mix(42,69,wet)*(.89+.20*bedrock);
-   B.tri('rock',...tri,rgb(mix(value+d+2,tone[0],wet*.68),mix(value+d,tone[1],wet*.68),mix(value+d-2,tone[2],wet*.68)));
+   const dry=smooth((Y+1.6)/1.8),shingle=smooth((.58-beach)/.31)*smooth((Y+1.67)/.32)*(1-smooth((Y+.58)/1.05))*(1-smooth((slope-.18)/.48));
+   const value=mix(50,91,dry)*(.88+.22*bedrock),ledge=smooth((bedrock-.28)/.48),rock=[value+dye+6,value+dye+3,value+dye-2];
+   const soilMix=dry*(1-ledge)*.67,gravel=[113,108,96].map((n,i)=>n*(.74+.24*dry)+dye*.55);
+   const C=rock.map((n,i)=>mix(mix(n,tone[i],soilMix),gravel[i],shingle*.82));
+   B.tri('rock',...tri,rgb(...C));
   }
-  // Massive angular shore rock, nested rubble shelves and abandoned
-  // materials are grounded on this actual slope (no floating decals).
-  if(h.ring<=2&&rr()<.33+noise(h.x*.28,h.z*.28,seed+85077)*.55){
-    const X=h.x+(rr()-.5)*.54,Z=h.z+(rr()-.5)*.54,Y=sampleTerrainHeight(X,Z,cells,seed),m=(.24+rr()*.90)*(h.ring===1?1.13:.76),solid=[];
-    stone(B,X,Y-m*.25,Z,m*(1.07+rr()*.61),m*(.42+rr()*.75),m*(.74+rr()*.48),rr,choice(rr,ROCK),'rock',solid);
-    for(const o of solid)for(const tri of o.tris)indexApron(cells,seed,tri);
-    if(h.ring===1&&rr()<.55){const X=h.x+(rr()-.5)*.7,Z=h.z+(rr()-.5)*.7,Y=sampleTerrainHeight(X,Z,cells,seed);scrapObject(B,X,Y-.04,Z,rr,.68+rr()*.67,choice(rr,[0,1,2,4,6,7,8,9,10]),.28,(rr()-.5)*.52);}
+  const X=h.x+(rr()-.5)*.68,Z=h.z+(rr()-.5)*.68,Y=hexSample(X,Z,cells,seed),gap=nearestLot(cells,X,Z).dist;if(Y===null)continue;
+  // Large connected rock tongues are concentrated coherently, not a
+  // uniform array of isolated identical polygon stones. Each crag anchors
+  // every base vertex to the true slope and supports ropes/floating cargo.
+  const hard=smooth((bedrock-.27)/.49),rocky=hard>.14&&rr()<.43+.46*hard+(h.ring===0?.12:0);
+  if(gap>.95&&rocky&&Y>-2.10&&h.ring<=3){
+   const dir=rr()*TAU,major=Math.min(.83+rr()*1.02,gap*.61),minor=major*(.56+rr()*.36),rise=(.39+rr()*.78)*(Y< -1.28?.95:1.1);
+   if(major>.40){
+     crag(B,X,Z,major,minor,rise,dir,rr,cells,seed);
+     if(rr()<.82){
+      const u=X+Math.cos(dir)*major*.72,v=Z+Math.sin(dir)*major*.72,g=nearestLot(cells,u,v).dist;
+      if(g>.92)crag(B,u,v,Math.min(major*.78,g*.56),minor*.73,rise*(.62+.18*rr()),dir+(rr()-.5)*.32,rr,cells,seed);
+     }
+   }
+  }else if(h.ring<=2&&Y>-1.43&&Y<.72&&gap>1.12){
+   // Wide low shingle coves at water level. Pebbles are a finite grouped
+   // geometry layer, darker and flatter where breaking waves wet them.
+   const count=(liteVisual?5:8)+Math.floor(rr()*4);
+   for(let k=0;k<count;k++){
+    const u=X+(rr()-.5)*1.07,v=Z+(rr()-.5)*.97,y=hexSample(u,v,cells,seed),m=.045+Math.pow(rr(),1.75)*.19;
+    if(y===null||y< -1.54||nearestLot(cells,u,v).dist<.8)continue;
+    stone(B,u,y-.008,v,m*(1.08+rr()*.43),m*(.27+rr()*.32),m*(.70+rr()*.38),rr,choice(rr,['#77786b','#696e67','#828173','#626e69','#776d5d']),'rock');
+   }
+  }
+  if(h.ring<=2&&Y>-.92&&gap>1.10&&rr()<.41){
+    const u=X+(rr()-.5)*.72,v=Z+(rr()-.5)*.72,y=hexSample(u,v,cells,seed);if(y===null)continue;
+    scrapObject(B,u,y-.04,v,rr,.61+rr()*.77,choice(rr,[0,1,2,4,6,7,8,9,10]),.28,(rr()-.5)*.48);
   }
  }
  // Reclaimed decks meet the natural rock mantle with corroded foundation
@@ -870,8 +1038,8 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     for(let k=0;k<(fringe?8:6);k++){
       const pu=u+(R()-.5)*.67,pv=v+(R()-.5)*.61,py=sampleTerrainHeight(pu,pv,cells,seed);
       if(!clearShelter(pu,pv,.66)||route(pu,pv,roads)[0]>.25||Math.abs(pu-x)>1.91||Math.abs(pv-z)>1.91||Math.min(Math.abs(pu-x),Math.abs(pv-z))<.66)continue;
-      const m=.13+Math.pow(R(),1.5)*.37;
-      stone(B,pu,py-.018,pv,m*(1.35+R()*.67),m*(.31+R()*.27),m*(.73+R()*.57),R,choice(R,ROCK),'rock',shoulderSupport);
+      const m=.13+Math.pow(R(),1.5)*.32;
+      stone(B,pu,py-.018,pv,m*(1.35+R()*.67),m*(.28+R()*.23),m*(.73+R()*.57),R,choice(R,ROCK),'rock',shoulderSupport);
     }
   }
   // Tangible damaged material collects in corners, not arbitrarily atop routes.
@@ -880,8 +1048,8 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const coast=ns.some((q,i)=>!q&&DIR[i][0]*(u-x)+DIR[i][1]*(v-z)>1.05),damp=dist<1.85,area=noise(u*.90,v*.90,seed+931);
    const hazard=clamp(c.weeds||0),burn=damageTone(u,v,seed,c).char;
    const recentlyCleared=c.lastVisit>0&&hazard<.035&&numAge(state?.age,c.lastVisit)<18;
-   const density=clamp((recentlyCleared?.03:.12)+hazard*1.13+area*.24+(coast?.15:0)+(damp?.13:0))*(1-clamp(track/.48))*(1-burn*.80);
-   if(dist<1.08||R()>density)continue;
+   const green=noise(u*.16+5.7,v*.16-4.1,seed+91307),density=clamp((recentlyCleared?.03:.09)+hazard*1.12+green*.39+area*.17+(coast?.16:0)+(damp?.12:0))*(1-clamp(track/.48))*(1-burn*.80);
+   if(dist<1.08||R()>density||accessDistance(u,v,c,roads)<.49)continue;
    const growth=clamp(.18+hazard*.83+area*.16+(damp?.11:0))*(1-.52*burn),bushy=hazard>.34||((coast||damp)&&hazard>.12)||R()<(.20+.44*hazard)*area;
    for(let k=0;k<(bushy?3:1);k++){
     const U=u+(R()-.5)*(.14+growth*.20),V=v+(R()-.5)*(.14+growth*.20);
@@ -897,7 +1065,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const damp=basinDist(U,V,b)<2.2,shore=ns.some((q,i)=>!q&&DIR[i][0]*(U-x)+DIR[i][1]*(V-z)>.8),area=noise(U*.29,V*.29,seed+931),hazard=clamp(c.weeds||0);
    const burned=damageTone(U,V,seed,c).char,cleared=c.lastVisit>0&&hazard<.035&&numAge(state?.age,c.lastVisit)<18;
    if(cleared||route(U,V,roads)[0]>.22||basinDist(U,V,b)<1.12||R()>.24+area*.27+(shore?.21:0)+(damp?.14:0)+hazard*.25||burned>.65)continue;
-   const n=3+Math.floor(R()*5),growth=clamp(.28+area*.17+hazard*.44+(damp?.08:0));
+   const n=4+Math.floor(R()*5),growth=clamp(.35+area*.19+hazard*.44+(damp?.08:0));
    for(let k=0;k<n;k++){
     const X=U+(R()-.5)*.58,Z=V+(R()-.5)*.48;
     if(!clearShelter(X,Z,.31)||Math.max(Math.abs(X-x),Math.abs(Z-z))>1.77||Math.min(Math.abs(X-x),Math.abs(Z-z))<.65||route(X,Z,roads)[0]>.25||basinDist(X,Z,b)<1.09)continue;
@@ -905,82 +1073,95 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     tuft(B,X,Y+.004,Z,R,growth*(.63+.35*R()),damp,k%3!==1,burned);
    }
   }
-  // The abandoned island is a dump, not a clean quarry. Broad coherent
-  // waste banks are generated across the actual walkable surface. A cheap
-  // faceted layer of compacted refuse anchors overlapping bent plates,
-  // torn rubber, shards, rebar and occasional recognisable appliances.
-  // None of this decorative residue enters stock, and the central paths,
-  // utility corridors, basins and shelter mouths stay clear of tall clutter.
-  const bankPalette=['#5d4f41','#705642','#4d4438','#505751','#68604f','#454b43','#60564d','#746657','#4a3e34','#737971'];
-  const metalPalette=['#987454','#935f3f','#ae9074','#566a64','#969181','#455d54','#8c7760','#4b5144','#b0a28a','#73807c'];
-  const litterSafe=(U,V,pad=.12)=>Math.max(Math.abs(U-x),Math.abs(V-z))+pad<1.88&&clearShelter(U,V,.45+pad)&&basinDist(U,V,b)>1.04+pad*.35;
-  const lane=(U,V)=>Math.min(Math.abs(U-x),Math.abs(V-z))<.63||route(U,V,roads)[0]>.21;
-  const embers=damageTone(x,z,seed,c).char;
-  for(let j=0;j<4;j++){
-   const R=rand(c.x,c.y,seed+121001+j*1031),ang=(j+.5)*Math.PI/2+(R()-.5)*.36;
-   const U=x+Math.cos(ang)*(1.53+R()*.17),V=z+Math.sin(ang)*(1.53+R()*.17);
-   const patch=noise(U*.17+3.8,V*.17-4.2,seed+801),local=noise(U*.39,V*.39,seed+31843),shore=ns.some((q,i)=>!q&&DIR[i][0]*(U-x)+DIR[i][1]*(V-z)>.68);
-   if(!litterSafe(U,V,.14)||lane(U,V)||R()<.04+(1-patch)*.10+(deck?.37:0))continue;
-   // Variable-height rubble rather than a set of identical single objects.
-   // Each edge vertex is tied to the local terrain support, avoiding floats.
-   const rx=.72+patch*.39,rz=.66+local*.39,rise=.08+.10*patch+(shore?.050:0),n=8,base=[],crest=[];
-   const rot=R()*TAU,cs=Math.cos(rot),sn=Math.sin(rot),G=(u,v,h)=>[u,sampleTerrainHeight(u,v,cells,seed)+h,v];
-   const at=(a,f)=>[U+Math.cos(a)*rx*f*cs-Math.sin(a)*rz*f*sn,V+Math.cos(a)*rx*f*sn+Math.sin(a)*rz*f*cs];
-   for(let k=0;k<n;k++){
-    const a=k*TAU/n,f=.67+R()*.37,p=at(a,f),q=at(a,f*.54);
-    // Contour is truncated at safe placement constraints, not laid over a
-    // puddle or traversable service line as a flat decal.
-    const safe=(p,h)=>{if(!litterSafe(...p,.025)||lane(...p))p=[mix(U,p[0],.48),mix(V,p[1],.48)];return G(...p,h);};
-    base.push(safe(p,-.004));crest.push(safe(q,rise*(.65+R()*.28)));
-   }
-   const crown=G(U,V,rise),faces=[];for(let k=0;k<n;k++){
-    const next=(k+1)%n,shade=choice(R,bankPalette);for(const f of [[base[k],crest[k],base[next]],[base[next],crest[k],crest[next]],[crest[k],crown,crest[next]]]){B.tri('detail',...f,shade);faces.push(f);}
-   }
-   const verts=faces.flat();shoulderSupport.push({xmin:Math.min(...verts.map(p=>p[0])),xmax:Math.max(...verts.map(p=>p[0])),zmin:Math.min(...verts.map(p=>p[2])),zmax:Math.max(...verts.map(p=>p[2])),tris:faces});
-   const heightAt=(u,v)=>{let h=sampleTerrainHeight(u,v,cells,seed);
-    for(const [a,d,e] of faces){const dx=d[0]-a[0],dz=d[2]-a[2],ex=e[0]-a[0],ez=e[2]-a[2],den=dx*ez-dz*ex;if(Math.abs(den)<1e-7)continue;
-     const f=((u-a[0])*ez-(v-a[2])*ex)/den,g=(dx*(v-a[2])-dz*(u-a[0]))/den;if(f>=0&&g>=0&&f+g<=1)h=Math.max(h,a[1]+f*(d[1]-a[1])+g*(e[1]-a[1]));}return h;};
-   // Major identifiable objects belong to distinct deposits: a snapped TV,
-   // hose and tires one place, oxidized industrial drums/rebar another.
-   // Low, half-sunken material does not become a phantom collision obstacle.
-   const family=local<.38?[0,2,5,13]:local<.65?[1,4,7,12]:[6,8,9,10],large=liteVisual?3:4;
-   for(let k=0;k<large;k++){
-    const a=R()*TAU,d=k===0?0:.22+.32*R(),u=U+Math.cos(a)*d,v=V+Math.sin(a)*d;
-    if(!litterSafe(u,v,.28)||lane(u,v))continue;
-    const type=k===0?choice(R,local<.38?[0,2]:local<.65?[1,12]:[6,9]):choice(R,family),size=(k===0?1.32+R()*.24:.70+R()*.36)*(deck?.75:1);
-    scrapObject(B,u,heightAt(u,v)-.092,v,R,size,type,Math.max(.18,embers),(R()-.5)*.13);
-   }
-   // Dominant material is a tightly overlapped mass of fractured scraps,
-   // jagged metal fragments and faded polymer. Triangles are inexpensive
-   // and use vertex-color/material batches, so this is dense on phones too.
-   const count=(liteVisual?29:39)+Math.floor(patch*17);
-   for(let k=0;k<count;k++){
-    const a=R()*TAU,f=Math.sqrt(R()),p=at(a,f*.99),u=p[0],v=p[1],size=.07+Math.pow(R(),1.6)*.28;
-    if(!litterSafe(u,v,size*.52)||lane(u,v))continue;
-    const yaw=R()*TAU,co=Math.cos(yaw),si=Math.sin(yaw),span=size*(.38+R()*.67),layer=.004+(k%4)*.004;
-    const P=(dx,dz,h)=>{const X=u+co*dx-si*dz,Z=v+si*dx+co*dz;return [X,heightAt(X,Z)+layer+h,Z];};
-    const n=5+Math.floor(R()*3),edge=[],shade=choice(R,metalPalette),kind=k%4===0?'detail':'metal',center=P((R()-.5)*size*.4,(R()-.5)*span*.4,.015+size*(.06+R()*.13));
-    for(let i=0;i<n;i++){const a=i*TAU/n+(R()-.5)*.26,rad=.48+R()*.50;edge.push(P(Math.cos(a)*size*rad,Math.sin(a)*span*rad,.002+R()*.014));}
-    for(let i=0;i<n;i++)B.tri(kind,edge[i],edge[(i+1)%n],center,i%3?shade:choice(R,[shade,shade,'#675344','#5a6057']));
-    if(k%4===0&&size>.13){B.rod('detail',edge[0],edge[Math.floor(n/2)],.009,choice(R,['#32362e','#987b5c','#6d756c']),3);}
-    if(k%8===0&&size>.19){const A=edge[1],D=edge[2],F=[A[0],A[1]-.023,A[2]],G=[D[0],D[1]-.022,D[2]];B.poly('metal',[A,D,G,F],'#4c4d42');}
-   }
-   // Larger fringe remnants bridge one pile to its neighbour rather than
-   // repeating an artificial grid of isolated compact pyramids.
-   for(let k=0;k<(liteVisual?8:12);k++){
-    const a=R()*TAU,f=.85+.36*R(),p=at(a,f),u=p[0],v=p[1],size=.34+R()*.35;
-    if(!litterSafe(u,v,.17)||lane(u,v))continue;
-    scrapObject(B,u,heightAt(u,v)-.030,v,R,size,choice(R,[4,5,7,10,11,12,13]),Math.max(.21,embers),(R()-.5)*.09);
-   }
+  // Continuous landfill. The same low-frequency deposit field is evaluated
+  // at shared physical terrain vertices, so many neighbouring tiles form
+  // one asymmetric garbage hill rather than a grid of isolated props.
+  // Only the blocked c.pile heaps below represent recoverable stock. These
+  // buried, oxidised remains are exhausted landfill; neither render nor
+  // support changes counts, deposits or the work/repair ledger.
+  const bankPalette=['#666c67','#747973','#696a62','#626e71','#716b61','#555e5d','#878b83'];
+  const chips=['#a1a49b','#8f9896','#aeb4aa','#c2c1b2','#929b9d','#637b8b','#456778','#748da2','#52646c','#a28d72','#88583b','#9c7863','#3f4b4c','#6c7975','#817b70','#99a1a0','#b5b4a8'];
+  const localPiles=[];for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){const p=get(cells,c.x+dx,c.y+dz);if(p?.pile)localPiles.push(p);}
+  const localMask=(U,V,pad=0,surface=false)=>{
+    const owner=get(cells,Math.round(U/TILE),Math.round(V/TILE));
+    if(!owner||owner.t>=0||owner.pile||owner.site)return 0;
+    const roads=roadsFor(owner,cells,seed),access=accessDistance(U,V,owner,roads),basin=getBasin(owner,cells,seed);
+    // Preserve the physical center-to-service corridor as well as the curved
+    // worn trail. No high scrap object can cover a robot or animal entrance.
+    const worn=route(U,V,roads)[0],clearance=.45+Math.min(.21,worn*.26);
+    if((!surface&&access<clearance+pad)||basinDist(U,V,basin)<1.06+pad*.35||!clearShelter(U,V,.46+pad))return 0;
+    const mass=localPiles.reduce((m,p)=>Math.max(m,clamp((5.9-Math.hypot(U-p.x*TILE,V-p.y*TILE))/4.9)),0);
+    const density=clamp(landfillDensity(U,V,seed)+mass*.43)*(owner.born!==undefined?.31:1);
+    // Only actually built/traversed roads open a visible brown corridor.
+    // Reserved potential access is flat and traversable, but old refuse can
+    // still colour the soil there. This specifically avoids a square grid
+    // of bright refuse stripes following all unused nominal tile edges.
+    const edge=surface?1-clamp(worn*1.60):smooth((access-clearance-pad)/.57),moist=smooth((basinDist(U,V,basin)-1.06-pad*.35)/.42);
+    return clamp(density*edge*moist);
+  };
+  const heat=damageTone(x,z,seed,c).char,offset=(f)=>Math.pow(f,1.18)*.39,faces=[],bins=new Map(),BIN=.65;
+  const key=(u,v)=>`${Math.floor(u/BIN)},${Math.floor(v/BIN)}`;
+  const fieldCache=new Map(),field=p=>{const k=p[0]+','+p[2];if(!fieldCache.has(k))fieldCache.set(k,[localMask(p[0],p[2],0,true),localMask(p[0],p[2])]);return fieldCache.get(k);};
+  const addFace=(pts,shade)=>{
+    B.tri('landfill',...pts,shade);faces.push(pts);
+    const xs=pts.map(p=>p[0]),zs=pts.map(p=>p[2]);for(let j=Math.floor(Math.min(...zs)/BIN);j<=Math.floor(Math.max(...zs)/BIN);j++)for(let i=Math.floor(Math.min(...xs)/BIN);i<=Math.floor(Math.max(...xs)/BIN);i++){
+      const k=`${i},${j}`;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(pts);
+    }
+  };
+  const shadeAt=(R,u,v)=>{const patch=noise(u*.63,v*.63,seed+20712);return heat>.65?choice(R,['#42453e','#595044','#5b5a51','#565b58']):patch>.58?choice(R,[chips[5],chips[6],chips[7],chips[8],chips[4],chips[3]]):choice(R,chips);};
+  // Exact mesh overlays: shared vertex heights and indexed supports create
+  // genuinely raised, contiguous worn banks. The tallest decorative rise is
+  // 39cm, under the existing low-rubble crawler support contract.
+  for(const tri of groundTris){
+    const raw=tri.map(q=>{const [cover,rise]=field(q);return {p:q,cover,rise};}),poly=[];
+    // Isoline clipping creates coherent, asymmetrical deposit edges. The
+    // vertex samples agree across shared triangles and logical lot margins.
+    const threshold=.17;for(let j=0;j<3;j++){
+      const A=raw[j],D=raw[(j+1)%3],a=A.cover-threshold,d=D.cover-threshold;
+      if(a>=0)poly.push(A);if((a<0)!==(d<0)){const f=a/(a-d);poly.push({p:A.p.map((v,i)=>mix(v,D.p[i],f)),cover:threshold,rise:mix(A.rise,D.rise,f)});}
+    }
+    if(poly.length<3)continue;
+    for(let jj=1;jj<poly.length-1;jj++){
+    const q=[poly[0],poly[jj],poly[jj+1]],f=q.map(p=>p.cover),mass=Math.max(...f),p=q.map(o=>[o.p[0],o.p[1]+Math.max(.003,offset(o.rise)*smooth((o.cover-threshold)/.30)),o.p[2]]),u=(p[0][0]+p[1][0]+p[2][0])/3,v=(p[0][2]+p[1][2]+p[2][2])/3;
+    const RR=rand(Math.round(u*4096),Math.round(v*4096),seed+400713),tone=heat>.6?'#8e877e':choice(RR,['#e0dcd2','#e7e5db','#d9d9d0','#dfded2']);addFace(p,tone);
+    // Tiny shards belong to a compacted garbage surface. White fragments,
+    // dull blue plastics and rusted sheet edges overlap each other in tight
+    // clusters, rather than repeating a giant triangular motif.
+    const area=Math.abs((p[1][0]-p[0][0])*(p[2][2]-p[0][2])-(p[1][2]-p[0][2])*(p[2][0]-p[0][0]))*.5;
+    const n=Math.min(liteVisual?8:12,Math.floor(area*(liteVisual?100:145)*mass));
+    for(let j=0;j<n;j++){
+      let s=RR(),t=RR();if(s+t>1){s=1-s;t=1-t;}const F=f[0]*(1-s-t)+f[1]*s+f[2]*t;if(F<.18)continue;
+      const sz=.17+RR()*.29,ang=RR()*TAU,l=Math.cos(ang)*sz,m=Math.sin(ang)*sz;
+      const at=(a,b,h=.007)=>{a=clamp(a,.015,.96);b=clamp(b,.015,.97-a);return [p[0][0]+(p[1][0]-p[0][0])*a+(p[2][0]-p[0][0])*b,p[0][1]+(p[1][1]-p[0][1])*a+(p[2][1]-p[0][1])*b+h,p[0][2]+(p[1][2]-p[0][2])*a+(p[2][2]-p[0][2])*b];};
+      const a=at(s-l,t-m,.006),b=at(s+m*.60,t-l*.60,.015),d=at(s+l,t+m,.012),e=at(s-m*.59,t+l*.59,.008),shade=shadeAt(RR,u,v);
+      B.tri('detail',a,b,d,shade);B.tri('detail',a,d,e,shade);
+    }
+    }
   }
-  // Embedded chip-sized garbage between banks, not just along an outer
-  // perimeter. Everything stays almost flush with the supporting mesh;
-  // travel tracks retain open width and existing network interactions.
-  for(let k=0;k<(liteVisual?42:56);k++){
-   const R=rand(c.x,c.y,seed+193503+k*519),u=x+(R()-.5)*3.56,v=z+(R()-.5)*3.56;
-   if(!litterSafe(u,v,.06)||R()<route(u,v,roads)[0]*.82)continue;
-   const sz=.035+R()*.095,a=R()*TAU,co=Math.cos(a),si=Math.sin(a),P=(dx,dz,h)=>{const X=u+dx*co-dz*si,Z=v+dx*si+dz*co;return [X,sampleTerrainHeight(X,Z,cells,seed)+h,Z];};
-   B.tri(k%2?'detail':'metal',P(-sz,-sz*.32,.005),P(sz,-sz*.18,.006),P(sz*.25,sz*.47,.018),choice(R,metalPalette));
+  if(faces.length){const points=faces.flat();shoulderSupport.push({xmin:Math.min(...points.map(p=>p[0])),xmax:Math.max(...points.map(p=>p[0])),zmin:Math.min(...points.map(p=>p[2])),zmax:Math.max(...points.map(p=>p[2])),tris:faces});}
+  const heightAt=(u,v)=>{const base=sampleTerrainHeight(u,v,cells,seed),h=heightOf(bins.get(key(u,v))||[],u,v);return h===null?base:Math.max(h,base);};
+  // Large mixed recognisable objects emerge from the compressed chips.
+  // A coarse coherent field dictates concentration, with heavily loaded
+  // neighbouring corners appearing as one huge continuous mound from above.
+  const centers=[];for(let k=0;k<(liteVisual?132:175);k++){
+    const R=rand(c.x,c.y,seed+121001+k*1031),u=x+(R()-.5)*3.7,v=z+(R()-.5)*3.7,field=localMask(u,v,.11);
+    if(field<.17||R()>.25+field*.80)continue;
+    const family=noise(u*.23+4.1,v*.23-8.7,seed+31843),big=field>.39&&centers.length<(liteVisual?12:16)&&!centers.some(p=>Math.hypot(p[0]-u,p[1]-v)<.51),sz=big?.92+R()*.59:.28+R()*.44;
+    if(big&&localMask(u,v,.30)<.12)continue;
+    const type=big?choice(R,family<.45?[0,1,2,6,9,12,13]:[0,2,3,6,8,9,12]):choice(R,[4,4,5,7,8,10,10,11,12,13]);
+    if(big)centers.push([u,v]);
+    const y=heightAt(u,v),angle=R()*TAU;
+    // Half-buried bodies, tyres and broken appliances are deliberately
+    // nested on the actual raised support instead of free-floating meshes.
+    scrapObject(B,u,y-(big?.084:.023),v,R,sz,type,Math.max(heat,.12), (R()-.5)*(big?.18:.29),angle);
+  }
+  // Dense scattered plate, ceramic, paper and polymer chips around the
+  // landfill faces. Keep them almost flush with the dirt on traffic lanes.
+  for(let k=0;k<(liteVisual?155:210);k++){
+   const R=rand(c.x,c.y,seed+193503+k*519),u=x+(R()-.5)*3.83,v=z+(R()-.5)*3.83,field=localMask(u,v,0,true),distance=accessDistance(u,v,c,roads);
+   if(!clearShelter(u,v,.35)||basinDist(u,v,b)<1.01||R()>.12+field*.80||distance<.48&&R()<.90)continue;
+   const sz=.035+Math.pow(R(),.90)*.19,a=R()*TAU,co=Math.cos(a),si=Math.sin(a),P=(dx,dz,h)=>{const X=u+dx*co-dz*si,Z=v+dx*si+dz*co;return [X,heightAt(X,Z)+h,Z];};
+   const A=P(-sz,-sz*.35,.012),D=P(sz*.74,-sz*.60,.014),E=P(sz*.83,sz*.46,.019),F=P(-sz*.47,sz*.59,.008),shade=shadeAt(R,u,v);B.tri('detail',A,D,E,shade);B.tri('detail',A,E,F,shade);
   }
   const facing=ns.findIndex(q=>q?.t>=0&&!q.site);
   if(facing>=0){
