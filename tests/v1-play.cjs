@@ -42,9 +42,13 @@ const path=require("node:path");
    const moved=await p.evaluate(()=>{const a=afterbloomV1,b=a.sim.player;return {x:b.x,y:b.y,age:a.sim.state.age,cam:a.camera.position.toArray()}});
    assert.ok(Math.hypot(moved.x-initial.x,moved.y-initial.y)>.15,"real bot moved");
    assert.ok(Math.hypot(moved.cam[0]-moved.x*4,moved.cam[2]-moved.y*4)<.05,"sensor follows bot");
-   await p.locator("#view").click();await p.evaluate(()=>afterbloomV1.step(.05));
+   if(mobile){
+     await p.touchscreen.tap(width/2,220);await p.touchscreen.tap(width/2,220);
+   }else{await p.locator("#viewport").focus();await p.keyboard.press("KeyV");}await p.evaluate(()=>afterbloomV1.step(.05));
    assert.ok(!(await p.evaluate(()=>afterbloomV1.sim.firstPerson)));
-   await p.locator("#view").click();await p.evaluate(()=>afterbloomV1.step(.05));
+   if(mobile){
+     await p.touchscreen.tap(width/2,220);await p.touchscreen.tap(width/2,220);
+   }else{await p.locator("#viewport").focus();await p.keyboard.press("KeyV");}await p.evaluate(()=>afterbloomV1.step(.05));
    const collision=await p.evaluate(()=>{
       const a=afterbloomV1,s=a.sim,b=s.player;
       const dirs=[[1,0],[-1,0],[0,1],[0,-1]], c=s.state.land.find(c=>s.isWalkable(c)&&dirs.some(([x,y])=>!s.isWalkable(s.deck(c.x+x,c.y+y))));

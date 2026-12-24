@@ -6,15 +6,20 @@ Serve the repository root over HTTP (`python3 -m http.server 8127 --bind 127.0.0
 - WASD/arrow keys: drive; mouse drag or pointer lock: look.
 - E/ACT: request reachable salvage or local hazard work; the selected unit performs the actual job in the simulation.
 - Tab/AUTO: toggle autonomous work; V/VIEW: switch sensor and chase views.
-- Touch: left drive pad, drag on the scene to look, ACT/AUTO/VIEW buttons.
+- Touch: left drive pad, drag on the scene to look, ACT/AUTO buttons; double-tap the view to switch cameras.
+- AUTO hides all manual controls and follows the selected robot. As in v0, R, right-click empty background or hold empty background for 700ms reveals the restart icon. Press twice within 3.5s to confirm; it is always visible after extinction or stranding.
 
-Other robots continue autonomous work. Walls and water constrain the selected robot. The colony still evolves, builds, decays and can become stranded or extinct. V1 uses its own browser-local save; context restoration reloads it. There is no external model or runtime network dependency.
+Every run creates seeded terrain, genuine layered coastal relief, actual raised rubble, and closed 3D structures for all 18 building roles. Robots have seeded equipment, paint and unit markings, and their chassis and sensor camera follow the same sampled terrain. Other robots continue autonomous work. Walls and water constrain the selected robot. The colony still evolves, builds, decays and can become stranded or extinct. V1 uses its own browser-local save; context restoration reloads it. There is no external model or runtime network dependency.
 
 With Chrome and Playwright available, from repository root:
 ```sh
+node tests/v1-buildings.mjs
+node tests/v1-terrain.mjs
 node tests/versioning.cjs
 node tests/v1-play.cjs
 node tests/v1-work.cjs http://127.0.0.1:8127/v1/
 node tests/v1-evolution.cjs http://127.0.0.1:8127/v1/
 node tests/v1-context.cjs http://127.0.0.1:8127/v1/
+node tests/v1-controls.cjs http://127.0.0.1:8127/v1/
+node tests/v1-geometry.cjs http://127.0.0.1:8127/v1/
 ```

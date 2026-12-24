@@ -19,7 +19,7 @@ const actualPlayer=()=>{
   let b=S.bots.find(b=>b.unitId===S.v1Player&&alive(b))||S.bots.find(alive)||S.bots[0];
   if(b&&b.unitId!==S.v1Player){
     S.v1Player=b.unitId;
-    if(alive(b)){S.v1Auto=false;manual.pending=null;signal("LINK / NEW UNIT");}
+    if(alive(b)){manual.pending=null;signal("LINK / NEW UNIT");}
   }
   return b;
 };
@@ -156,8 +156,8 @@ window.afterbloomSim={
   },
   toggleAuto(){
     if(S.ended)return false;
-    if(S.v1Auto){S.v1Auto=false;signal("MANUAL / CONTROL");}
-    else {const b=actualPlayer();if(b?.job){S.v1Auto=true;}else manual.pending="auto";}
+    if(S.v1Auto||manual.pending==="auto"){S.v1Auto=false;manual.pending=null;signal("MANUAL / CONTROL");}
+    else {const b=actualPlayer();if(b?.job){S.v1Auto=true;manual.pending=null;}else manual.pending="auto";}
     return S.v1Auto||manual.pending==="auto";
   },
   setView(first){manual.firstPerson=first;S.v1View=first?"sensor":"chase"},
