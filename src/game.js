@@ -1584,6 +1584,137 @@ function ground(c) {
     box(a - 2.7, b + 1.25, 1, 0.55, "#71604b");
     box(a + 2.1, b + 0.7, 0.85, 0.55, "#555c51");
   }
+  // Old shoreline concrete and half-buried industrial refuse are low
+  // terrain features, not pickup sprites. They form clusters in untraveled
+  // outer yards; an active road or a planned structure clears the view.
+  if (c.born === undefined && c.t < 0 && !c.site && !c.pile && !c.road) {
+    const outside = dirs.some(([a, b]) => !deck(c.x + a, c.y + b));
+    const phase = rand(n + 653);
+    const cluster =
+      Math.sin(c.x * 0.77 + c.y * 0.37 + (S.art.seed % 719) * 0.11) *
+      Math.cos(c.y * 0.56 - c.x * 0.49);
+    if (outside && cluster > 0.12 && phase > 0.25) {
+      const side = rand(n + 785) > 0.5 ? 1 : -1,
+        ux = x + side * 3.8,
+        uy = y + 0.5;
+      worldPoly(
+        [
+          [ux - 7, uy],
+          [ux - 2, uy - 4],
+          [ux + 5, uy - 3],
+          [ux + 6, uy + 1.4],
+          [ux + 0.3, uy + 3.2],
+        ],
+        "#202b2c",
+      );
+      // Three interlocking rusty sheets and angle iron lying on the
+      // concrete. Light edge is the folded lip, not random pixel grain.
+      for (let j = 0; j < 2 + Math.floor(phase * 2); j++) {
+        const px = ux - 3.7 + j * (1.6 + phase),
+          py = uy - 1.2 + Math.sin(j * 3 + n) * 1.15;
+        worldPoly(
+          [
+            [px - 2.4, py],
+            [px - 0.6, py - 2.3],
+            [px + 2.7, py - 0.9],
+            [px + 2, py + 1.7],
+          ],
+          j === 1 ? "#625441" : "#47524b",
+          "#273439",
+          0.38,
+        );
+        for (let k = 0; k < 3; k++)
+          worldStroke(
+            [
+              [px - 1.4 + k * 1.0, py - 1.4 + k * 0.28],
+              [px - 0.7 + k * 1.0, py + 0.72 + k * 0.22],
+            ],
+            j === 1 ? "#978062" : "#687670",
+            0.44,
+          );
+      }
+      // Disconnected cable conduit partly submerged in the oily mud.
+      worldStroke(
+        [
+          [ux - 5, uy + 0.5],
+          [ux - 2, uy + 1.4],
+          [ux + 1, uy + 0.4],
+          [ux + 5.3, uy + 1.8],
+        ],
+        "#1b282b",
+        1.6,
+      );
+      worldStroke(
+        [
+          [ux - 5, uy + 0.3],
+          [ux - 2, uy + 1.2],
+          [ux + 1, uy + 0.2],
+          [ux + 5.3, uy + 1.6],
+        ],
+        "#79624b",
+        0.7,
+      );
+      if (phase > 0.68) {
+        // A sunken CRT front with deep curved glass and cracked beige
+        // enclosure; distinct from the recoverable floating cargo.
+        const px = ux + 1.4,
+          py = uy - 2.5;
+        worldPoly(
+          [
+            [px - 2, py - 2],
+            [px + 1.5, py - 3.5],
+            [px + 3, py - 1.5],
+            [px + 2.3, py + 1],
+            [px - 1.8, py + 0.5],
+          ],
+          "#67635a",
+          "#233135",
+          0.5,
+        );
+        worldPoly(
+          [
+            [px - 1.5, py - 1.65],
+            [px + 0.95, py - 2.65],
+            [px + 0.85, py - 0.1],
+            [px - 1.2, py + 0.2],
+          ],
+          "#25363a",
+        );
+        worldStroke(
+          [
+            [px - 1.15, py - 1.36],
+            [px + 0.76, py - 2.02],
+          ],
+          "#748680",
+          0.47,
+        );
+      }
+    } else if (phase > 0.87 && cluster > 0.07) {
+      // Remnant of a concrete inspection pad: embedded broken flange,
+      // slotted vents flanked by residual aggregate.
+      worldPoly(
+        [
+          [x - 6, y],
+          [x - 1, y - 3],
+          [x + 6, y - 0.3],
+          [x + 1, y + 3],
+        ],
+        "#4a544c",
+        "#29373a",
+        0.5,
+      );
+      const dx = (phase - 0.8) * 5;
+      for (let j = 0; j < 5; j++)
+        worldStroke(
+          [
+            [x - 4 + dx + j * 1.5, y - 0.9 - j * 0.2],
+            [x - 2 + dx + j * 1.5, y + 0.3 - j * 0.2],
+          ],
+          "#243538",
+          0.78,
+        );
+    }
+  }
   const wear = 1 - condition(c.integrity);
   for (let j = 0; j < Math.floor(wear * 11); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
@@ -1927,6 +2058,22 @@ function structure(c) {
     box(sx, sy, 0.65, 0.65, "#fff0cf");
   }
 
+  if (running && art.glassLights)
+    for (const win of art.glassLights) {
+      const sx = x - 32 + win.at[0],
+        sy = y - 67 + win.at[1];
+      const color = win.warm ? "#efc388" : "#90caca";
+      halo(sx, sy, 2.8, color + "29");
+      box(sx, sy, win.width, 0.72, color + "de");
+      box(sx, sy, Math.min(win.width, 0.74), 0.62, "#e6e7bd");
+    }
+  if (running && art.searchLight) {
+    const sx = x - 32 + art.searchLight[0],
+      sy = y - 67 + art.searchLight[1];
+    halo(sx, sy, 4.5, "#bce7df62");
+    box(sx - 0.42, sy - 0.22, 1.35, 0.83, "#9bc9c6");
+    box(sx, sy, 0.65, 0.65, "#e4eee2");
+  }
   // Corrosion is seeded and accumulates on the actual silhouette, never the air.
   for (let j = 0; j < Math.floor((1 - health) * 29); j++) {
     const u = Math.floor(rand(c.x * 13 + c.y * 37 + j * 17) * 64);
@@ -1980,7 +2127,7 @@ function structure(c) {
         const xx = x - 32 + sx - f * 22 + Math.sin(f * 6 + j) * f * 3.3;
         const yy = y - 67 + sy - f * 24;
         const r = 2.1 + f * 6;
-        const ink = "rgba(20,30,32," + 0.39 * (1 - f) * health + ")";
+        const ink = "rgba(27,39,41," + 0.43 * (1 - f) * health + ")";
         box(xx - r * 0.65, yy - r * 0.24, r * 1.25, r * 0.48, ink);
         box(xx - r * 0.43, yy - r * 0.51, r * 0.89, r * 0.89, ink);
         if (j % 4 === 0)
@@ -2893,6 +3040,47 @@ function groundLighting(c) {
     (!n || ((!n.needsPower || n.powered) && (!n.needsPipe || n.piped)))
   ) {
     const art = artwork(c);
+    if (art.searchLight) {
+      const sx = x - 32 + art.searchLight[0],
+        sy = y - 67 + art.searchLight[1];
+      const candidates = dirs
+        .map(([a, b]) => deck(c.x + a, c.y + b))
+        .filter(
+          (q) =>
+            q && !q.site && q.t < 0 && !q.pile && condition(q.integrity) > 0,
+        );
+      if (candidates.length) {
+        const target = candidates.sort((a, b) => b.x + b.y - (a.x + a.y))[0],
+          [u, v] = grid(target.x, target.y);
+        const dx = u - sx,
+          dy = v - sy,
+          mag = Math.hypot(dx, dy) || 1,
+          nx = -dy / mag,
+          ny = dx / mag;
+        // Scatter through wet air: short stepped layers converge at the
+        // real cab. Front sprites subsequently mask the atmosphere.
+        for (let j = 0; j < 3; j++) {
+          const span = 3.8 + j * 2.1;
+          worldPoly(
+            [
+              [sx - 0.6, sy],
+              [sx + 0.6, sy],
+              [u + nx * span, v + ny * span],
+              [u - nx * span, v - ny * span],
+            ],
+            "rgba(100,154,158," + (0.058 - j * 0.012) + ")",
+          );
+        }
+        p.save();
+        p.translate(u, v);
+        p.scale(1, 0.47);
+        halo(0, 0, 9, "#8fb6b567");
+        halo(0, 0, 3.2, "#9dcacb49");
+        p.restore();
+        for (let j = 0; j < 3; j++)
+          box(u - 2 + j * 1.7, v + j * 0.58, 2, 0.52, "#9caeac80");
+      }
+    }
     if (!art.serviceLamp || !art.lampFoot) return;
     const [u, v] = art.lampFoot,
       px = x - 32 + u,
@@ -2918,7 +3106,7 @@ function groundLighting(c) {
     p.save();
     p.translate(px, py);
     p.scale(1, 0.53);
-    halo(0, 0, 11, k + "99");
+    halo(0, 0, 13, k + "a5");
     halo(0, 0, 3.3, k + "72");
     p.restore();
     for (let j = 0; j < 4; j++) {

@@ -24,6 +24,8 @@ function oceanArchitecture(type, seed, theme, form, profile) {
   let turbineHub = null;
   let serviceLamp = null,
     lampFoot = null;
+  const glassLights = [];
+  let searchLight = null;
   const edge = "#151d23",
     warm = "#dca367",
     teal = "#528c95",
@@ -935,6 +937,237 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     );
     return crown + 0.7;
   }
+  // A shipyard-style frontage: visible loading door, deeply recessed
+  // factory windows and an actual overhanging steel awning. No texture-only
+  // trickery; the same projected shapes also supply the pick silhouette.
+  function clerestory(U, V, Z, A, B, count = 3) {
+    for (let j = 0; j < count; j++) {
+      const x = U + 0.5 + (j * (A - 1)) / count,
+        w = (A - 1) / count - 0.35;
+      if (w < 0.7) continue;
+      pla(x, V + B + 0.12, Z, w, 2.25, "#121f25");
+      pla(x + 0.22, V + B + 0.17, Z + 0.23, w - 0.44, 1.7, "#487575", null);
+      wire(
+        [
+          [x + 0.3, V + B + 0.2, Z + 1.95],
+          [x + w - 0.2, V + B + 0.2, Z + 1.95],
+        ],
+        "#8a9a88",
+        0.31,
+      );
+      const lit = (j + form) % 3 !== 1;
+      if (lit)
+        glassLights.push({
+          at: project([x + w * 0.3, V + B + 0.21, Z + 1.04]),
+          width: Math.max(0.6, w * 0.47),
+          warm: (j + type) % 3 === 0,
+        });
+    }
+  }
+  function loadingBay(U, V, Z, A, H, kind = 0) {
+    // Wide jambs and a recessed, partially open shutter. Its mouth meets
+    // the same slab as the rest of the building, without a black void.
+    pla(U, V, Z, A, H, "#151f24");
+    pla(U + 0.6, V + 0.06, Z + 0.5, A - 1.2, H - 0.8, "#28363a", null);
+    pla(U + 0.65, V + 0.11, Z + H * 0.49, A - 1.3, H * 0.37, "#59635e", null);
+    for (let j = H * 0.51; j < H * 0.84; j += 0.9)
+      wire(
+        [
+          [U + 0.65, V + 0.13, Z + j],
+          [U + A - 0.65, V + 0.13, Z + j],
+        ],
+        "#273237",
+        0.55,
+      );
+    wire(
+      [
+        [U + 0.55, V + 0.14, Z + 0.2],
+        [U + 0.55, V + 0.14, Z + H - 0.42],
+        [U + A - 0.55, V + 0.14, Z + H - 0.42],
+        [U + A - 0.55, V + 0.14, Z + 0.2],
+      ],
+      "#8c8270",
+      0.65,
+    );
+    const ht = Z + H + 0.3;
+    poly(
+      [
+        [U - 0.4, V, ht],
+        [U + A + 0.4, V, ht],
+        [U + A + 0.4, V + 1.9, ht - 0.65],
+        [U - 0.4, V + 1.9, ht - 0.65],
+      ],
+      "#485650",
+      edge,
+      0.55,
+    );
+    for (let j = 0; j < A - 0.5; j += 1.3)
+      wire(
+        [
+          [U + j, V + 0.05, ht],
+          [U + j, V + 1.9, ht - 0.65],
+        ],
+        "#8e8573",
+        0.38,
+      );
+    wire(
+      [
+        [U - 0.5, V + 1.93, ht - 0.62],
+        [U + A + 0.5, V + 1.93, ht - 0.62],
+      ],
+      "#243138",
+      0.75,
+    );
+    // A faded alternating hazard stripe on the very real jamb.
+    for (let j = 0; j < 3; j++)
+      pla(U + 0.15, V + 0.18, Z + 0.5 + j * 0.85, 0.38, 0.5, "#aa8855", null);
+    serviceLamp = project([U + A * 0.56, V + 1.8, ht - 0.73]);
+    lampFoot = project([U + A * 0.56, V + 3.6, 0]);
+  }
+  function industryHall(U, V, Z, A, B, H, kind = 0) {
+    // Distinct broad mass, asymmetric roofline, iron bracing and
+    // corrugated panels. Corrugations cluster under the sill instead of
+    // competing with the structure's largest forms.
+    const T = prism(U, V, Z, A, B, H, [
+      kind === 1 ? "#4e524b" : "#525a55",
+      "#27363b",
+      "#6b746a",
+    ]);
+    for (let x = 0.8; x < A; x += 3.8) {
+      pla(U + x, V + B + 0.05, Z + 0.4, 0.55, H - 0.6, "#674f3e", null);
+      wire(
+        [
+          [U + x + 0.22, V + B + 0.09, Z + 0.55],
+          [U + x + 0.22, V + B + 0.09, T - 0.28],
+        ],
+        "#a38b69",
+        0.3,
+      );
+      for (let j = x + 0.85; j < Math.min(A, x + 3.5); j += 0.95)
+        wire(
+          [
+            [U + j, V + B + 0.04, Z + 0.8],
+            [U + j, V + B + 0.04, Z + H * 0.41],
+          ],
+          "#384743",
+          0.39,
+        );
+    }
+    for (let y = 0.8; y < B; y += 2.15)
+      wire(
+        [
+          [U + A + 0.06, V + y, Z + 1],
+          [U + A + 0.06, V + y, T - 0.2],
+        ],
+        "#182c32",
+        0.6,
+      );
+    clerestory(U, V, T - 3.4, A, B, Math.max(2, Math.floor(A / 3.4)));
+    if (kind === 0) {
+      // The sorter is a stepped steel warehouse, not a pitched boiler
+      // shelter. A row of sawtooth glazed daylight monitors faces forward.
+      const roofZ = prism(U - 0.3, V - 0.4, T, A + 0.6, B + 0.75, 0.75, [
+        "#43524f",
+        "#26373c",
+        "#62675e",
+      ]);
+      roof(U, V, roofZ, A, B);
+      const r = V + B * 0.28,
+        rise = 4.1 + (form % 3) * 0.45;
+      prism(U + 0.55, r, roofZ, A - 0.95, B * 0.36, rise, [
+        "#3a5357",
+        "#25353c",
+        "#68736c",
+      ]);
+      clerestory(
+        U + 0.55,
+        r,
+        roofZ + 0.52,
+        A - 0.95,
+        B * 0.36,
+        Math.max(2, Math.floor(A / 2.8)),
+      );
+      poly(
+        [
+          [U + 0.3, r - 0.3, roofZ + rise + 0.65],
+          [U + A - 0.15, r - 0.3, roofZ + rise + 0.65],
+          [U + A - 0.15, r + B * 0.36 + 0.25, roofZ + rise - 0.2],
+          [U + 0.3, r + B * 0.36 + 0.25, roofZ + rise - 0.2],
+        ],
+        "#45514d",
+        edge,
+        0.5,
+      );
+      for (let j = 1; j < A - 1; j += 1.85)
+        wire(
+          [
+            [U + j, r - 0.15, roofZ + rise + 0.62],
+            [U + j, r + B * 0.36 + 0.2, roofZ + rise - 0.15],
+          ],
+          "#7e887a",
+          0.38,
+        );
+      return { top: T, ridge: roofZ + rise + 0.7 };
+    }
+    const ridge = T + 3.1 + (form % 3) * 0.8,
+      mid = V + B * 0.41;
+    poly(
+      [
+        [U - 0.25, V - 0.34, T],
+        [U + A + 0.25, V - 0.34, T],
+        [U + A + 0.25, mid, ridge],
+        [U - 0.25, mid, ridge],
+      ],
+      "#334347",
+    );
+    poly(
+      [
+        [U - 0.25, mid, ridge],
+        [U + A + 0.25, mid, ridge],
+        [U + A + 0.25, V + B + 0.36, T],
+        [U - 0.25, V + B + 0.36, T],
+      ],
+      kind === 1 ? "#766048" : "#666b5c",
+    );
+    for (let i = 0.4; i < A; i += 1.15)
+      wire(
+        [
+          [U + i, mid, ridge + 0.03],
+          [U + i, V + B + 0.36, T + 0.04],
+        ],
+        i % 3 < 1.2 ? "#384141" : "#9a9276",
+        0.41,
+      );
+    const patch = U + (form % 3) * A * 0.17;
+    poly(
+      [
+        [patch, mid, ridge + 0.08],
+        [patch + A * 0.25, mid, ridge + 0.08],
+        [patch + A * 0.25, V + B + 0.38, T + 0.08],
+        [patch, V + B + 0.38, T + 0.08],
+      ],
+      "#435759",
+      edge,
+      0.35,
+    );
+    wire(
+      [
+        [U - 0.3, mid, ridge + 0.09],
+        [U + A + 0.3, mid, ridge + 0.09],
+      ],
+      "#a09a83",
+      0.54,
+    );
+    wire(
+      [
+        [U - 0.27, V + B + 0.49, T],
+        [U + A + 0.27, V + B + 0.49, T],
+      ],
+      "#182b31",
+      0.78,
+    );
+    return { top: T, ridge };
+  }
   const w = Math.min(
       14.1,
       12.1 + rng(4) * 0.75 + Math.min(2, Math.floor(profile.width / 18)) * 0.45,
@@ -981,7 +1214,147 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     "#758078",
     0.26,
   );
-  if (type >= 14 && type <= 17) {
+  if (type === 0) {
+    // Sorter: an irregular two-storey salvage works, large collecting
+    // hall and tiered sorting loft. The iconic starter silhouette.
+    const A = w * 0.91,
+      B = d * 0.8,
+      U = u + 0.3,
+      V = v + 0.4,
+      Z = 1.6,
+      H = 15 + (form % 3) * 2;
+    const tower = prism(
+      U + A * 0.56,
+      V + 0.15,
+      Z,
+      A * 0.42,
+      B * 0.64,
+      H + 8 + (form % 2) * 4,
+      ["#4a5551", "#27383e", "#7b8172"],
+    );
+    clerestory(U + A * 0.56, V + 0.15, tower - 3.2, A * 0.42, B * 0.64, 2);
+    roof(U + A * 0.56, V + 0.15, tower, A * 0.42, B * 0.64);
+    mast(U + A * 0.82, V + B * 0.35, tower, 6 + (form % 4));
+    const hall = industryHall(U, V + B * 0.25, Z, A, B * 0.75, H, 0);
+    loadingBay(U + A * 0.15, V + B, Z, A * 0.61, H * 0.6);
+    // Metal screening hopper and distinctive ribbed bent chute.
+    const sx = U + A * 0.83,
+      sy = V + B * 0.83;
+    const hopper = prism(sx - 1.8, sy - 1.45, Z, 3.2, 2.8, 5.4, [
+      "#4e665e",
+      "#2b3538",
+      "#68796d",
+    ]);
+    prism(sx - 2.2, sy - 1.75, hopper, 4, 3.5, 1.2, [
+      "#3d4c49",
+      "#2b3a3f",
+      "#293536",
+    ]);
+    pipe(
+      [
+        [sx, sy, hopper + 1],
+        [sx, sy, tower - 5],
+        [sx - 2.7, sy, tower - 5],
+        [sx - 2.7, V + B * 0.37, tower - 5],
+      ],
+      1.4,
+    );
+    // A small facade access ladder, not arbitrary fence lines.
+    for (let j = Z + 0.7; j < hall.top - 1; j += 1.6)
+      wire(
+        [
+          [U + A + 0.12, V + B * 0.24, j],
+          [U + A + 0.12, V + B * 0.45, j],
+        ],
+        "#8b7861",
+        0.49,
+      );
+    wire(
+      [
+        [U + A + 0.12, V + B * 0.24, Z],
+        [U + A + 0.12, V + B * 0.24, hall.top],
+      ],
+      "#4b5148",
+      0.68,
+    );
+    wire(
+      [
+        [U + A + 0.12, V + B * 0.45, Z],
+        [U + A + 0.12, V + B * 0.45, hall.top],
+      ],
+      "#88785f",
+      0.49,
+    );
+  } else if (type === 1 || type === 4 || type === 11) {
+    // Boiler and smelter: weighty corrosion-stained brick/steel body,
+    // huge distinct flue, asymmetrical pressure vessel and process deck.
+    const Z = 1.6,
+      U = u + 0.25,
+      V = v + 0.25,
+      A = w * 0.85,
+      B = d * 0.83;
+    const H = 18 + (form % 4) * 2 + (type === 11 ? 5 : 0);
+    const rear = prism(U + 0.4, V, Z, A * 0.73, B * 0.52, H, [
+      "#564f43",
+      "#343b3a",
+      "#7a7465",
+    ]);
+    roof(U + 0.4, V, rear, A * 0.73, B * 0.52);
+    const ex = U + A * 0.17,
+      ey = V + B * 0.23;
+    stack(
+      ex,
+      ey,
+      rear,
+      18 + (form % 3) * 3 + (type === 11 ? 2 : 0),
+      2.0 + (form % 3) * 0.15,
+    );
+    if (form % 2 === 0) stack(ex + 4.5, ey + 1.6, rear, 12 + (form % 4), 1.45);
+    const tx = U + A * 0.82,
+      ty = V + B * 0.26;
+    tank(tx, ty, Z, 18 + (form % 3) * 3, 2.65);
+    pipe(
+      [
+        [tx, ty + 2, Z + 15],
+        [tx, ty + 2, Z + 19],
+        [U + A * 0.47, ty + 2, Z + 19],
+        [U + A * 0.47, V + B * 0.53, Z + 19],
+      ],
+      1.75,
+    );
+    const hall = industryHall(
+      U,
+      V + B * 0.48,
+      Z,
+      A,
+      B * 0.53,
+      10 + (form % 3),
+      1,
+    );
+    loadingBay(U + A * 0.1, V + B * 1.01, Z, A * 0.48, 6.6);
+    const plate = Z + 5.6;
+    catwalk(U + A * 0.67, V + B * 0.62, plate, A * 0.3, B * 0.2);
+    stair(U + A * 0.45, V + B * 0.82, Z, A * 0.46, plate - Z);
+    // Heavy vertical manifold on front-right side, shadows and aged metal.
+    pipe(
+      [
+        [tx, ty + 2, Z + 3],
+        [tx, V + B * 0.79, Z + 3],
+        [U + A * 0.83, V + B * 0.79, Z + 3],
+        [U + A * 0.83, V + B * 0.79, hall.top - 1],
+      ],
+      1.5,
+    );
+    for (let j = 0; j < 3; j++)
+      wire(
+        [
+          [U + A * 0.8, V + B * 0.79, Z + 4 + j * 1.7],
+          [U + A * 0.87, V + B * 0.79, Z + 4 + j * 1.7],
+        ],
+        "#b18c62",
+        0.55,
+      );
+  } else if (type >= 14 && type <= 17) {
     crown = prism(u, v, 1.6, w, d, type === 17 ? 4.7 : 2.4);
     roof(u, v, crown, w, d);
     rail(u, v, crown, w, d);
@@ -1132,11 +1505,41 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       );
     }
   } else if (type === 2 || type === 3) {
-    crown = prism(u, v, 1.6, w, d, 4.5);
-    roof(u, v, crown, w, d);
-    vents(u + 1.3, v + d + 0.08, 2.1, w * 0.54, 2.8);
-    stair(u + w * 0.64, v + d - 1.3, 1.7, w * 0.26, 3.6);
-    const h = type === 2 ? 18 + rng(7) : 11 + rng(4),
+    crown = prism(u + 0.3, v + 0.2, 1.6, w * 0.62, d * 0.68, 4.0, [
+      "#45544e",
+      "#27373c",
+      "#6c7365",
+    ]);
+    roof(u + 0.3, v + 0.2, crown, w * 0.62, d * 0.68);
+    // Low crane loading office with flat metal roof and real machine-yard
+    // canopy. Distinct from the boiler's pitched siding/roof.
+    const su = u + w * 0.23,
+      sv = v + d * 0.58,
+      sw = w * 0.73,
+      sd = d * 0.37;
+    const shedDoor = prism(su, sv, 1.6, sw, sd, 6.1 + (form % 2), [
+      "#525149",
+      "#303d3b",
+      "#6e7365",
+    ]);
+    prism(su - 0.3, sv - 0.35, shedDoor, sw + 0.6, sd + 0.75, 0.72, [
+      "#474943",
+      "#29373b",
+      "#59645d",
+    ]);
+    roof(su, sv, shedDoor + 0.72, sw, sd);
+    for (let j = 0; j < 4; j++)
+      wire(
+        [
+          [su + sw * 0.12 + j * sw * 0.24, sv + sd + 0.08, 2],
+          [su + sw * 0.12 + j * sw * 0.24, sv + sd + 0.08, shedDoor - 0.3],
+        ],
+        "#87745a",
+        0.55,
+      );
+    clerestory(su, sv, shedDoor - 2.6, sw, sd, 3);
+    loadingBay(u + w * 0.32, v + d * 0.95, 1.6, w * 0.46, 5);
+    const h = type === 2 ? 29 + rng(7) : 17 + rng(4),
       z = crown + 2;
     // Lattice tower and horizontal boom, not a rectangle.
     const U = u + 3,
@@ -1203,7 +1606,48 @@ function oceanArchitecture(type, seed, theme, form, profile) {
       "#96948b",
       0.45,
     );
-    prism(U - 4, V - 1, z + h - 2, 4, 2, 3, [face, shade, top]);
+    prism(U - 4.2, V - 1.4, z + h - 3.2, 5.1, 3.4, 4.8, [
+      "#7c6346",
+      "#433e34",
+      "#9a8560",
+    ]);
+    pla(U - 3.9, V + 2.12, z + h - 1.4, 4.4, 2.2, "#203c41");
+    wire(
+      [
+        [U - 3.7, V + 2.18, z + h + 0.55],
+        [U + 0.3, V + 2.18, z + h + 0.55],
+      ],
+      "#9ca99a",
+      0.55,
+    );
+    // Weatherproof crane floodlight under the operator cab.
+    const fx = U - 1.1,
+      fy = V + 2.22,
+      fz = z + h - 2.9;
+    pla(fx - 0.62, fy, fz, 1.45, 0.8, "#5e6b63", null);
+    wire(
+      [
+        [fx - 0.72, fy + 0.06, fz + 0.82],
+        [fx + 0.92, fy + 0.06, fz + 0.82],
+      ],
+      "#273a3c",
+      0.5,
+    );
+    searchLight = project([fx, fy + 0.08, fz + 0.36]);
+    glassLights.push({
+      at: project([U - 3, V + 2.19, z + h - 0.42]),
+      width: 2.2,
+      warm: false,
+    });
+    for (let j = 0; j < 3; j++)
+      wire(
+        [
+          [U - 3.85 + j * 1.4, V + 2.2, z + h - 1.4],
+          [U - 3.85 + j * 1.4, V + 2.2, z + h + 0.78],
+        ],
+        "#594d39",
+        0.4,
+      );
     wire(
       [
         [U + reach, V, z + h - 2],
@@ -1537,5 +1981,19 @@ function oceanArchitecture(type, seed, theme, form, profile) {
     turbineHub,
     serviceLamp,
     lampFoot,
+    searchLight,
+    glassLights: glassLights.filter(({ at: [x, y] }) => {
+      const u = Math.floor(x * artScale),
+        v = Math.floor(y * artScale);
+      if (u < 0 || u >= canvas.width || v < 0 || v >= canvas.height)
+        return false;
+      const i = (v * canvas.width + u) * 4;
+      // Window must still be glass after all occluding geometry paints.
+      return (
+        data[i + 3] > 180 &&
+        data[i + 1] > data[i] + 5 &&
+        data[i + 2] > data[i] + 5
+      );
+    }),
   };
 }

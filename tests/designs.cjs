@@ -77,6 +77,40 @@ const assert = require("node:assert/strict");
           results.floorCount === results.floorTotal &&
           results.seen === 306,
       );
+      // Larger silhouettes must fit the same 64x80 artwork/picker envelope.
+      // Check both generators; samples exercise each changed industrial role.
+      const bounds = await p.evaluate(() => {
+        const clipped = [];
+        let minimumTop = 80;
+        for (const type of [0, 1, 2, 3, 4, 11]) {
+          for (let j = 0; j < 32; j++) {
+            const art = renderDesign(
+              type,
+              Math.imul(j + 1, 91372213) >>> 0,
+              j % 6,
+            );
+            const pixels = art.pix;
+            minimumTop = Math.min(minimumTop, art.top);
+            for (let x = 0; x < 64; x++)
+              if (pixels[x * 4 + 3] > 128) {
+                clipped.push({ type, j, edge: "top" });
+                break;
+              }
+            for (let y = 0; y < 80; y++)
+              if (
+                pixels[y * 64 * 4 + 3] > 128 ||
+                pixels[(y * 64 + 63) * 4 + 3] > 128
+              ) {
+                clipped.push({ type, j, edge: "side" });
+                break;
+              }
+          }
+        }
+        return { clipped, minimumTop, checked: 192 };
+      });
+      assert.deepEqual(bounds.clipped, []);
+      assert.ok(bounds.minimumTop > 0);
+      console.log("PASS artwork envelope", bounds);
       let before = await snapshot();
       await p.reload();
       await ready();
@@ -85,11 +119,11 @@ const assert = require("node:assert/strict");
         await p.evaluate(() => Object.keys(S.art.seen).length),
         results.seen,
       );
-      // Revision 5 (immediately preceding the grounded-material renderer)
+      // Revision 6 (immediately preceding the foundry architecture renderer)
       // migrates without changing saved names, seeds or retired signatures.
       await p.evaluate(() => {
-        S.art.styleRevision = 5;
-        S.art.seen["retired-style-five-signature"] = true;
+        S.art.styleRevision = 6;
+        S.art.seen["retired-style-six-signature"] = true;
         save();
       });
       await p.reload();
@@ -98,8 +132,8 @@ const assert = require("node:assert/strict");
       assert.ok(
         await p.evaluate(
           () =>
-            S.art.styleRevision === 6 &&
-            S.art.seen["retired-style-five-signature"],
+            S.art.styleRevision === 7 &&
+            S.art.seen["retired-style-six-signature"],
         ),
       );
       // A prior art-version save keeps its names, seeded designs and retired signatures.

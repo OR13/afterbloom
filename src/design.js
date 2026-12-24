@@ -40,7 +40,7 @@ function beginDesigns(seed) {
   S.art = {
     seed,
     version: 2,
-    styleRevision: 6,
+    styleRevision: 7,
     theme: pick(styles.length),
     serial: 0,
     seen: {},
@@ -121,7 +121,7 @@ function artwork(c) {
   return prints.get(c.look);
 }
 function migrateArchitecture() {
-  if (S.art.version === 2 && S.art.styleRevision === 6) return;
+  if (S.art.version === 2 && S.art.styleRevision === 7) return;
   // Earlier saves retain their design identities and retired signatures.
   for (const c of S.land)
     if (c.t >= 0 && c.look?.seed !== undefined) {
@@ -130,7 +130,7 @@ function migrateArchitecture() {
       S.art.seen[art.ink] = true;
     }
   S.art.version = 2;
-  S.art.styleRevision = 6;
+  S.art.styleRevision = 7;
 }
 function renderDesign(type, seed, theme) {
   const pick = stream(seed);

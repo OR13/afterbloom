@@ -345,3 +345,65 @@ benchmark.
 
 Independent release checks: all 12 browser suites passed; eight seeded long replays
 had zero robot collisions, pending crossings or diagonal shortcuts.
+
+## Unobstructed view and foundry architecture (2026-12-23)
+
+Owner feedback remained negative on the aesthetic and explicitly asked to
+remove the text and zoom controls. There is no persistent visual HUD, zoom
+button or restart label while the colony is running. Mouse wheel, keyboard
+plus/minus and touch pinch retain zoom; drag retains pan; 0 restores the
+camera. R, right click on empty ocean, or a deliberate 700 ms touch hold on
+empty ocean exposes the restart icon for eight seconds. It never restarts on
+hold; explicit double activation within 3.5 seconds remains necessary.
+At extinction or stranding, the terminal notice and restart icon are
+available. Object-specific inspection still works on demand and the colony
+status is available to assistive technology without visible text.
+
+The Astra continuation replaced generic asset shapes with differentiated
+functional industrial forms: a taller sorter hall with stepped roof monitor,
+clerestory and recessed bay, a heavy boiler and separate pressure tank with
+pipework, and a low crane office with an elevated operator cab, actual hoist
+and searchlight. Recessed facades, piping and roof types distinguish the
+functions, rather than just changing palette. Seeded low, weathered debris
+clusters occupy some unused outer yards, not roads or false collectibles.
+Searchlight beams connect actual working fixtures to adjacent finished
+traversable cells, with the regular sprite depth occluding them. The prior
+sea, storm, fog, dynamic shore, real utility networks and simulation remain
+intact. This is specific improvement, not visual parity with the reference.
+
+Compared identical fresh and mature seeds: age 0 seed 19, mature storm
+seed 1 at 1800 seconds (47 tiles, four units, 12 commissions, 120 pickups),
+calm seed 19 at 3000 seconds (52 tiles, four units, 16 commissions, 213
+pickups). Inspected actual desktop, phone and close-up images, and the
+combined HUD-free deployment candidate. A Chrome screenshot compositor
+artifact duplicated the bottom of one resized viewport; direct canvas
+readback and a fresh fixed-size page confirmed the game itself did not
+duplicate the world. Captures now open each viewport in a fresh page with
+the same saved snapshot to avoid residual compositor tiles. The stock
+simulation has no source changes. Style revision 7 preserves previous
+design names and retired signatures. An added regression probes 192 seeded
+sprites across six changed roles on each of WebGL and CPU: no top or side
+clipping, minimum top row 4, 150 distinct identities remain valid.
+No metered Ollama calls were used.
+
+### Next visual-development gate
+
+The current renderer's limitation is the source art vocabulary, not simply
+resolution or color grading. A convincing higher-end pixel-art world requires
+a reusable modular industrial art kit: readily recognizable silhouettes for
+each role, tall and squat adjoining masses, loading gates, work platforms,
+segmented cladding and genuinely varied clusters of discarded equipment.
+Evaluate reusable parts separately as actual in-game rendered close-ups before
+combining them. Seeded proportions, placement, wear, occlusion and operational
+state must continue to determine the resulting scene; never substitute a
+single fixed background or obscure the simulation. Compare fresh and
+developed worlds, phone and desktop crops, at normal zoom and detail. Treat
+owner dissatisfaction as a failed artistic target despite passing technical
+tests. Do not repeat a generic contrast/tint or texture-noise pass.
+
+Release checks: all 12 browser suites passed; eight extended replays show
+zero robot collisions, pending crossings or diagonal shortcuts. In an idle
+headless Chrome comparison, 1200px callback count was 112 to 114 per two
+seconds, p95 16.8 ms both; 390px was 120 to 115, p95 16.8 to 16.7 ms.
+This is browser animation cadence, not actual game paint FPS or a physical
+phone measurement.
