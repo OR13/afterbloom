@@ -43,7 +43,12 @@ const assert = require("node:assert/strict");
         scratch.width = scratch.height = 512;
         const q = scratch.getContext("2d", { willReadFrequently: true });
         const wetFrames = new Set();
+        // Different salvage/hazard schedules may produce calm weather at
+        // the sampled age. Independently exercise real rain ripples on
+        // exactly the grown sector, then restore its original weather.
+        const weather = S.weather;
         try {
+          S.weather = { ...weather, phase: "rain", severity: 0.52 };
           p = q;
           renderDensity = 1;
           for (let i = 0; i < 8; i++) {
@@ -55,6 +60,7 @@ const assert = require("node:assert/strict");
             wetFrames.add(scratch.toDataURL());
           }
         } finally {
+          S.weather = weather;
           p = original;
           renderDensity = density;
         }

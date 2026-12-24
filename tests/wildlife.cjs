@@ -108,13 +108,24 @@ const assert = require("node:assert/strict");
         movingRats > 100 && forageNear > 0 && perches > 0 && departures > 0,
         "rats forage near actual garbage; birds perch and depart",
       );
-      const generator = deck(-2, 0);
-      generator.t = 14;
-      generator.health = 1;
+      // Equip the existing built structures as functioning generators,
+      // letting the seeded fixture selector choose the actually lit one.
+      // The isolated fixture neither spawns an extra solid tile nor forces
+      // an unlit building to act as an artificial insect attractor.
+      const litCandidates = S.land.filter(c=>c.t>=0 && !c.site);
+      for(const c of litCandidates) { c.t=14;c.health=1; }
       invalidateRoutes();
+      S.age+=0.025;
+      const actual=litCandidates.filter(lampHabitat);
+      check(actual.length>0,"at least one real operating generator lamp");
+      if(typeof buildingFixtureOn==="function") {
+        check(actual.length<litCandidates.length && actual.every(buildingFixtureOn) &&
+          litCandidates.filter(c=>!buildingFixtureOn(c)).every(c=>!lampHabitat(c)),
+          "insect lamp attractors must match rare visible building fixtures");
+      }
       step("calm", 3200);
       check(orbit > 0, "insects find real operating generator lamp");
-      generator.health = 0;
+      for(const c of litCandidates)c.health=0;
       invalidateRoutes();
       step("calm", 320);
       check(

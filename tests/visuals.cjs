@@ -159,6 +159,9 @@ const assert = require("node:assert/strict");
         )
           update(0.025);
         update = () => {};
+        // Establish the final viewport after manually advancing to a
+        // grounded salvage fixture; the slower sea can change the age.
+        fit();
         t = S.age;
         const picks = [];
         // Shared contour vertices must map to the same physical shoreline
@@ -427,14 +430,51 @@ const assert = require("node:assert/strict");
           }
           if (overlap && frontPick) break;
         }
+        // Earlier picks were discovered before adding burning paths and
+        // moving a robot for the depth test. Re-select each target in the
+        // *finished* fixture, then exercise its actual pointer event.
+        draw();
+        const finalPicks = [];
+        const chosenGen = find(
+          l => l[0].startsWith(plans[15][0] + " / "),
+          gx, gy, -18, 18, -50, 5
+        );
+        if (chosenGen) finalPicks.push(chosenGen);
+        let chosenShore = null;
+        for (const d of S.debris.filter(d => d.shoreX !== undefined)) {
+          d.fire = 0.65;
+          const [x,y] = floatPos(d,false);
+          chosenShore = find(l => l[0] === "Shore salvage" &&
+            l.some(v=>v.startsWith("Fire /")), x,y,-9,9,-12,7);
+          if (chosenShore) break;
+        }
+        if (chosenShore) finalPicks.push(chosenShore);
+        let chosenDrift = null;
+        for (const d of S.debris.filter(d=>d.drift)) {
+          const [x,y] = floatPos(d,false);
+          chosenDrift = find(l=>l[0] === "Drifting junk" &&
+            l.some(v=>v.includes("current")),x,y,-9,9,-10,5);
+          if (chosenDrift) break;
+        }
+        if (chosenDrift) finalPicks.push(chosenDrift);
+        let chosenHazard = null;
+        for (const c of S.land.filter(c=>c.road && c.t<0 && c.fire>0.1)) {
+          const [x,y]=grid(c.x,c.y);
+          chosenHazard=find(l=>l[0]==="Path / "+c.x+" / "+c.y &&
+            l.some(v=>v.startsWith("Fire /")) &&
+            l.some(v=>v.startsWith("Growth /")) &&
+            l.some(v=>v.startsWith("Pollution /")),x,y,-8,8,-10,5);
+          if(chosenHazard)break;
+        }
+        if(chosenHazard)finalPicks.push(chosenHazard);
         draw();
         return {
           label,
           renders,
           utilityLabels,
           shoreLabel,
-          picks,
-          driftPick,
+          picks: finalPicks,
+          driftPick: chosenDrift,
           overlap,
           frontPick,
         };

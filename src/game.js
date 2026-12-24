@@ -138,6 +138,7 @@ function waterTile(tx, ty) {
 // sea doesn't move a bright circle with the camera. Distances are cached on
 // a small anisotropic raster and grow with the actual reclaimed land.
 let offshoreInk,
+  skyScatter,
   seaInkAlpha,
   mistAtlas,
   mistSeed,
@@ -152,6 +153,10 @@ function makeSeaFalloff(coords) {
   offshoreInk.height = ny;
   const q = offshoreInk.getContext("2d"),
     im = q.createImageData(nx, ny);
+  skyScatter ??= document.createElement("canvas");
+  skyScatter.width=nx;
+  skyScatter.height=ny;
+  const sky=skyScatter.getContext("2d"), light=sky.createImageData(nx,ny);
   // Include off-camera land. Cropping the distance field to the viewport
   // would cause the coast to jump to black when panned just off screen.
   const reach = 110,
@@ -199,8 +204,14 @@ function makeSeaFalloff(coords) {
       im.data[i + 1] = 2;
       im.data[i + 2] = 4;
       im.data[i + 3] = Math.round(222 * darkness);
+      // Overcast skylight is concentrated above the near swells; it
+      // dissolves into the old offshore void, not a screen-sized wash.
+      const near=Math.max(0,1-darkness);
+      light.data[i]=48;light.data[i+1]=73;light.data[i+2]=81;
+      light.data[i+3]=Math.round(near*near*140);
     }
   q.putImageData(im, 0, 0);
+  sky.putImageData(light,0,0);
   seaInkAlpha = im.data;
   // These low shreds form at the exposed outer edges of the actual map.
   // The land and units are drawn in front; they cannot obscure a salvage pick.
@@ -403,11 +414,58 @@ function lamp(x, y, color, r) {
 function weatherSeverity() {
   return Math.max(0, Math.min(1, S.weather?.severity ?? 0.35));
 }
+// An overcast four-minute day, synchronized to the persisted simulation,
+// not the animation timer, viewport, or the real world's clock.
+const dayLength = 240;
+function daylight(at = S.age) {
+  const sun = 0.5 + 0.5 * Math.sin((at / dayLength) * Math.PI * 2);
+  const q = Math.max(0, Math.min(1, (sun - 0.13) / 0.74));
+  return q * q * (3 - 2 * q);
+}
+function twilight(at = S.age) {
+  return Math.pow(Math.max(0, 1 - Math.abs(daylight(at) - 0.5) * 2), 2);
+}
+// Workers keep only a handful of navigational/operating bulbs alive.
+// Location determines the installed fixture shortlist; failure never
+// automatically switches on another building. The same selection governs
+// visible bulbs, pools, the night mask and their reflected light.
+let fixtureWorld, fixtureAt = -1, fixtureList = new Set();
+function refreshFixtures() {
+  if (fixtureWorld === S && fixtureAt === S.age) return;
+  fixtureWorld = S;
+  fixtureAt = S.age;
+  const equipped = S.land.filter(c=>c.t >= 0 && !c.site && !c.pile);
+  equipped.sort((a,b)=>fixtureRank(a)-fixtureRank(b) || a.x-b.x || a.y-b.y);
+  fixtureList = new Set(equipped.slice(0, Math.max(1, Math.floor(equipped.length/5))));
+}
+function fixtureRank(c) {
+  return rand((S.art.seed % 41977) + c.x * 1187 + c.y * 4139 + c.t * 337);
+}
+function buildingFixtureOn(c) {
+  refreshFixtures();
+  return fixtureList.has(c);
+}
+function quayFixtureOn(c, a, b) {
+  return condition(c.integrity)>0.22 && typeof c.powerLine === "number" &&
+    c.powerLine > 0.4 &&
+    rand((S.art.seed % 41977) + c.x*997 + c.y*631 + (b<a?73:19)) < 0.14;
+}
+function lampDuty() {
+  return 0.24 + 0.76 * (1 - daylight());
+}
 let seaSurface = null,
   seaFrameKey = "",
   seaFrameAt = -Infinity;
 function sea() {
+  refreshFixtures();
   p.drawImage(ocean, -X, -Y, w, h);
+  // Steel-grey reflected clouds spill light onto actual sea around the
+  // island's distance field; daytime visibly exposes the hostile swell.
+  p.save();
+  p.globalCompositeOperation="screen";
+  p.globalAlpha=daylight()*(0.78-weatherSeverity()*0.32);
+  p.drawImage(skyScatter,-X,-Y,skyScatter.width*3,skyScatter.height*3);
+  p.restore();
   const density = Math.min(2, renderDensity);
   if (!seaSurface) seaSurface = document.createElement("canvas");
   const key = [
@@ -419,6 +477,8 @@ function sea() {
     S.art.seed,
     S.land.length,
     Math.round(weatherSeverity() * 20),
+    Math.round(daylight() * 20),
+    [...fixtureList].map(c=>c.x+":"+c.y).join(","),
   ].join("/");
   if (seaSurface.width !== w * density || seaSurface.height !== h * density) {
     seaSurface.width = w * density;
@@ -520,7 +580,7 @@ function paintSeaReflections() {
       [x, y] = grid(c.x, c.y);
     let lm = null,
       rgb = "196,145,82";
-    if (c.t >= 0 && condition(c.health) > 0.15 && !seen.has(id)) {
+    if (c.t >= 0 && buildingFixtureOn(c) && condition(c.health) > 0.15 && !seen.has(id)) {
       const n = typeof networkStatus === "function" ? networkStatus(c) : null;
       if (!n || ((!n.needsPower || n.powered) && (!n.needsPipe || n.piped))) {
         const art = artwork(c);
@@ -543,8 +603,7 @@ function paintSeaReflections() {
     if (
       !lm &&
       !profile.natural &&
-      condition(c.integrity) > 0.22 &&
-      (c.x * 3 + c.y * 5 + (b[0] < a[0] ? 1 : 0)) % 3 === 0
+      quayFixtureOn(c, a[0], b[0])
     ) {
       lm = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 3];
       rgb = (c.x + c.y) % 2 === 0 ? "174,105,57" : "146,137,91";
@@ -578,11 +637,92 @@ function paintSeaReflections() {
         "rgba(" +
           rgb +
           "," +
-          f * (0.23 + 0.13 * phase) * (1 - severity * 0.26) +
+          lampDuty() * f * (0.23 + 0.13 * phase) * (1 - severity * 0.26) +
           ")",
       );
     }
   }
+}
+// Reusable world-space fog banks. Long torn skeins are synthesized once
+// per sector (not per frame). Tapered alpha is exactly zero on every edge;
+// they cannot leave rectangular boundaries under pan, zoom or compositing.
+let windFogSeed, windFogSheets;
+function fogBankSheets() {
+  if (windFogSheets && windFogSeed === S.art.seed) return windFogSheets;
+  windFogSeed = S.art.seed;
+  const width=160, height=40, seed=windFogSeed%104729;
+  function noise(x,y,sx,sy,k) {
+    const u=x/sx,v=y/sy,a=Math.floor(u),b=Math.floor(v);
+    const f=u-a,g=v-b,fx=f*f*(3-2*f),fy=g*g*(3-2*g);
+    const v0=(i,j)=>rand(seed+i*733+j*1351+k);
+    return (v0(a,b)*(1-fx)+v0(a+1,b)*fx)*(1-fy) +
+      (v0(a,b+1)*(1-fx)+v0(a+1,b+1)*fx)*fy;
+  }
+  windFogSheets=Array.from({length:5},(_,j)=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=width;canvas.height=height;
+    const q=canvas.getContext("2d"),im=q.createImageData(width,height);
+    for(let y=1;y<height-1;y++) for(let x=1;x<width-1;x++){
+      const u=x/(width-1),v=y/(height-1),i=4*(y*width+x),
+        n=noise(x,y,28,5,j*817)*0.56+noise(x,y,10,2.6,j*613+37)*0.31+
+          noise(x,y,3,1.5,j*419+67)*0.13,
+        // A broad advected ribbon around an irregular centerline.
+        center=0.5+0.11*Math.sin(u*6+j)+0.09*Math.cos(u*13+j*1.8),
+        sheer=Math.max(0,1-Math.abs(v-center)/(0.20+0.19*n)),
+        envelope=Math.sin(Math.PI*u)**1.5 * Math.sin(Math.PI*v)**1.2,
+        density=Math.max(0,Math.min(1,(n-0.22)*1.75))*sheer*envelope;
+      const cloud=0.55+0.45*n;
+      im.data[i]=Math.round(132*cloud);
+      im.data[i+1]=Math.round(154*cloud);
+      im.data[i+2]=Math.round(163*cloud);
+      im.data[i+3]=Math.min(255,Math.round(density*395/6)*6);
+    }
+    q.putImageData(im,0,0);
+    return canvas;
+  });
+  return windFogSheets;
+}
+function fogIntensity(at=S.age) {
+  const morning=twilight(at), severity=weatherSeverity();
+  // Banks move through the area rather than every phase being a fixed
+  // opacity. Damp dawn/dusk and rain generate the thickest local fog.
+  const swell=0.5+0.5*Math.sin(at*0.043+(S.art.seed%271)*0.036);
+  return Math.min(1,0.42+0.25*morning+0.30*severity+0.17*swell);
+}
+function paintFogBanks(land, front=false) {
+  if (!land.length || p===pickCtx) return;
+  const sheets=fogBankSheets(), strength=fogIntensity(), day=daylight();
+  // Follow the physical coast as it expands, never the viewport. Let
+  // nearby ground fog and distant sea mist have different parallax scales
+  // but the same prevailing wind; a bank fades before its loop restarts.
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const c of land){
+    const [x,y]=grid(c.x,c.y);
+    minX=Math.min(x,minX);maxX=Math.max(x,maxX);
+    minY=Math.min(y,minY);maxY=Math.max(y,maxY);
+  }
+  const width=maxX-minX+36, height=maxY-minY+25,
+    center=(minY+maxY)/2,
+    speed=front?0.25:0.42, seed=S.art.seed%14339,
+    count=front?6:4;
+  p.save();
+  p.imageSmoothingEnabled=false;
+  for (let j=0;j<count;j++) {
+    const span=width+140, offset=rand(seed+j*997+91+(front?811:0)),
+      phase=((t*speed*(0.8+offset*0.4)/span+rand(seed+j*41+971))%1+1)%1,
+      bw=(front?90:180)+rand(seed+j*157+61)*(front?94:95),
+      bh=(front?24:44)+rand(seed+j*121)*(front?16:24);
+    // Strong daylight: bank has a cool wet upper lip. At night the
+    // geometry of the fog still exists but the light field darkens it.
+    const lane=front? (j/(count-1))*height+minY-4 :
+      (j<2?minY-27-j*18:maxY+14+(j-2)*19);
+    const bx=minX-90+phase*span-bw*0.4,
+      by=lane+Math.sin(t*0.12+j*2)*3+Math.sin(t*0.025+j)*6;
+    const fade=Math.min(1,phase*7,(1-phase)*7);
+    p.globalAlpha=fade*strength*(front?0.87:0.96)*(0.83+day*0.17);
+    p.drawImage(sheets[(j+(front?2:0))%sheets.length],Math.round(bx),Math.round(by),Math.round(bw),Math.round(bh));
+  }
+  p.restore();
 }
 function paintStormLight() {
   if (S.weather?.phase !== "storm" || weatherSeverity() < 0.68) return;
@@ -1406,10 +1546,14 @@ function foundation(c) {
       }
       worldStroke([face(0.39, 4.2), face(0.61, 4.2)], "#657067", 0.35);
       if (
-        condition(c.integrity) > 0.22 &&
-        (c.x * 3 + c.y * 5 + (u < a ? 1 : 0)) % 3 === 0
+        quayFixtureOn(c, a, u)
       )
-        lamp(...face(0.5, 3.2), k, 4);
+        {
+          p.save();
+          p.globalAlpha=lampDuty();
+          lamp(...face(0.5, 3.2), k, 4);
+          p.restore();
+        }
     }
   });
 }
@@ -2390,9 +2534,19 @@ function structure(c) {
     ")";
   p.drawImage(art.canvas, x - 32, y - 67, 64, 80);
   p.restore();
+  // The base windows are reflective dusty glass, not emissive skylights.
+  // Cover only the existing glass interior's known image pixels.
+  if (!buildingFixtureOn(c) && art.glassLights)
+    for (const win of art.glassLights) {
+      const sx = x - 32 + win.at[0], sy = y - 67 + win.at[1];
+      box(sx,sy,win.width,0.72,"#172529b5");
+    }
   // Emissive accents are reserved for real operating facilities. The lamp is
   // registered to the same facade coordinate as the drawn fixture.
-  if (running && art.serviceLamp) {
+  const lit = running && health > 0.15 && buildingFixtureOn(c);
+  p.save();
+  p.globalAlpha *= lampDuty();
+  if (lit && art.serviceLamp) {
     const [lx, ly] = art.serviceLamp;
     const sx = x - 32 + lx,
       sy = y - 67 + ly;
@@ -2406,8 +2560,8 @@ function structure(c) {
     box(sx, sy, 0.65, 0.65, "#fff0cf");
   }
 
-  if (running && art.glassLights)
-    for (const win of art.glassLights) {
+  if (lit && art.glassLights)
+    for (const win of art.glassLights.slice(0,1)) {
       const sx = x - 32 + win.at[0],
         sy = y - 67 + win.at[1];
       const color = win.warm ? "#efc388" : "#90caca";
@@ -2415,13 +2569,14 @@ function structure(c) {
       box(sx, sy, win.width, 0.72, color + "de");
       box(sx, sy, Math.min(win.width, 0.74), 0.62, "#e6e7bd");
     }
-  if (running && art.searchLight) {
+  if (lit && art.searchLight) {
     const sx = x - 32 + art.searchLight[0],
       sy = y - 67 + art.searchLight[1];
     halo(sx, sy, 4.5, "#bce7df62");
     box(sx - 0.42, sy - 0.22, 1.35, 0.83, "#9bc9c6");
     box(sx, sy, 0.65, 0.65, "#e4eee2");
   }
+  p.restore();
   // Corrosion is seeded and accumulates on the actual silhouette, never the air.
   for (let j = 0; j < Math.floor((1 - health) * 29); j++) {
     const u = Math.floor(rand(c.x * 13 + c.y * 37 + j * 17) * 64);
@@ -3811,14 +3966,15 @@ function dump(c, x, y) {
   }
   paintSalvage(x, y, seed, "pile", Math.max(1, bundles), c.pile.source);
 }
+function debrisBob(d) {
+  return !d.hooked && d.shoreX === undefined
+    ? Math.round(Math.sin(t * 0.32 + d.uid) * 0.35 * renderDensity) / renderDensity
+    : 0;
+}
 function drawScrap(d) {
   const [x, y] = floatPos(d),
     beached = d.shoreX !== undefined && !d.hooked;
-  const bob =
-    !d.hooked && !beached
-      ? Math.round(Math.sin(t * 0.77 + d.uid) * 0.6 * renderDensity) /
-        renderDensity
-      : 0;
+  const bob = debrisBob(d);
   const xx = x,
     yy = y + bob;
   // Leave only actual silhouette in alpha pick pass. Moving wake never
@@ -3835,14 +3991,14 @@ function drawScrap(d) {
       [pt(-7, -1.3), pt(-1, -2.2), pt(4, -0.8), pt(3, 2), pt(-4, 2.4)],
       "#0f2328a3",
     );
-    const k = beached ? 0 : 2 + Math.sin(t * 0.43 + d.uid) * 0.56;
-    for (let i = 0; i < 4; i++) {
+    const k = beached ? 0 : 1 + Math.sin(t * 0.24 + d.uid) * 0.35;
+    for (let i = 0; i < 3; i++) {
       const f = rand(d.uid * 19 + i * 53),
-        u = -k - i * 2.1 - f * 1.6,
+        u = -k - i * 1.35 - f * 1.3,
         v = (i % 2 ? -1 : 1) * (1.3 + f);
       const a = pt(u, v),
         b = pt(u - 1.8 - f * 2.8, v + 0.15);
-      worldStroke([a, b], "#6e8a8670", 0.45);
+      worldStroke([a, b], "#6e8a8640", 0.35);
     }
   }
   paintSalvage(xx, yy, d.shape, beached || d.hooked ? "beached" : "float");
@@ -4350,10 +4506,13 @@ function groundLighting(c) {
     typeof networkStatus === "function" && c.t >= 0 ? networkStatus(c) : null;
   if (
     c.t >= 0 &&
+    buildingFixtureOn(c) &&
     condition(c.health) > 0.15 &&
     (!n || ((!n.needsPower || n.powered) && (!n.needsPipe || n.piped)))
   ) {
     const art = artwork(c);
+    p.save();
+    p.globalAlpha *= lampDuty();
     if (art.searchLight) {
       const sx = x - 32 + art.searchLight[0],
         sy = y - 67 + art.searchLight[1];
@@ -4395,7 +4554,7 @@ function groundLighting(c) {
           box(u - 2 + j * 1.7, v + j * 0.58, 2, 0.52, "#9caeac80");
       }
     }
-    if (!art.serviceLamp || !art.lampFoot) return;
+    if (!art.serviceLamp || !art.lampFoot) { p.restore(); return; }
     const [u, v] = art.lampFoot,
       px = x - 32 + u,
       py = y - 67 + v;
@@ -4475,12 +4634,9 @@ function groundLighting(c) {
       }
     }
     p.restore();
-  } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
-    p.save();
-    p.translate(x + 3, y + 2);
-    p.scale(1, 0.5);
-    halo(0, 0, 11, "#af834c22");
     p.restore();
+  } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
+    // Dead lamp post: a remnant, not an automatically powered pool.
     worldStroke(
       [
         [x + 3, y + 2],
@@ -4498,7 +4654,7 @@ function groundLighting(c) {
       "#a5a28a",
       0.9,
     );
-    p.fillStyle = "#eed7a5";
+    p.fillStyle = "#57584d";
     p.fillRect(x + 5.1, y - 6.6, 1.4, 0.4);
   }
 }
@@ -4704,10 +4860,7 @@ function quickRejectSalvage(item, x, y) {
   if (item.kind === 1 && !item.d.hooked) {
     const d = item.d,
       beached = d.shoreX !== undefined;
-    if (!beached)
-      cy +=
-        Math.round(Math.sin(t * 0.77 + d.uid) * 0.6 * renderDensity) /
-        renderDensity;
+    if (!beached) cy += debrisBob(d);
     art = salvageArt(d.shape, beached ? "beached" : "float");
   } else if (item.kind === 3) {
     const q = item.scrap;
@@ -5088,20 +5241,25 @@ function paintRain(land) {
   // Two world-locked particle depths: distant wet gauze and larger
   // foreground drops. Wind changes with severity instead of independent
   // random offsets on every viewport or frame. The animation is t-based.
+  const storm = S.weather?.phase === "storm",
+    rainy = storm || S.weather?.phase === "rain";
+  // Calm means mist/salt spray rather than conspicuous perpetual rain.
+  // Gusts pulse across storm bands: concentrated squalls and lulls.
+  const gust = storm ? 0.5 + 0.5*Math.sin(t*0.39) : 0.1;
   const layers = [
     {
-      step: 16,
-      speed: 45,
+      step: 14,
+      speed: 40 + severity * 23,
       thick: 0.52,
       reach: 3,
-      rate: 0.27 + severity * 0.47,
+      rate: rainy ? 0.31 + severity*0.36 + gust*0.14 : 0.018,
     },
-    { step: 31, speed: 75, thick: 0.6, reach: 5, rate: 0.18 + severity * 0.36 },
+    { step: 27, speed: 66 + severity*24, thick: 0.6, reach: 5, rate: rainy ? 0.15 + severity*0.36+gust*0.1 : 0 },
   ];
   for (let layer = 0; layer < layers.length; layer++) {
     const { step, speed, thick, reach, rate } = layers[layer],
       travel = t * speed,
-      slant = 0.31 + severity * 0.4,
+      slant = 0.24 + severity * 0.53,
       dx = travel * slant;
     const minX = -X - 14 + dx,
       maxX = w - X + 14 + dx,
@@ -5130,7 +5288,7 @@ function paintRain(land) {
         const fade =
           1 - seaInkAlpha[(qy * offshoreInk.width + qx) * 4 + 3] / 510;
         p.globalAlpha =
-          fade *
+          fade * (rainy ? 1 : 0.23) *
           (layer === 0 ? 0.48 + 0.16 * severity : 0.49 + 0.17 * severity);
         const ink =
           layer === 0
@@ -5183,7 +5341,7 @@ function activeNightLights(land) {
       add(x + 2, sy - 2, 15 + fire*20, 10 + fire*16,
         (0.67 + fire*0.32) * flicker, "232,100,37", 0.4 * fire, "fire");
     }
-    if (c.site || c.pile || c.t < 0 || condition(c.integrity) <= 0 ||
+    if (c.site || c.pile || c.t < 0 || !buildingFixtureOn(c) || condition(c.integrity) <= 0 ||
         condition(c.health) <= 0.15) continue;
     const n = typeof networkStatus === "function" ? networkStatus(c) : null;
     if (n && ((n.needsPower && !n.powered) || (n.needsPipe && !n.piped))) continue;
@@ -5192,28 +5350,29 @@ function activeNightLights(land) {
     const cold = (n?.needsPower && n.powered) || (n?.generation ?? 0) > 0;
     const rgb = wet ? "166,172,100" : cold ? "123,185,186" : "238,178,102";
     const h = Math.min(condition(c.health), condition(c.integrity));
+    const duty=lampDuty();
     if (art.serviceLamp && art.lampFoot) {
       const sx = x-32+art.serviceLamp[0], sy = y-67+art.serviceLamp[1],
         px = x-32+art.lampFoot[0], py = y-67+art.lampFoot[1];
-      add(sx, sy, 10, 9, 0.95, rgb, 0.19, "lamp");
-      add(px,py, 22, 12.5, 0.68 + h * 0.28, rgb, 0.17, "ground");
+      add(sx, sy, 10, 9, 0.95*duty, rgb, 0.19*duty, "lamp");
+      add(px,py, 22, 12.5, (0.68 + h * 0.28)*duty, rgb, 0.17*duty, "ground");
     }
     if (art.glassLights) {
       // Small windows illuminate their facade, not the whole block.
-      for (const win of art.glassLights)
+      for (const win of art.glassLights.slice(0,1))
         add(x-32+win.at[0] + win.width*0.5,y-67+win.at[1],
-          6.4, 4.5, 0.72, win.warm ? "229,179,109" : "129,181,183", 0.065, "window");
+          6.4, 4.5, 0.72*duty, win.warm ? "229,179,109" : "129,181,183", 0.065*duty, "window");
     }
     if (art.searchLight) {
       const sx=x-32+art.searchLight[0], sy=y-67+art.searchLight[1];
-      add(sx,sy,9,9,0.94,"159,206,199",0.13,"search");
+      add(sx,sy,9,9,0.94*duty,"159,206,199",0.13*duty,"search");
       const next=dirs.map(([a,b])=>deck(c.x+a,c.y+b))
         .filter(q=>q && !q.site && q.t<0 && !q.pile && condition(q.integrity)>0)
         .sort((a,b)=>b.x+b.y-(a.x+a.y))[0];
       if (next) {
         const [u,v]=grid(next.x,next.y);
-        add(u,v,18,11,0.88,"159,206,199",0.13,"search");
-        add((u+sx)*0.5,(v+sy)*0.5,8,9,0.56,"159,206,199",0.075,"search");
+        add(u,v,18,11,0.88*duty,"159,206,199",0.13*duty,"search");
+        add((u+sx)*0.5,(v+sy)*0.5,8,9,0.56*duty,"159,206,199",0.075*duty,"search");
       }
     }
   }
@@ -5257,7 +5416,10 @@ function paintNightLighting(land) {
   tint.clearRect(0,0,w,h);
   // No lamp: this is clotted storm-dark air, with a faint cyan-grey
   // floor for silhouette and navigational context.
-  mask.fillStyle="rgba(3,7,12," + (0.53 + weatherSeverity()*0.12) + ")";
+  const day=daylight(), storm=weatherSeverity();
+  // Day is harsh diffuse cloud-filtered light, not a sunny island.
+  // Full night is deeper and bluer than the previous single time of day.
+  mask.fillStyle="rgba("+Math.round(3+16*day+7*twilight())+","+Math.round(7+20*day)+","+Math.round(12+18*day)+","+(0.69-0.58*day+0.11*storm)+")";
   mask.fillRect(0,0,w,h);
   mask.globalCompositeOperation="destination-out";
   for (const l of activeNightLights(land)) {
@@ -5296,6 +5458,7 @@ function draw() {
   );
   sea();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
+  paintFogBanks(land,false);
   waterSprites(false).forEach((item) => item.paint());
   naturalShore();
   waterSprites(true).forEach((item) => item.paint());
@@ -5312,6 +5475,14 @@ function draw() {
       item.paint();
       if (item.kind === 0) hazardFire(item.c);
     });
+  // A small, localized screen pass mimics diffuse cold skylight on
+  // damp metal and ground. It is faint and absent at night.
+  p.save();
+  p.globalCompositeOperation="screen";
+  p.globalAlpha=daylight()*(0.30-weatherSeverity()*0.13);
+  p.drawImage(skyScatter,-X,-Y,skyScatter.width*3,skyScatter.height*3);
+  p.restore();
+  paintFogBanks(land,true);
   paintRain(land);
   paintNightLighting(land);
 }

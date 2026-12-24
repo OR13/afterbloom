@@ -630,6 +630,13 @@ function migrateWear() {
   // floating records had no trajectory and can be grounded once on migration.
   for (const d of S.debris ?? []) {
     if (!Number.isInteger(d.shoreX) && !d.drift) beachDebris(d);
+    // Older moving saves used .46–.68 grid units/s. Preserve the physical
+    // position, lane and heading; convert only their intrinsic speed into
+    // the new slower range once, rather than respawn or relocate cargo.
+    if (d.drift?.speed >= 0.46) {
+      d.drift.speed = 0.24 + 0.12 * Math.min(1, (d.drift.speed - 0.46) / 0.22);
+      d.drift.phase += (S.age - d.drift.born) * (0.47 - 0.23);
+    }
   }
   S.scrap ??= [];
   S.scrapCreated ??= 0;
@@ -940,7 +947,7 @@ function start(seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     if (shoreExposure(c) > 0) c.contamination = hazardRoll() * 0.07;
   }
   beginDesigns(seed);
-  for (let i = 0; i < 8; i++) spawn();
+  for (let i = 0; i < 4; i++) spawn();
 }
 function save() {
   try {
@@ -1020,9 +1027,11 @@ function setDriftPosition(d) {
   d.side = Math.sign(d.drift.du + d.drift.dv) || 1;
 }
 function spawn() {
-  // Congested shores still see offshore traffic; cap only the floating
-  // population, while one-piece-per-face naturally bounds grounded waste.
-  if (S.debris.filter((d) => d.drift).length >= 24) return false;
+  // A hostile stretch of ocean has sparse offshore traffic. Stop spawning
+  // at eight floating pieces, and stop directing new traffic to shore when
+  // fourteen pieces are already grounded. Existing pieces can still land;
+  // never silently remove solids or claimed cargo.
+  if (S.debris.filter((d) => d.drift).length >= 8) return false;
   const preferred = currentHeading();
   const freeFaces = shoreFaces().filter(({ c, side }) => {
     if (
@@ -1050,9 +1059,9 @@ function spawn() {
     );
   });
   const bypass =
-    driftRoll() < 0.18 ||
+    driftRoll() < 0.24 ||
     !freeFaces.length ||
-    S.debris.filter((d) => !d.drift).length >= 24;
+    S.debris.filter((d) => !d.drift).length >= 14;
   const favored = freeFaces.filter(({ side }) => side === (preferred + 2) % 4);
   const options = favored.length && driftRoll() < 0.72 ? favored : freeFaces;
   const face = bypass
@@ -1085,7 +1094,7 @@ function spawn() {
       du,
       dv,
       lane,
-      speed: 0.46 + driftRoll() * 0.22,
+      speed: 0.24 + driftRoll() * 0.12,
       phase: driftRoll() * Math.PI * 2,
       born: S.age,
     },
@@ -1120,9 +1129,11 @@ function advanceDrift(dt) {
       dt;
     const lateral =
       f.lane +
-      (0.11 + weather * 0.1) * Math.sin((S.age - f.born) * 0.47 + f.phase);
-    const u = f.du ? f.u + f.du * distance : lateral,
-      v = f.dv ? f.v + f.dv * distance : lateral;
+      (0.11 + weather * 0.1) * Math.sin((S.age - f.born) * 0.23 + f.phase);
+    const cross = (prior) =>
+      prior + Math.max(-0.12 * dt, Math.min(0.12 * dt, lateral - prior));
+    const u = f.du ? f.u + f.du * distance : cross(f.u),
+      v = f.dv ? f.v + f.dv * distance : cross(f.v);
     const cx = Math.round(u + f.du * 0.15),
       cy = Math.round(v + f.dv * 0.15);
     const c = deck(cx, cy);
@@ -1163,7 +1174,7 @@ function advanceDrift(dt) {
       (f.du < 0 && u < bounds.minX - 7) ||
       (f.dv > 0 && v > bounds.maxY + 7) ||
       (f.dv < 0 && v < bounds.minY - 7) ||
-      S.age - f.born > 105
+      S.age - f.born > 180
     ) {
       d.escaped = true;
       S.escaped++;
@@ -1263,7 +1274,10 @@ function routeEntry(b, dest) {
   );
 }
 function route(b, dest) {
-  return routeEntry(b, dest)?.path ?? null;
+  // The route tree is cached per origin for this simulation tick. Each
+  // robot (and discard's service-frontage trimming) owns its waypoint
+  // list so shifting one completed edge cannot remove another's turn.
+  return routeEntry(b, dest)?.path.slice() ?? null;
 }
 function routeDuration(b, c) {
   return (routeEntry(b, c)?.dist ?? Infinity) / speed(b);
@@ -2918,6 +2932,9 @@ function stepBird(a, dt) {
 }
 function lampHabitat(c) {
   if (!c || c.t < 0 || !operational(c)) return false;
+  // The world exposes only a few real fixtures. Attraction must follow the
+  // same purely deterministic selector as the visible lamps.
+  if (typeof buildingFixtureOn === "function" && !buildingFixtureOn(c)) return false;
   const state = networkStatus(c);
   return !!((state.needsPower && state.powered) || state.generation > 0);
 }
@@ -3219,7 +3236,7 @@ function update(dt) {
   S.timer -= dt;
   if (S.timer <= 0) {
     spawn();
-    S.timer = 3.5 + driftRoll() * 2.5;
+    S.timer = 8.6 + driftRoll() * 4.3;
   }
   for (let b of [...S.bots]) {
     if (!S.ended) stepBot(b, dt);

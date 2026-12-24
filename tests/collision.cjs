@@ -28,6 +28,28 @@ const { pathToFileURL } = require("node:url");
         Math.abs(end.x - relay.x) + Math.abs(end.y - relay.y) === 1,
         "service frontage is adjacent",
       );
+      // Multiple jobs dispatched in one tick can share a route origin
+      // and destination, but not the mutable list of remaining waypoints.
+      // Completing one edge must not remove another robot's unfinished
+      // corner; otherwise that robot travels diagonally through a tile.
+      const sibling = bot(unit.x, unit.y);
+      S.bots.push(sibling);
+      const goal = S.land.find(c => traversable(c) && route(unit,c)?.length >= 3);
+      check(goal, "route-sharing fixture has a multi-edge destination");
+      job(unit, {kind:"pave",x:goal.x,y:goal.y}, goal);
+      job(sibling, {kind:"pave",x:goal.x,y:goal.y}, goal);
+      const originalPath = JSON.stringify(sibling.path);
+      const first = unit.path[0], length = unit.path.length;
+      unit.from = {x:unit.x,y:unit.y};
+      unit.x = first.x + 0.001 * (unit.from.x-first.x);
+      unit.y = first.y + 0.001 * (unit.from.y-first.y);
+      stepBot(unit, 0.025);
+      check(unit.path.length === length-1 && JSON.stringify(sibling.path) === originalPath,
+        "shared origin and destination have independent in-flight waypoints");
+      const trimmed = route(sibling,goal);
+      trimmed.pop();
+      check(JSON.stringify(route(sibling,goal)) === originalPath && JSON.stringify(sibling.path) === originalPath,
+        "service-frontage trimming cannot mutate the route cache or active jobs");
       start(7);
       // A construction site may not occupy a robot or its route, even while
       // the worker has not yet arrived. Ruins remain structural obstructions.

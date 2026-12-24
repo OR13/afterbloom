@@ -39,11 +39,11 @@ const { pathToFileURL } = require("node:url");
         layouts.add([...reached].sort().join(";"));
         const original = S.debris.map((d) => ({ uid: d.uid, x: d.x, y: d.y }));
         check(
-          original.length >= 6 &&
+          original.length === 4 &&
             S.debris.every(
               (d) => d.drift && !d.claimed && d.shoreX === undefined,
             ),
-          "initial pieces spawn at sea",
+          "four scarce initial pieces spawn at sea",
         );
         check(
           S.debris.every((d) =>
@@ -58,7 +58,7 @@ const { pathToFileURL } = require("node:url");
         const history = new Map();
         let maxStep = 0,
           firstLand = null;
-        for (let i = 0; i < 4800; i++) {
+        for (let i = 0; i < 8000; i++) {
           const prior = new Map(
             S.debris.map((d) => [d.uid, { x: d.x, y: d.y, beached: !d.drift }]),
           );
@@ -70,7 +70,7 @@ const { pathToFileURL } = require("node:url");
             if (old) {
               const step = Math.hypot(d.x - old.x, d.y - old.y);
               maxStep = Math.max(maxStep, step);
-              check(step <= 0.65, "drift trajectory must not jump");
+              check(step <= 0.25, "drift trajectory must not jump");
               if (old.beached)
                 check(step === 0, "beached salvage remains grounded");
             }
@@ -101,7 +101,7 @@ const { pathToFileURL } = require("node:url");
           }
         }
         check(
-          S.driftLanded > 0 && firstLand > 5,
+          S.driftLanded > 0 && firstLand > 10,
           "physical journey takes time",
         );
         check(
@@ -166,6 +166,43 @@ const { pathToFileURL } = require("node:url");
         JSON.stringify(S.debris) !== flight,
         "restored offshore motion resumes",
       );
+      // Previous versions' saves may have an old fast trajectory. Slow it
+      // without deleting, re-spawning, claiming or moving any floating piece.
+      start(9);
+      const before = S.debris[0];
+      before.drift.speed = 0.6;
+      const coords = [before.x,before.y,before.drift.u,before.drift.v];
+      const uid = before.uid;
+      const oldDriftSeed = S.driftSeed;
+      const ledger = () => JSON.stringify([
+        S.debris.map(d=>[d.uid,d.claimed,d.shoreX,d.shoreY]),
+        S.driftSpawned,S.driftLanded,S.escaped,S.stock
+      ]);
+      const oldLedger=ledger();
+      migrateWear();
+      const converted = S.debris.find(d=>d.uid===uid);
+      check(
+        JSON.stringify([converted.x,converted.y,converted.drift.u,converted.drift.v]) === JSON.stringify(coords) &&
+          converted.drift.speed >= 0.24 && converted.drift.speed <= 0.36 &&
+          S.driftSeed===oldDriftSeed && ledger()===oldLedger,
+        "fast legacy drift slows without moving or deleting salvage"
+      );
+      const newTrajectory=JSON.stringify(converted.drift);
+      migrateWear();
+      check(JSON.stringify(converted.drift)===newTrajectory,"migration is idempotent");
+      start(23);
+      for(let k=0;k<30;k++)spawn();
+      check(S.debris.filter(d=>d.drift).length===8,"eight-object floating traffic ceiling");
+      const beforeSpawn=S.driftSpawned;
+      const beforeStock=JSON.stringify(S.stock);
+      check(!spawn() && S.driftSpawned===beforeSpawn && JSON.stringify(S.stock)===beforeStock,
+        "full offshore lanes neither spawn nor mint cargo");
+      // Tidal interval is a real simulation timer and does not depend on
+      // renderer frame rate or camera; no forced extra incoming debris.
+      start(23);
+      S.timer=0.025;
+      update(0.025);
+      check(S.timer>=8.6&&S.timer<=12.9,"sparse recurring tide interval");
       return observations;
     });
     console.log(result);

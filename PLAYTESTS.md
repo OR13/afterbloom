@@ -585,3 +585,71 @@ zoomed-detail images were inspected. All six 3,600-second progression
 reports were identical to the earlier persistent-wildlife pass across
 every reported colony field, including stock and structure counts.
 The source atlas PNGs were byte-compared with the embedded copies.
+
+## Hostile seasons, rare light and scarce drift
+
+A saved-age 240-second smooth day/night cycle has overcast dawn at age 0,
+noon at 60 and midnight at 180. A near-coastal daylight scatter field keeps
+far ocean dark while revealing wet waves and ground under gloomy daylight.
+Seeded long tapered fog ribbons move in world space, behind industrial shapes
+and in front of the ground, at different speeds; their alpha is zero at every
+sheet edge. Rain and mist intensify in storms and at twilight. Night has
+selective task/robot/fire lighting; the installed building fixture shortlist
+is floor(buildings / 5), minimum one, with no replacement light on failure.
+The same predicate gates actual rendered bulbs, pools, ocean reflections,
+and insect lamp attraction. Existing outage and network checks remain.
+Solar generation is unchanged; day/night is an atmospheric cycle.
+
+The initial isolated-art matched seed1 mature fixture (16 eligible buildings,
+three selected) and fresh seed19 were inspected in real browsers at 1200 and
+390 pixels. Day/night land luma 67.9/30.5, near sea 79.2/28.4, far ocean
+night/day 5.7/6.5; all units arbitrary screen luma. Storm fog intensity
+0.703 vs calm 0.466 at same night age, dawn 0.941. Fog sheets had 15,307
+nonempty interior and zero edge alpha; moving masks verified in actual
+desktop/mobile captures. Tests verified that failure of all selected
+fixtures did not activate any alternative building. Short Chrome callback
+samples were comparable to baseline (112/113 vs 114/114 per 2 seconds,
+p95 about 16.8ms; not a physical phone or actual paint-FPS benchmark).
+
+Four initial debris instead of eight, floating cap eight instead of 24,
+intrinsic speed 0.24–0.36 instead of 0.46–0.68, slower and bounded lateral
+motion, and spawn cadence 8.6–12.9 instead of 3.5–6.0 seconds. Twenty-four
+percent bypass chance; existing cargo and physical shore capture remain.
+Legacy motion migration preserves positions, IDs and claims, is idempotent,
+and consumes no random draws. A more aggressive 11.5–16.5-second interval
+was rejected despite much lower density because late factories became
+unreachable in the extended sample. The balanced revision uses the existing
+recipes and wear rules, no free resources or new subsidy; advanced industry
+takes longer. The economy stress regression retains its five fixed seeds and
+the same all-stage completion criterion, but uses 4,800 instead of 3,600
+seconds to accommodate deliberate slower progression. Two actual seeds
+reached the tide station at approximately 2,343 and 4,748 seconds after the route fix. No new
+Ollama charges.
+
+Balanced six-seed 1,800-second browser sample: median observed total
+floating/beached debris per sector decreased 27.74→10.06 (-64%), and
+average afloat 5.09→2.84 (-44%). Median spawned decreased 384→171 (-55%),
+landed 147.5→121 (-18%). First commission median 72.5→87 seconds,
+second robot 375.5→432 seconds, advanced commissioning 713.5→772.5.
+Median pickups 121→118.5 and commissions 12.5→12.5; later recovery
+remains productive. One of these six sectors stranded at 1,618 seconds,
+while the others survived the full horizon. All five distinct economy
+stress seeds survived 4,800 seconds and two reached all late industries.
+The new rain fixture controls weather only for isolated wet-puddle
+rendering (calm weather can legitimately have no animated rain rings);
+it restores exact original weather afterwards and verifies eight
+distinct ripple frames and unchanged saved state at three real seeds.
+
+Final collision regression exposed a pre-existing mutable cached-route
+alias: two simultaneous robots sharing an origin and destination could
+consume each other's unfinished waypoint. Scarcer arrival timing made the
+case observable on seed25 (70 diagonal increments). The route function now
+returns an independent path array for each caller; a targeted pair-of-routes
+test rejects the old implementation. Eight post-fix real 3,600-second
+replays have zero actual/planned solid overlap and zero diagonal steps.
+The other seven sampled outcome records are identical; seed25 pickup count
+changed 251→246, same 18 advanced structures and four active units.
+The exact post-fix 4,800-second economy regression passed all assertions.
+The stage-specific inspection fixture reselects visible targets after all
+synthetic hazards and robot positioning, preserving actual mouse/touch
+checks. The offshore hit mask and painter share one slower bob calculation.

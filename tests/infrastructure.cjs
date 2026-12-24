@@ -25,12 +25,12 @@ const { pathToFileURL } = require("node:url");
         "larger initial island must be connected",
       );
       // Resolve the real incoming tide without advancing the crew or wear.
-      for (let i = 0; i < 4800 && S.debris.some((d) => d.drift); i++) {
+      for (let i = 0; i < 8000 && S.debris.some((d) => d.drift); i++) {
         S.age += 0.025;
         advanceDrift(0.025);
       }
       check(
-        S.debris.length >= 4 &&
+        S.debris.length >= 2 &&
           S.debris.every((d) => {
             const side = dirs[d.shoreSide];
             return (

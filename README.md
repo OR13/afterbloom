@@ -73,7 +73,11 @@ rather than appearing at random; dead bodies decay in place. Local species
 can go extinct. Population caps and saved ecological event history keep
 the model bounded. A low-resolution world-locked lighting field darkens
 unlit surfaces; live fixtures, robot lamps and fire provide local pools
-of light, with wet-ground reflections and wind-blown smoke.
+of light, with wet-ground reflections and wind-blown smoke. Overcast daylight
+and deep night follow a four-minute cycle tied to the saved colony age;
+moving fog is thicker at twilight and in storms. Only a small seeded subset
+of installed building lights can operate. Failed lights stay dark; insects
+follow the same actual fixture selection.
 Irregular rain-fed pools, moss, salt-stunted ferns and reeds, decomposing
 litter and fragmented embedded debris vary with actual terrain and neglect;
 operating lights reflect only in real puddle profiles.
@@ -123,3 +127,16 @@ animated wet-ground profiles and conservative cached alpha rejection.
 The bounded [candidate review workflow](tools/README.md) captures real gameplay before/after, runs seeded browser regression checks, and obtains two order-swapped Kimi reviews of the actual desktop and phone scenes. The reviewer is advisory; publication remains a separate verified decision.
 
 Run `node tests/progression.cjs` for six bounded, untouched seeded colonies in a real browser, including consistent replay of the same seed. It records initial topology, completed additions and roads, first replacement and advanced factory, recovered heaps and terminal reason without changing a player's saved world. Run `node tests/economy.cjs` for exact material accounting, multi-stage recovery, concurrent reservations, legacy migration, and longer advanced-factory replays. Run `node tests/visuals.cjs` for desktop, 390-pixel and 320-pixel map controls, zoom, touch and generated equipment. These are small regression samples, not statistical claims about survival rates.
+
+## Scarce drift
+
+The sea starts with four floating salvage pieces. New debris is released at
+an approximately 9–13-second interval, with a cap of eight floating pieces
+and fewer coast-directed arrivals. Not every piece lands; many pass by.
+Intrinsic drift speed is 0.24–0.36 grid units per second, with slower lateral
+motion and weather-dependent acceleration. Older saves keep every existing
+piece and its coordinates, claim and heading; only old intrinsic motion is
+converted once. Supplies are deliberately harder to acquire; advanced
+production may take substantially longer or never complete in a particular
+sector. Robots can still recover finite collapse components and maintain
+existing machinery; no passive material subsidy was added.

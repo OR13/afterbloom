@@ -204,7 +204,10 @@ const { pathToFileURL } = require("node:url");
       for (const seed of [1, 11, 73, 81, 25]) {
         start(seed);
         let first = {};
-        for (let i = 0; i < 144000 && !S.ended; i++) {
+        // Scarce salvage takes longer to accumulate enough ingredients
+        // for the last industrial recipe. Keep the same seeds and exact
+        // all-tier criterion, but allow an additional 1,200 simulated seconds.
+        for (let i = 0; i < 192000 && !S.ended; i++) {
           update(0.025);
           for (const type of [10, 11, 12, 13])
             if (first[type] === undefined && online(type))
