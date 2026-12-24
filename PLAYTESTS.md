@@ -930,3 +930,45 @@ the close manual sensor remains unmodified. Actual 1200/390/320 WebGL depth
 mask, near/distant geometry and rain tests passed. Callback p95 16.8ms in
 sampled desktop/mobile-size Chrome on host; not physical handset FPS.
 No paid calls and no external assets.
+
+## 3-D hexagonal terrain and scrapyard overhaul (2026-12-23)
+
+The player's wider AUTO screenshots showed that rounding the square upper
+rim was insufficient: the colony still read as a flat jigsaw slab. Replaced
+the ground topology with complete, shared, seeded hexagonal terrain patches
+with warped shared edges and variable submerged slopes, rather than
+clipping square meshes or painting six-sided outlines. Native ridges,
+ravines and broad changes in elevation are part of the physical geometry.
+Logical square lots, resource ledger and persisted game state remain intact;
+actual sampled geometry supports the existing navigation, rope and cargo.
+Building pads stay level; traversable crossings are graded into the terrain.
+The same continuous geometry defines the atmosphere's waterline and height
+field; larger, irregular collapsed scrap banks with recognizable industrial
+waste occupy non-travel shoulders and do not mint resources.
+The camera frames actual above-water geometry from a more oblique angle.
+Raking directional light casts true terrain shadows; the dark offshore
+fade preserves broken surf rather than glowing a uniform cyan strip.
+No paid model calls or external art assets.
+
+Validation: 1,129 complete physical hex cells (6,774 sides, 3,168 shared
+sides), 31,104 lower faces, 240 closed noncrossing contour layouts,
+51,516 upper triangles, 10,816 nominal coverage samples and 31,681
+off-grid support queries. Exact triangle support error < 1.1e-14m;
+waterline at -1.50m, native mixed-fixture elevation span 3.48–6.44m.
+3,840 durable route samples: 95th percentile 16.05°, instantaneous
+maximum 34.77°, sustained one-metre maximum 25.49°. Fresh and grown
+browser seeds 19/25/73/777: maximum sustained crawler support grade
+26.94°; no sampled route exceeded 40°. Foundation error .0091m; water
+surface vertices stay on or above terrain. Naturally built coastal decks
+passed the actual upper-geometry test at three seeds. Raised the actual
+robot wrist/pincer geometry and matching cargo anchor for sloped ground;
+seven actual casts/hauls/settled cargo transfers tested across desktop
+and mobile-sized viewports with free cables, cargo clear of the mesh,
+continuous pickup, exact reload and reset. 23 seeded scrapyards retained
+five finite accessible heaps and 20–24 unique starting loads. Two
+90-minute colonies retained previous economy outcomes, eight births each,
+six/five failures and three/four surviving robots; actual assembly, wear,
+material recovery and fire effects observed. Desktop/mobile WebGL controls,
+weather, overview, depth-masked ocean, shadows, lifecycle and v0 routing
+checks passed. Host Chrome animation callback p95 16.8ms at 1200/390/320
+viewports (not a physical-phone frame-rate guarantee).

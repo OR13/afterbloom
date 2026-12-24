@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=edge1";
-import {createAtmosphere} from "./weather.js?v=edge1";
+import {createWorld} from "./world.js?v=hex1";
+import {createAtmosphere} from "./weather.js?v=hex1";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -12,11 +12,11 @@ const showNotice=(text)=>{$("noticeText").textContent=text;$("notice").hidden=fa
 const isAuto=()=>!!(sim.state?.v1Auto||sim.manual.pending==="auto");
 let restartUntil=0,armed=false,deadline=0,holdTimer=0,lastTap=null;
 const zoomTouches=new Map();
-let pinchSpan=0,pinchGesture=false,overviewHeading=null,overviewYard=null,overviewBounds=null;
+let pinchSpan=0,pinchGesture=false,overviewHeading=null,overviewYard=null,overviewBounds=null,overviewFit=null;
 function islandBounds(land){
   const yard=world?.root.children.find(g=>g.name.startsWith("Yard /"));
   if(overviewYard!==yard||!overviewBounds){
-    overviewYard=yard;
+    overviewYard=yard;overviewFit=null;
     const box=new THREE.Box3();
     // Frame the generated coast, not just logical grid centers. Static mesh
     // positions are in world metres; cached until the yard is regenerated.
@@ -31,6 +31,29 @@ function islandBounds(land){
     overviewBounds=box;
   }
   return overviewBounds;
+}
+// Fit a more oblique diorama view to the actual visible ground, cliff and
+// scrapyard geometry. The old axis-aligned box and steep near-top-down
+// camera obscured relief and made different headlands read as square tiles.
+// Compute once per static mesh/heading/aspect, not once per animation frame.
+function fitOverview(heading,land){
+  const bounds=islandBounds(land),aspect=camera.aspect;
+  if(overviewFit&&overviewFit.heading===heading&&overviewFit.aspect===aspect)return overviewFit;
+  const sn=Math.sin(heading),cs=Math.cos(heading),rise=.80,back=.60;
+  const basisR=new THREE.Vector3(cs,0,-sn),basisU=new THREE.Vector3(-sn*rise,back,-cs*rise),basisB=new THREE.Vector3(sn*back,rise,cs*back);
+  const geometry=(overviewYard?.children||[]).filter(g=>/ (soil|rock|metal)$/.test(g.name)&&g.geometry).map(g=>g.geometry.attributes.position.array);
+  const visit=fn=>{
+    if(!geometry.length){for(const x of [bounds.min.x,bounds.max.x])for(const y of [Math.max(-1.5,bounds.min.y),bounds.max.y])for(const z of [bounds.min.z,bounds.max.z])fn(x,y,z);return;}
+    for(const a of geometry)for(let i=0;i<a.length;i+=3)if(a[i+1]>=-1.5)fn(a[i],a[i+1],a[i+2]);
+  };
+  let r0=Infinity,r1=-Infinity,u0=Infinity,u1=-Infinity,b0=Infinity,b1=-Infinity;
+  visit((x,y,z)=>{const r=cs*x-sn*z,u=-sn*rise*x+back*y-cs*rise*z,b=sn*back*x+rise*y+cs*back*z;r0=Math.min(r0,r);r1=Math.max(r1,r);u0=Math.min(u0,u);u1=Math.max(u1,u);b0=Math.min(b0,b);b1=Math.max(b1,b);});
+  const rc=(r0+r1)*.5,uc=(u0+u1)*.5,bc=(b0+b1)*.5;
+  const target=basisR.multiplyScalar(rc).addScaledVector(basisU,uc).addScaledVector(basisB,bc);
+  const tan=Math.tan(THREE.MathUtils.degToRad(camera.fov/2)),limitX=.83*tan*aspect,limitY=.80*tan;
+  let depth=14;
+  visit((x,y,z)=>{const r=cs*x-sn*z-rc,u=-sn*rise*x+back*y-cs*rise*z-uc,b=sn*back*x+rise*y+cs*back*z-bc;depth=Math.max(depth,b+Math.max(Math.abs(r)/limitX,Math.abs(u)/limitY));});
+  overviewFit={heading,aspect,target,height:depth*rise,distance:depth*back};return overviewFit;
 }
 const autoZoom=()=>Math.max(0,Math.min(1,Number(sim.state?.v1AutoZoom)||0));
 function zoomBy(delta){
@@ -176,14 +199,7 @@ function viewCamera(dt){
     // Camera-only zoom: from the active chassis to a real bird's-eye view.
     // Use a stable heading so the island does not spin with every robot turn.
     overviewHeading??=yaw;const heading=overviewHeading,land=sim.state.land;
-    const bounds=islandBounds(land),minX=bounds.min.x,maxX=bounds.max.x,minZ=bounds.min.z,maxZ=bounds.max.z;
-    const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,wx=maxX-minX,wz=maxZ-minZ;
-    const target=new THREE.Vector3(cx,world.surfaceHeight(cx,cz)+.6,cz);
-    const horizontal=Math.abs(Math.cos(heading))*wx+Math.abs(Math.sin(heading))*wz;
-    const depth=Math.abs(Math.sin(heading))*wx+Math.abs(Math.cos(heading))*wz;
-    const halfFov=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
-    const colonyFrame=Math.max(horizontal/(2*halfFov*camera.aspect),(depth*.92+6)/(2*halfFov))*1.16;
-    const farHeight=Math.max(14,colonyFrame*.92),farDistance=Math.max(9,colonyFrame*.39);
+    const fit=fitOverview(heading,land),target=fit.target,farHeight=fit.height,farDistance=fit.distance;
     const blend=THREE.MathUtils.smoothstep(zoom,0,.9);
     const center=next.clone().lerp(target,blend);
     const height=THREE.MathUtils.lerp(.32,farHeight,Math.pow(zoom,.85));

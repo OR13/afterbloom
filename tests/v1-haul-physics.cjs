@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({channel:'chrome'});try{
- for(const [seed,size] of [[19,{width:1200,height:850}],[73,{width:390,height:844}],[101,{width:1200,height:850}]]){
+ for(const [seed,size] of [[19,{width:1200,height:850}],[73,{width:390,height:844}],[101,{width:1200,height:850}],[25,{width:1200,height:850}],[777,{width:390,height:844}],[17,{width:1200,height:850}],[256,{width:390,height:844}]]){
  const p=await browser.newPage({viewport:size}),errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(()=>window.requestAnimationFrame=()=>0);
  const url=process.argv[2]||'http://localhost:8194/v1/';
@@ -60,5 +60,5 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  assert.equal(await p.evaluate(()=>{const a=afterbloomV1;a.reset(23);a.step(.025);return a.world.haulPhysics.length}),0,'reset clears rope');
  await p.close();
  }
- console.log('PASS actual physical haul across three seeds and mobile viewport');
+ console.log('PASS actual physical haul across seven seeds and mobile viewport');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

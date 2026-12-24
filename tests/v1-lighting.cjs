@@ -30,6 +30,10 @@ const url=process.argv[2]||'http://127.0.0.1:8127/v1/';
       const p=new THREE.Vector3(c.x*4+dx,h,c.y*4+dz).project(sh);
       extent=Math.max(extent,Math.abs(p.x),Math.abs(p.y));
      }
+     // Hex mantle and raised masses can extend well past nominal cells.
+     const yard=r.children.find(o=>o.name.startsWith('Yard /')),v=new THREE.Vector3();
+     for(const g of yard.children){if(!/ (soil|rock|metal)$/.test(g.name))continue;const pos=g.geometry.attributes.position;
+       for(let i=0;i<pos.count;i++){if(pos.getY(i)<-1.5)continue;v.fromBufferAttribute(pos,i).project(sh);extent=Math.max(extent,Math.abs(v.x),Math.abs(v.y));}}
      const free=s.land.filter(c=>a.sim.isWalkable(c));
      for(const c of free.slice(0,5)){b.x=c.x;b.y=c.y;s.age+=.04;a.world.update(.04,s.age);}
      const later=snap(),movedTorch=torch.position.toArray();

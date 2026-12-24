@@ -18,7 +18,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    }
    if(!target)throw Error('no actual built coastal platform');
    a.world.update(0,S.age);a.atmosphere.update(.025,S.age);
-   const terrain=await import(new URL('src/terrain.js?v=edge1',location.href)),contour=terrain.upperCoastlineSegments(S.land,S.art.seed);
+   const terrain=await import(new URL('src/terrain.js?v=hex1',location.href)),contour=terrain.upperCoastlineSegments(S.land,S.art.seed);
    const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /'));
    const q=n=>Math.round(n*1000),key=(x,z)=>q(x)+','+q(z);
    const vertices=new Set();for(const g of yard.children)if(/ (soil|metal)$/.test(g.name)){

@@ -1,4 +1,4 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=edge1';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=hex1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
 // All positions derive from the running colony: one simulation tile is four metres.
@@ -53,7 +53,7 @@ function makeBatches(THREE,materials,colorCache){
    const n=unit(cross(sub(q,p),sub(r,p)));if(!Number.isFinite(n[0])||Math.hypot(...n)<.5)return;
    let b=buckets.get(k);if(!b)buckets.set(k,b={p:[],n:[],c:[],uv:[]});const C=color(col);
    let axis=Math.abs(n[1])>.57?1:Math.abs(n[0])>Math.abs(n[2])?0:2;
-   const sf=k==='soil'?1.32:k==='rock'?.85:.85;
+   const sf=k==='soil'?.31:k==='rock'?.43:.85;
    let i=0;for(const a of [p,q,r]){b.p.push(...a);b.n.push(...n);b.c.push(...C);b.uv.push(...(at?at[i++]:axis===1?[a[0]*sf,a[2]*sf]:axis===0?[a[2]*sf,a[1]*sf]:[a[0]*sf,a[1]*sf]));}
  }
  const poly=(k,pts,c)=>{for(let i=1;i<pts.length-1;i++)tri(k,pts[0],pts[i],pts[i+1],c);};
@@ -62,7 +62,7 @@ function makeBatches(THREE,materials,colorCache){
   const base=[],cap=[];for(let i=0;i<segments;i++){const off=add(mul(n,Math.cos(TAU*i/segments)),mul(v,Math.sin(TAU*i/segments)));base.push(add(a,mul(off,r)));cap.push(add(b,mul(off,r2)));}for(let i=0;i<segments;i++){let j=(i+1)%segments;poly(k,[base[i],base[j],cap[j],cap[i]],c);}if(segments>3){poly(k,cap,c);poly(k,[...base].reverse(),c);}
  }
  function cord(k,a,b,depth,r,c){let p=a;for(let i=1;i<=9;i++){const u=i/9,q=a.map((v,j)=>mix(v,b[j],u));q[1]-=depth*4*u*(1-u);rod(k,p,q,r,c,3);p=q;}}
- function finish(name){const group=new THREE.Group();group.name=name;for(const [k,b] of buckets){const geo=new THREE.BufferGeometry();for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.Float32BufferAttribute(b[key],stride));geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;mesh.castShadow=k==='metal'||k==='rock'||k==='detail';mesh.receiveShadow=true;group.add(mesh);}return group;}
+ function finish(name){const group=new THREE.Group();group.name=name;for(const [k,b] of buckets){const geo=new THREE.BufferGeometry();for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.Float32BufferAttribute(b[key],stride));geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='soil';mesh.receiveShadow=true;group.add(mesh);}return group;}
  return {tri,poly,box,rod,cord,finish};
 }
 function signAtlas(THREE){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;const q=canvas.getContext('2d'),names=['SORTING WORKS','BOILER HOUSE','DERRICK','WINCH 04','SLAG WORKS','SIGNAL MILL','DORMITORY','CONTROL','SHREDDER','ACID BATH','GLASS WORKS','ALLOY WORKS','CIRCUIT PRESS','TIDE STATION','WIND WORKS','SOLAR FIELD','WAVE MOTOR','SUPPLY YARD'];
@@ -471,7 +471,9 @@ function smallMachines(THREE,mats,cache,kind,seed=0){
   const glyphs={'0':[1,1,1,0,1,1,1],'1':[0,0,1,0,0,1,0],'2':[1,0,1,1,1,0,1],'3':[1,0,1,1,0,1,1],'4':[0,1,1,1,0,1,0],'5':[1,1,0,1,0,1,1],'6':[1,1,0,1,1,1,1],'7':[1,0,1,0,0,1,0],'8':[1,1,1,1,1,1,1],'9':[1,1,1,1,0,1,1]},segments=[[0,2,1,2],[0,1,0,2],[1,1,1,2],[0,1,1,1],[0,0,0,1],[1,0,1,1],[0,0,1,0]];
   for(const [j,c] of [...String(unitId||1).padStart(2,'0')].entries())for(let i=0;i<7;i++)if(glyphs[c][i]){const [a,b,d,e]=segments[i],P=(u,v)=>[-.044+j*.06+u*.025,.468+v*.023,.240];B.rod('detail',P(a,b),P(d,e),.0048,'#c4b99a',3);}
   // Front arm, hydraulic cylinder, pincers and exposed winch fairlead.
-  const shoulder=[.225,.475,-.076],elbow=[.355,.375,-.394],wr=[.265,.181,-.509];
+  // Raised wrist carries the load above uneven ground; the matching
+  // physical attachment below is at the tips of these same pincers.
+  const shoulder=[.225,.475,-.076],elbow=[.355,.375,-.394],wr=[.265,.365,-.509];
   B.rod('metal',shoulder,elbow,.043,edge,7);B.rod('metal',add(shoulder,[0,.033,0]),add(elbow,[.012,.040,0]),.025,steel,7);
   B.rod('metal',elbow,wr,.034,paint,7);B.rod('metal',add(elbow,[.03,0,0]),add(wr,[.03,.030,0]),.017,steel,7);
   B.rod('detail',add(elbow,[-.034,0,0]),add(elbow,[.036,0,0]),.054,iron,9);
@@ -523,12 +525,17 @@ export function createWorld({scene,THREE,sim}){
  // Keep the entire colony in one stable, island-anchored shadow atlas. It
  // never slides after the player or drops the far end in an overview.
  let shadowBounds='';
- function fitSun(land,buildingMeta){
-   const loX=Math.min(...land.map(c=>c.x*T))-3.8,hiX=Math.max(...land.map(c=>c.x*T))+3.8,loZ=Math.min(...land.map(c=>c.y*T))-3.8,hiZ=Math.max(...land.map(c=>c.y*T))+3.8;
-   const top=Math.max(8,...buildingMeta.map(b=>(b.level||0)+(b.top||0)))+2,cx=(loX+hiX)*.5,cz=(loZ+hiZ)*.5;
-   const radius=Math.ceil((Math.hypot(hiX-loX,hiZ-loZ)*.5+top*.55+4)/2)*2;
+ function fitSun(land,buildingMeta,mesh){
+   const box=new THREE.Box3();
+   for(const g of mesh?.children||[]){if(!/ (soil|rock|metal)$/.test(g.name)||!g.geometry)continue;if(!g.geometry.boundingBox)g.geometry.computeBoundingBox();box.union(g.geometry.boundingBox);}
+   // Include the actual sloping hex shores in the stable atlas, rounding
+   // the envelope outward to avoid shifting it with small weathering details.
+   const loX=Math.floor(Math.min(box.min.x,Math.min(...land.map(c=>c.x*T))-3.8)/4)*4,hiX=Math.ceil(Math.max(box.max.x,Math.max(...land.map(c=>c.x*T))+3.8)/4)*4;
+   const loZ=Math.floor(Math.min(box.min.z,Math.min(...land.map(c=>c.y*T))-3.8)/4)*4,hiZ=Math.ceil(Math.max(box.max.z,Math.max(...land.map(c=>c.y*T))+3.8)/4)*4;
+   const top=Math.max(8,box.max.y,...buildingMeta.map(b=>(b.level||0)+(b.top||0)))+2,cx=(loX+hiX)*.5,cz=(loZ+hiZ)*.5;
+   const radius=Math.ceil((Math.hypot(hiX-loX,hiZ-loZ)*.5+top*.80+4)/2)*2;
    const key=[loX,hiX,loZ,hiZ,Math.ceil(top/2)].join(':');if(key===shadowBounds)return;shadowBounds=key;
-   const center=new THREE.Vector3(cx,top*.27,cz),dir=new THREE.Vector3(.59,.76,.29).normalize(),distance=radius+39;
+   const center=new THREE.Vector3(cx,top*.27,cz),dir=new THREE.Vector3(-.66,.48,-.57).normalize(),distance=radius+39;
    sun.target.position.copy(center);sun.position.copy(center).addScaledVector(dir,distance);
    Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:1,far:distance+radius+top+8});
    sun.shadow.camera.updateProjectionMatrix();sun.shadow.needsUpdate=true;
@@ -612,7 +619,7 @@ export function createWorld({scene,THREE,sim}){
  const hookGeo=new THREE.TubeGeometry(hookPath,13,.016,5,false),eyeGeo=new THREE.TorusGeometry(.026,.009,5,10);
  const hooks=Array.from({length:maxHauls},()=>{const g=new THREE.Group(),j=new THREE.Mesh(hookGeo,hookMat),eye=new THREE.Mesh(eyeGeo,hookMat);
    eye.position.set(.018,.161,0);g.add(j,eye);g.name='Salvage grappling hook';g.visible=false;moving.add(g);return g;});
- const eyeLocal=new THREE.Vector3(.018,.161,0),gripLocal=new THREE.Vector3(.265,.163,-.671),up=new THREE.Vector3(0,1,0);
+ const eyeLocal=new THREE.Vector3(.018,.161,0),gripLocal=new THREE.Vector3(.265,.347,-.671),up=new THREE.Vector3(0,1,0);
  const hauls=[],haulSupportCache=new WeakMap();
  function gripping(g){g.updateMatrixWorld(true);return g.localToWorld(gripLocal.clone());}
  function groundAt(x,z){
@@ -649,7 +656,7 @@ export function createWorld({scene,THREE,sim}){
    let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if((tile?.t>=0&&tile!==b.c&&tile!==near.c)||mix(a[1],e[1],f)-.38*4*f*(1-f)<sampleTerrainHeight(xx,zz,cells,seed)+1.25){clear=false;break;}}
    if(!clear)continue;
    B.cord('detail',a,e,.38,.021,'#303936');ends.set(near,(ends.get(near)||0)+1);}
-  const newFixed=B.finish('Yard / steel, soil and basalt');terrainCells=cells;terrainSeed=seed;fitSun(S.land,buildingMeta);root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
+  const newFixed=B.finish('Yard / steel, soil and basalt');terrainCells=cells;terrainSeed=seed;fitSun(S.land,buildingMeta,newFixed);root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
   for(const g of rotorMeshes)moving.remove(g);rotorMeshes=rotors.map(loc=>{const g=prefab('rotor');g.position.set(...loc);moving.add(g);return g;});
  }
  function update(dt,time){
@@ -662,8 +669,8 @@ export function createWorld({scene,THREE,sim}){
   }
   const b0=sim.player,px=(b0?.x||0)*T,pz=(b0?.y||0)*T;
   const daylight=clamp(((.5+.5*Math.sin((S.age||0)/240*TAU))-.13)/.74),day=daylight*daylight*(3-2*daylight),storm=clamp(S.weather?.severity||0);
-  ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(1.36+day*.41)*(1-.17*storm);sun.color.copy(nightTint).lerp(dayTint,day);
-  sun.intensity=(.68+2.05*day)*(1-.56*storm);
+  ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(1.23+day*.34)*(1-.17*storm);sun.color.copy(nightTint).lerp(dayTint,day);
+  sun.intensity=(.84+2.93*day)*(1-.42*storm);
   wetClock.value=clock;wetStorm.value=storm;wetDay.value=day;if(scene.fog)wetSky.value.copy(scene.fog.color);
   const desired=fixtures.filter(f=>(f.c.health??1)>.18&&(!sim.operational||sim.operational(f.c))).map(f=>({f,key:f.c.x+','+f.c.y+','+f.c.t+','+(f.c.born??0)}));
   desired.sort((a,b)=>(a.f.c.t===0?-1:0)-(b.f.c.t===0?-1:0)||hash(a.f.c.x,a.f.c.y,S.art?.seed??0)-hash(b.f.c.x,b.f.c.y,S.art?.seed??0));
