@@ -41,6 +41,7 @@ const reservesTile = new Set([
   "extinguish",
   "clearGrowth",
   "decontaminate",
+  "stash",
 ]);
 const economyVersion = 3;
 const generators = new Set([14, 15, 16]);
@@ -411,8 +412,10 @@ function hazardStep(at) {
       if (pile) {
         pile.fuel = Math.max(0, pile.fuel - 0.018 * c.fire);
         if (!pile.fuel) {
+          const loads = pileLoads(c);
+          S.scrapDestroyed += loads.filter((q) => q.origin).length;
+          S.burned += loads.length;
           delete c.pile;
-          S.burned++;
           S.cleared++;
         }
       }
@@ -619,6 +622,17 @@ function migrateWear() {
   for (const d of S.debris ?? []) {
     if (!Number.isInteger(d.shoreX) && !d.drift) beachDebris(d);
   }
+  S.scrap ??= [];
+  S.scrapCreated ??= 0;
+  S.scrapStashed ??= 0;
+  S.scrapRecovered ??= 0;
+  S.scrapDestroyed ??= 0;
+  // Existing dead assets predate this inventory; only new failures earn
+  // salvage, so reloading a legacy ruin cannot repeatedly mint resources.
+  for (const c of S.land)
+    if (c.t >= 0 && !c.site && condition(c.health) === 0) c.wrecked ??= true;
+  for (const b of S.bots) if (!alive(b)) b.wrecked ??= true;
+  S.serial = Math.max(S.serial ?? 0, ...S.scrap.map((q) => q.uid));
   S.driftLanded ??= 0;
   S.driftSpawned ??= 0;
   S.driftSeed ??= ((S.art?.seed ?? S.seed) ^ 0xcd61a7f3) >>> 0;
@@ -965,7 +979,7 @@ function setDriftPosition(d) {
 function spawn() {
   // Congested shores still see offshore traffic; cap only the floating
   // population, while one-piece-per-face naturally bounds grounded waste.
-  if (S.debris.filter((d) => d.drift).length >= 16) return false;
+  if (S.debris.filter((d) => d.drift).length >= 24) return false;
   const preferred = currentHeading();
   const freeFaces = shoreFaces().filter(({ c, side }) => {
     if (
@@ -1028,7 +1042,7 @@ function spawn() {
       du,
       dv,
       lane,
-      speed: 0.68 + driftRoll() * 0.34,
+      speed: 0.46 + driftRoll() * 0.22,
       phase: driftRoll() * Math.PI * 2,
       born: S.age,
     },
@@ -1301,9 +1315,10 @@ function reservedTile(c, b) {
   return liveBots().some(
     (u) =>
       u !== b &&
-      reservesTile.has(u.job?.kind) &&
-      u.job.x === c.x &&
-      u.job.y === c.y,
+      ((reservesTile.has(u.job?.kind) && u.job.x === c.x && u.job.y === c.y) ||
+        (u.job?.kind === "salvage" &&
+          u.job.stashX === c.x &&
+          u.job.stashY === c.y)),
   );
 }
 function adjacentAccess(b, c) {
@@ -1562,6 +1577,8 @@ function construct(b) {
     health: 1,
     integrity: 1,
     look: design.look,
+    wrecked: false,
+    salvaged: false,
   });
   S.stock = S.stock.map((v, i) => v - plans[t][1][i]);
   S.next = t;
@@ -1657,22 +1674,173 @@ function accessibleShore() {
 function processor(b, need) {
   return S.land.find((n) => n.t === need && operational(n) && route(b, n));
 }
+function wreckBundle(source, asset) {
+  if (asset.wrecked) return;
+  asset.wrecked = true;
+  const x = Math.round(asset.x),
+    y = Math.round(asset.y);
+  const sourceId =
+    source === "robot" ? asset.unitId : id(x, y) + ":" + (asset.born ?? 0);
+  // Recover one component, not an entire build recipe. Repaired frames
+  // cannot grant the same component again; a paid replacement resets it.
+  const out = [[0, 1]];
+  const shape = ((++S.serial * 1664525 + 1013904223) >>> 0) % 10000;
+  S.scrap.push({
+    uid: S.serial,
+    x,
+    y,
+    shape,
+    source,
+    sourceId,
+    sourceX: x,
+    sourceY: y,
+    origin: source,
+    kind: source === "robot" ? "Worn chassis" : "Ruined machinery",
+    need: 0,
+    stages: [],
+    out,
+    claimed: false,
+    since: S.age,
+    heat: 0,
+    fuel: 1,
+  });
+  S.scrapCreated++;
+}
+function pileLoads(c) {
+  return c.pile ? [c.pile, ...(c.pile.more ?? [])] : [];
+}
+function putPile(c, load, front = false) {
+  delete load.claimed;
+  delete load.reserved;
+  delete load.more;
+  load.since ??= S.age;
+  load.heat ??= 0;
+  load.fuel ??= 1;
+  const entries = pileLoads(c);
+  if (entries.length) delete entries[0].more;
+  if (front) entries.unshift(load);
+  else entries.push(load);
+  c.pile = entries[0];
+  if (entries.length > 1) c.pile.more = entries.slice(1);
+  if (entries.length === 1) S.blocked++;
+  invalidateRoutes();
+}
+function takePile(c, index) {
+  const entries = pileLoads(c),
+    [load] = entries.splice(index, 1);
+  if (!load) return null;
+  delete load.more;
+  delete load.reserved;
+  if (entries.length) {
+    c.pile = entries[0];
+    delete c.pile.reserved;
+    if (entries.length > 1) c.pile.more = entries.slice(1);
+    else delete c.pile.more;
+  } else {
+    delete c.pile;
+    S.cleared++;
+  }
+  invalidateRoutes();
+  return load;
+}
+function stashSite(b) {
+  const choices = S.land
+    .filter(
+      (c) =>
+        c.t === -1 &&
+        !reservedTile(c, b) &&
+        hazard(c.fire) < 0.18 &&
+        !c.pile?.reserved &&
+        ((c.pile && pileLoads(c).length < 5) ||
+          (!c.pile && canOccupy(c) && !c.road)),
+    )
+    .map((c) => ({ c, access: adjacentAccess(b, c) }))
+    .filter((p) => p.access);
+  return choices.sort(
+    (a, z) =>
+      (a.c.pile ? -15 : 0) +
+      routeDuration(b, a.access) -
+      ((z.c.pile ? -15 : 0) + routeDuration(b, z.access)),
+  )[0];
+}
+function salvage(b) {
+  if (
+    !S.scrap.length ||
+    liveBots().some((u) => u.job?.kind === "salvage" || u.job?.kind === "stash")
+  )
+    return false;
+  const destination = stashSite(b);
+  if (!destination) return false;
+  const candidates = S.scrap
+    .filter((q) => !q.claimed && hazard(deck(q.x, q.y)?.fire) < 0.18)
+    .map((q) => ({
+      q,
+      access:
+        adjacentAccess(b, q) ??
+        (traversable(deck(q.x, q.y)) ? deck(q.x, q.y) : null),
+    }))
+    .filter((p) => p.access && route(b, p.access))
+    .sort((a, z) => routeDuration(b, a.access) - routeDuration(b, z.access));
+  if (!candidates.length) return false;
+  const { q, access } = candidates[0];
+  q.claimed = true;
+  job(
+    b,
+    {
+      kind: "salvage",
+      uid: q.uid,
+      x: q.x,
+      y: q.y,
+      stashX: destination.c.x,
+      stashY: destination.c.y,
+    },
+    access,
+  );
+  return true;
+}
+function stash(b) {
+  let c = deck(b.job.stashX, b.job.stashY);
+  let access =
+    c &&
+    c.t === -1 &&
+    (c.pile ? pileLoads(c).length < 5 : canOccupy(c)) &&
+    !reservedTile(c, b) &&
+    !c.pile?.reserved &&
+    hazard(c.fire) < 0.18
+      ? adjacentAccess(b, c)
+      : null;
+  if (!access) {
+    const spot = stashSite(b);
+    c = spot?.c;
+    access = spot?.access;
+  }
+  if (!access) {
+    abandon(b);
+    return false;
+  }
+  job(b, { kind: "stash", x: c.x, y: c.y }, access);
+  return true;
+}
 function recovery(b) {
   for (let c of S.land) {
     if (
       !c.pile ||
       c.pile.reserved ||
-      hazard(c.fire) > 0.18 ||
-      !processor(b, c.pile.need)
+      reservedTile(c, b) ||
+      hazard(c.fire) > 0.18
     )
       continue;
+    const index = pileLoads(c).findIndex((load) =>
+      processor(b, load.need ?? 0),
+    );
+    if (index < 0) continue;
     let access = adjacent(c)
       .map(([x, y]) => deck(x, y))
       .filter((n) => traversable(n) && route(b, n))
       .sort((a, z) => route(b, a).length - route(b, z).length)[0];
     if (!access) continue;
     c.pile.reserved = true;
-    job(b, { kind: "clear", x: c.x, y: c.y }, access);
+    job(b, { kind: "clear", x: c.x, y: c.y, index }, access);
     return true;
   }
   return false;
@@ -1793,6 +1961,7 @@ function sortLoad(b) {
   }
   for (const [m, count] of out) S.stock[m] += count;
   S.picked++;
+  if (b.load.origin) S.scrapRecovered++;
   signal("RECOVERED / " + mats[out[0][0]].toUpperCase());
   b.load = null;
   idle(b);
@@ -1824,6 +1993,21 @@ function abandon(b) {
   if (b.job?.kind === "clear") {
     const c = deck(b.job.x, b.job.y);
     if (c?.pile) delete c.pile.reserved;
+  }
+  if (b.job?.kind === "salvage") {
+    const q = S.scrap.find((q) => q.uid === b.job.uid);
+    if (q) q.claimed = false;
+  }
+  // A carried wreck component survives interrupted transport at the worker's
+  // actual location. Its UID and finite payload remain the same.
+  if (b.load?.origin) {
+    const q = b.load;
+    q.x = Math.round(b.x);
+    q.y = Math.round(b.y);
+    q.claimed = false;
+    delete q.reserved;
+    delete q.more;
+    S.scrap.push(q);
   }
   // Interrupted construction is left as an unfinished site for another unit.
   b.load = null;
@@ -2088,7 +2272,10 @@ function stepBot(b, dt) {
       return;
     }
   }
-  if (j?.kind === "clear" && hazard(deck(j.x, j.y)?.fire) > 0.18) {
+  if (
+    ["clear", "salvage", "stash"].includes(j?.kind) &&
+    hazard(deck(j.x, j.y)?.fire) > 0.18
+  ) {
     abandon(b);
     return;
   }
@@ -2113,6 +2300,7 @@ function stepBot(b, dt) {
       !maintain(b) &&
       !utilityWork(b) &&
       !recovery(b) &&
+      !salvage(b) &&
       !hazardWork(b, false) &&
       !construct(b) &&
       !refine(b) &&
@@ -2252,17 +2440,19 @@ function stepBot(b, dt) {
             ? 2.7
             : b.job.kind === "fabricate"
               ? 5
-              : b.job.kind === "extinguish"
-                ? b.job.supplied
-                  ? 2.2
-                  : 4
-                : b.job.kind === "decontaminate"
-                  ? b.job.filter
-                    ? 3
-                    : 5.5
-                  : b.job.kind === "clearGrowth"
-                    ? 3
-                    : 2));
+              : ["salvage", "stash"].includes(b.job.kind)
+                ? 3
+                : b.job.kind === "extinguish"
+                  ? b.job.supplied
+                    ? 2.2
+                    : 4
+                  : b.job.kind === "decontaminate"
+                    ? b.job.filter
+                      ? 3
+                      : 5.5
+                    : b.job.kind === "clearGrowth"
+                      ? 3
+                      : 2));
   if (b.time < 1) return;
   if (["extinguish", "clearGrowth", "decontaminate"].includes(b.job.kind)) {
     completeHazardJob(b);
@@ -2310,6 +2500,50 @@ function stepBot(b, dt) {
     idle(b);
     return;
   }
+  if (b.job.kind === "salvage") {
+    const q = S.scrap.find((q) => q.uid === b.job.uid);
+    if (!q || Math.abs(q.x - b.x) + Math.abs(q.y - b.y) > 1) {
+      abandon(b);
+      return;
+    }
+    S.scrap.splice(S.scrap.indexOf(q), 1);
+    if (q.source === "robot") {
+      const dead = S.bots.find((u) => u.unitId === q.sourceId && !alive(u));
+      if (dead) dead.salvaged = true;
+    } else {
+      const c = deck(q.sourceX ?? q.x, q.sourceY ?? q.y);
+      if (
+        c?.wrecked &&
+        condition(c.health) === 0 &&
+        q.sourceId === id(c.x, c.y) + ":" + (c.born ?? 0)
+      )
+        c.salvaged = true;
+    }
+    b.load = q;
+    q.claimed = false;
+    stash(b);
+    return;
+  }
+  if (b.job.kind === "stash") {
+    const c = deck(b.job.x, b.job.y);
+    if (
+      !c ||
+      Math.abs(c.x - b.x) + Math.abs(c.y - b.y) !== 1 ||
+      c.t !== -1 ||
+      c.pile?.reserved ||
+      reservedTile(c, b) ||
+      hazard(c.fire) >= 0.18 ||
+      (c.pile ? pileLoads(c).length >= 5 : !canOccupy(c))
+    ) {
+      stash(b);
+      return;
+    }
+    putPile(c, b.load);
+    S.scrapStashed++;
+    b.load = null;
+    idle(b);
+    return;
+  }
   if (b.job.kind === "dump") {
     const tile = deck(b.job.x, b.job.y);
     if (
@@ -2320,12 +2554,7 @@ function stepBot(b, dt) {
       discard(b, b.load.need);
       return;
     }
-    tile.pile = b.load;
-    tile.pile.since ??= S.age;
-    tile.pile.heat ??= 0;
-    tile.pile.fuel ??= 1;
-    invalidateRoutes();
-    S.blocked++;
+    putPile(tile, b.load);
     b.load = null;
     signal("DECK BLOCKED");
     b.job = { kind: "retreat" };
@@ -2335,21 +2564,20 @@ function stepBot(b, dt) {
     return;
   }
   if (b.job.kind === "clear") {
-    let c = deck(b.job.x, b.job.y);
-    b.load = c.pile;
-    delete c.pile;
-    invalidateRoutes();
-    S.cleared++;
-    b.phase = "return";
-    const machine = processor(b, b.load.need);
-    if (!machine) {
-      c.pile = b.load;
-      invalidateRoutes();
-      delete c.pile.reserved;
-      S.cleared--;
+    const c = deck(b.job.x, b.job.y),
+      index = b.job.index ?? 0,
+      load = pileLoads(c)[index];
+    if (!load) {
       abandon(b);
       return;
     }
+    const machine = processor(b, load.need ?? 0);
+    if (!machine) {
+      abandon(b);
+      return;
+    }
+    b.load = takePile(c, index);
+    b.phase = "return";
     b.job = { kind: "process", x: machine.x, y: machine.y };
     setPath(b, machine);
     b.time = 0;
@@ -2378,8 +2606,10 @@ function update(dt) {
       if (c[field] !== undefined)
         c[field] = Math.max(0, c[field] - dt / lifetime[field]);
     c.integrity = Math.max(0, condition(c.integrity) - dt / lifetime.deck);
-    if (c.t >= 0 && !c.site)
+    if (c.t >= 0 && !c.site) {
       c.health = Math.max(0, condition(c.health) - dt / lifetime.building);
+      if (c.health === 0) wreckBundle("building", c);
+    }
   }
   for (const b of S.bots)
     if (alive(b)) {
@@ -2392,6 +2622,7 @@ function update(dt) {
       );
       if (!alive(b)) {
         abandon(b);
+        wreckBundle("robot", b);
         b.phase = "disabled";
         signal("UNIT " + b.unitId + " / FAILED");
       }

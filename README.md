@@ -8,7 +8,7 @@ Hover or tap a robot, building, road, deck, heap, utility or beached wreckage to
 
 ## The waste cycle and industrial evolution
 
-Every seed starts with 34–41 connected plates in a differently shaped island. Salvage washes onto the shore; robots plan a route to retrieve the beached objects and return them to the relay for sorting. A piece of salvage gives no information about its contents until it is sorted.
+Every seed starts with 34–41 connected plates in a differently shaped island. Salvage washes onto the shore; robots plan a route to retrieve the beached objects and return them to the relay for sorting. A piece of salvage gives no information about its contents until it is sorted. Wreckage drifts in from offshore at a slower, continuous speed; the current, wind and exposure determine real beaching or escape. The larger floating population offsets the longer journeys without granting stock.
 
 Salvage belongs to different material families. Loose wreckage may immediately yield metal, plastic or acid; compacted scrap needs a shredder, fused material needs an acid bath, and mixed laminates can require both (in either order). Crusted glass needs a separator and can require preliminary shredding or an acid pass. Unprocessed loads form real heaps, obstruct travel, and retain their remaining processing stages; once the required equipment is reachable, robots recover them.
 
@@ -56,6 +56,12 @@ Open index.html or run `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pa
 
 Every sector has an independent visual seed. The local model generates shell profiles; the architecture renderer uses them to vary proportions, materials and geometry. Buildings use seeded isometric architecture and a deliberately gritty, pixelated raster style. Initial rock foundations and later steel-pile extensions share the same walkable simulation plane. Connected recessed roads and machine loading pads have matching shared edges. Warm task lights, visible functional power lines and pipes, angled rain, surf and weathered roof equipment give the settlement visual depth. Construction and maintenance are shown with welding sparks. Functions can recur. Each building gets a call sign and the generator checks its rendered outline and pixels against the entire sector history, including retired structures. Floor panels have distinct seeded markings, including those added later; road surfaces and shore construction have their own visual details. Robots draw from a set of chassis without replacement and get individual names, visors, colors and movement details.
 
+Mixed drifting and beached wrecks are composed from seeded broken component
+shapes (including damaged electronics, drums, twisted metal, tires and cables);
+heap size responds to remaining loads. Weathered dark soil and task lights
+separate the camp from the sea; small birds, rats and moths are cosmetic,
+seeded animations and never participate in simulation or resource accounting.
+
 Earlier waste saves keep their simulation state and receive designs on first load. A restart creates a fresh sector palette, crew, industrial silhouettes, oil slicks and sunken wreckage. Rendering never consumes simulation randomness.
 
 Run `node tests/roads.cjs` to verify all road connection masks and continuous factory landings. Run `node tests/designs.cjs` to check replacement history, robot and deck variation, older save migration and reload stability in Chrome with WebGL and CPU rendering.
@@ -71,13 +77,22 @@ A working signal mill can fabricate replacement units from two metal and one
 plastic when the crew is short or aging. A survivor can restore a critically
 worn deck for one metal and an aging machine for an additional plastic.
 Failed robots stop immediately, release their reservations, and remain visible
-until replaced. If the last robot fails, the colony is extinct: simulation
+until replaced. New robot and machine failures leave a finite component on the
+actual deck. Other robots can collect or push it to an accessible scrap heap,
+combining several separately recoverable loads; a subsequent relay job recovers
+one metal component per newly collapsed asset. A repaired frame cannot repeatedly
+grant the same component. Interrupted transport drops the same bundle, and fires
+can consume queued salvage rather than award inventory. Existing pre-revision
+ruins do not create phantom rewards on reload. If the last robot fails, the colony is extinct: simulation
 stops, the last scene remains inspectable, and only an intentional restart
 begins a new sector. Existing saves retain their recorded condition and inventory;
 wear and extinction persist thereafter.
 
 Run `node tests/infrastructure.cjs` for utility dependency, recovery and shore salvage checks. Run `node tests/wear.cjs` alongside the play and design tests to check wear,
-replacement, failed routes, terminal extinction, migration and reload.
+replacement, failed routes, terminal extinction, migration and reload. Run
+`node tests/salvage.cjs` for collapse-to-heap labor, exclusive component custody,
+finite yield, fire loss, and migration. `node tests/salvage-art.cjs` checks actual
+kit variants, animated wildlife, alpha picking and non-mutating rendering.
 
 ## Playtest loop
 

@@ -407,3 +407,64 @@ headless Chrome comparison, 1200px callback count was 112 to 114 per two
 seconds, p95 16.8 ms both; 390px was 120 to 115, p95 16.8 to 16.7 ms.
 This is browser animation cadence, not actual game paint FPS or a physical
 phone measurement.
+
+## Wreckage ecology, slower tide and dark salvage kit (2026-12-23)
+
+The owner's latest direction was specifically irregular debris, slower offshore
+movement, old machines becoming recoverable scrap piles, darker lighting,
+messier low-resolution pixels, and small signs of life. The mechanics and
+art were developed independently and then merged. A finite wreck component is
+tracked from the original failed robot/building to the ground, a survivor's
+actual collection/stash job, a shared heap with up to five queued loads, relay
+sorting, or destruction by fire. Recovery yields one metal component once,
+not free stock at failure or an entire replacement recipe. Repaired frames
+cannot regenerate old yields. Interrupted transport records the same UID;
+replacements do not erase a retired robot's separate component. Existing
+saves migrate without creating phantom historical rewards.
+
+Several slower current and cadence candidates were tested; the final chosen
+range 0.46–0.68 grid units/s (previously 0.68–1.02) preserves progression.
+At six seeds initial landings are 5.95–11.15 simulated seconds vs 3.95–7.68,
+max step 0.319 vs 0.471 projected pixels per 25 ms (~32% reduction); ten
+of 48 initial pieces pass the island, none teleport. Farther/slower variants
+with lower throughput were rejected rather than weakening the existing
+economy gate. In the final eight independent 3600-second natural replays all
+eight survived, five operated the advanced chain, and original economy gate
+passed in four of five fixed sectors. This is a bounded test sample, not a
+guarantee of survival. Separate ground/carry/heap/recovered/destroyed custody
+conservation was tested in fixtures and natural replay; no minted stock on
+destruction, and legacy/in-flight/stacked saves conserve their IDs.
+
+The new art vocabulary combines distinct torn component silhouettes (CRT
+casings, split barrels and pipes, tires, bent iron, boards, motor shells,
+ragged sheet metal), not eight isolated clean icons. Drifting pieces have
+partial submersion, broken wake and matte wet rust with varied sizes and
+orientations. Actual heaps grow with queued load count; ruins, loose
+recoverable scrap and loaded survivor sprites are visible at the actual
+simulation positions. Darker soil and rock ramps, practical selective light
+and wet reflections retain visual hierarchy. Small animated birds, rats and
+moths use a separate deterministic cosmetic stream. No HUD returned.
+
+Actual matched mature seed 19 at age 3000 (52 tiles, 4 units, 16 commissions,
+213 pickups), fresh seed 19 at age 0, and natural seed 11 at 1800 seconds
+were visually inspected on desktop, phone and detailed view. The matched
+screenshot center median luminance changed 50.7 to 46.6/255; fresh center
+53.5 to 45.3/255, while outer water remained dark and distinct operating
+lamps remain legible. These are screenshot measurements, not art scores.
+A true renderer specimen test confirms 24 distinct float masks, 24 pile
+size changes, no clipping, exact repeated output and unchanged simulation.
+Isolated wildlife painters produced 35 bird, 41 rat and 47 moth frame hashes
+across three seeded scenes without sim mutation. Actual loose wreck and
+pile alpha picks returned the contextual names and hidden contents.
+No metered Ollama calls were used.
+
+Combined release gate: all 14 browser suites passed. In eight extended
+collision replays every colony survived to 3600 seconds, no actual/pending
+solid overlap or diagonal shortcut was observed, and per-second wreck ledger
+accounted for all 23 newly failed asset components (13 recovered, 10 remaining
+in the world/cargo/heaps). Explicit destruction and extinction remain covered
+in deterministic fixtures. User subsequently requested traffic-worn paths;
+that work proceeds as a separate iteration from this verified release.
+Short headless browser callback sample: old 111/113 desktop/phone callbacks
+per 2 seconds, new 117/118, all p95 16.8ms. Different natural states (42 vs
+45 tiles); cadence only, not actual game paint FPS or a physical device test.

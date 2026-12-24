@@ -131,6 +131,25 @@ const { pathToFileURL } = require("node:url");
         for (let i = 0; i < 144000 && !S.ended; i++) {
           const prev = new Map(S.bots.map((b) => [b, { x: b.x, y: b.y }]));
           update(0.025);
+          // Sample the finite salvage ledger during long autonomous runs,
+          // including interruption, stacked heaps, recovery and fire loss.
+          if (i % 40 === 0 || S.ended) {
+            const bundles = [
+              ...S.scrap,
+              ...S.bots.map((b) => b.load).filter(Boolean),
+              ...S.land.flatMap(pileLoads),
+            ].filter((q) => q.origin);
+            const ids = bundles.map((q) => q.uid);
+            check(
+              new Set(ids).size === ids.length,
+              "duplicate live scrap custody seed " + seed,
+            );
+            check(
+              ids.length + S.scrapRecovered + S.scrapDestroyed ===
+                S.scrapCreated,
+              "natural scrap conservation seed " + seed + " time " + S.age,
+            );
+          }
           for (const b of S.bots) {
             const c = deck(Math.round(b.x), Math.round(b.y));
             if (c?.t >= 0) collision++;
@@ -154,6 +173,9 @@ const { pathToFileURL } = require("node:url");
           picked: S.picked,
           buildings: S.land.filter((c) => c.t >= 3 && !c.site).length,
           bots: liveBots().length,
+          scrapCreated: S.scrapCreated,
+          scrapRecovered: S.scrapRecovered,
+          scrapDestroyed: S.scrapDestroyed,
         });
       }
       return observations;

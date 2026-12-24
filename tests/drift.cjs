@@ -70,7 +70,7 @@ const { pathToFileURL } = require("node:url");
             if (old) {
               const step = Math.hypot(d.x - old.x, d.y - old.y);
               maxStep = Math.max(maxStep, step);
-              check(step <= 1, "drift trajectory must not jump");
+              check(step <= 0.65, "drift trajectory must not jump");
               if (old.beached)
                 check(step === 0, "beached salvage remains grounded");
             }
@@ -101,7 +101,7 @@ const { pathToFileURL } = require("node:url");
           }
         }
         check(
-          S.driftLanded > 0 && firstLand > 3,
+          S.driftLanded > 0 && firstLand > 5,
           "physical journey takes time",
         );
         check(

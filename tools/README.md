@@ -24,12 +24,19 @@ the review. No alternate paid model or hidden direct API fallback is used.
 
 The evaluation first requires the real browser regression suites to pass,
 including the actual seeded sea/fog animation, offshore fade, camera
-invariance and non-mutating simulation atmosphere check.
+invariance and non-mutating simulation atmosphere check. The salvage suite
+checks finite wreck-component custody from collapse through transport, heap,
+recovery and fire destruction. The art suite verifies the real procedural
+composite specimen masks, heap count changes, animation of birds/rats/moths
+and contextual wreck/pile alpha picks. Extended collision replays sample
+salvage conservation alongside routes.
 It captures matched and natural scene states at desktop and phone viewports,
 plus a real zoomed-in inspection view (not an enlarged screenshot).
 It also records deterministic early-game frames showing real offshore debris
 positions and arrivals, backed by tests/drift.cjs trajectory and accounting
-invariants.
+invariants. To capture the actual kit contact sheet for visual review, run
+`SALVAGE_SHOT=/tmp/salvage-kit.png node tests/salvage-art.cjs`; no artifacts
+are saved to the repository unless explicitly requested.
 Two independent visual reviews receive single labeled contact sheets assembled
 from the exact same screenshots in swapped order. The provider reported inability
 to see the previous multi-block image payload; one sheet makes the evidence

@@ -718,9 +718,9 @@ function drawCoastRock(profile) {
     const lit = rand(n + 53);
     worldPoly(
       [p0, p1, p2, split, ridge],
-      lit > 0.78 ? "#4f5958" : lit > 0.32 ? "#39494a" : "#2b383b",
+      lit > 0.78 ? "#44534f" : lit > 0.32 ? "#304345" : "#26363a",
     );
-    worldPoly([p2, p3, p4, split], lit > 0.54 ? "#2b393c" : "#223034");
+    worldPoly([p2, p3, p4, split], lit > 0.54 ? "#26383b" : "#1d3034");
     worldPoly(
       [ridge, split, p4, points[5], points[6], p0],
       wet ? "#1b2a2d" : "#243235",
@@ -1339,7 +1339,7 @@ function surfacePrint(c) {
   sheet.width = 33 * artScale;
   sheet.height = 17 * artScale;
   const q = sheet.getContext("2d");
-  const field = ["#303a36", "#303a39", "#333b35"][tone];
+  const field = ["#202d2b", "#233031", "#27332e"][tone];
   for (let yy = 0; yy < sheet.height; yy++)
     for (let xx = 0; xx < sheet.width; xx++) {
       const x = xx / artScale - 16,
@@ -1364,17 +1364,17 @@ function surfacePrint(c) {
         Math.cos(B * 5.1 + phase);
       let k = natural
         ? mud > 0.43
-          ? "#464b3e"
+          ? "#343e33"
           : mud < -0.46
-            ? "#273633"
+            ? "#1e2c2c"
             : field
-        : "#434b45";
-      if (natural && mud > 0.6 && fleck > 0.55) k = "#515244";
+        : "#35413d";
+      if (natural && mud > 0.6 && fleck > 0.55) k = "#42463b";
       if (natural && mud > -0.12 && wet > 0.18) {
         const grit = rand(
           Math.floor(A * 19) * 389 + Math.floor(B * 19) * 97 + phase,
         );
-        if (fleck > 0.42 && grit > 0.4) k = mud > 0.25 ? "#4e5044" : "#3e4741";
+        if (fleck > 0.42 && grit > 0.4) k = mud > 0.25 ? "#41463a" : "#303d37";
         else if (fleck < -0.66 && grit < 0.4) k = "#293934";
         if (mud > 0.51 && wet > 0.29 && grit > 0.83) k = "#635a47";
       }
@@ -1410,8 +1410,8 @@ function surfacePrint(c) {
             dist > width + rough
               ? "#343e39"
               : mud > 0.2
-                ? "#555649"
-                : "#4b5148";
+                ? "#43483b"
+                : "#39473f";
           if (dist < width * 0.4 && wet > 0.5) k = "#334849";
           if (Math.abs(dist - width * 0.6) < 0.018 && path.along > 0.1)
             k = "#3a4540";
@@ -1425,7 +1425,7 @@ function surfacePrint(c) {
           )
             k = Math.floor(path.along * 38) % 3 === 0 ? "#27383a" : "#60695e";
         }
-        if (path.along >= 0.48 && dist <= 0.17) k = "#4b5148";
+        if (path.along >= 0.48 && dist <= 0.17) k = "#39473f";
       }
       q.fillStyle = k;
       q.fillRect(xx, yy, 1, 1);
@@ -2023,6 +2023,61 @@ function structure(c) {
   }
   if (c.pile) return dump(c, x, y);
   if (c.t < 0) return;
+  if (c.wrecked && condition(c.health) <= 0) {
+    const seed = c.look?.seed ?? c.x * 179 + c.y * 431 + S.art.seed;
+    // Even after salvage there is an obstructing dark foundation and
+    // fractured wall frame, until the simulation clears/rebuilds it.
+    worldPoly(
+      [
+        [x - 13, y],
+        [x, y - 7],
+        [x + 13, y],
+        [x, y + 6],
+      ],
+      "#253436",
+      "#182527",
+      0.65,
+    );
+    worldPoly(
+      [
+        [x - 11, y - 0.4],
+        [x - 11, y - 7],
+        [x - 6, y - 9],
+        [x - 3, y - 5],
+        [x - 3, y],
+      ],
+      "#3d4946",
+      "#202b2b",
+      0.62,
+    );
+    worldPoly(
+      [
+        [x + 3, y - 1],
+        [x + 3, y - 8],
+        [x + 8, y - 5],
+        [x + 10, y - 5],
+        [x + 10, y + 2],
+      ],
+      "#3e4845",
+      "#202829",
+      0.65,
+    );
+    worldStroke(
+      [
+        [x - 11, y - 7],
+        [x - 6, y - 11],
+        [x - 6, y - 4],
+        [x + 6, y - 8],
+      ],
+      "#705b48",
+      0.72,
+    );
+    p.save();
+    p.globalAlpha = c.salvaged ? 0.68 : 0.92;
+    paintSalvage(x, y, seed, "husk", 1, "building");
+    p.restore();
+    return;
+  }
   const art = artwork(c);
   const health = Math.min(condition(c.health), condition(c.integrity));
   const network = typeof networkStatus === "function" ? networkStatus(c) : null;
@@ -2036,7 +2091,7 @@ function structure(c) {
   p.save();
   p.filter =
     "brightness(" +
-    ((running ? 0.65 : 0.39) + (running ? 0.33 : 0.25) * health) +
+    ((running ? 0.56 : 0.26) + (running ? 0.37 : 0.28) * health) +
     ") saturate(" +
     (0.35 + 0.65 * health) +
     ")";
@@ -2690,118 +2745,742 @@ function junk(x, y, shape) {
   }
   p.restore();
 }
-function dump(c, x, y) {
-  let seed = c.pile.shape;
-  junk(x - 5, y, seed);
-  junk(x + 4, y + 1, seed + 1);
-  junk(x, y - 5, seed + 4);
-  // Piles remain visually distinct by their silhouette and processing clues;
-  // no high-contrast game-like warning stripes.
-  // The actual material hints at the recovery process; no floating warning icon.
-  if (c.pile.need === 9) {
-    box(x - 5, y - 7, 4, 3, "#657949");
-    box(x - 4, y - 8, 2, 1, "#a9ad62");
-    box(x + 2, y - 2, 5, 1, "#7e9256");
-  } else if (c.pile.need === 10) {
-    worldPoly(
-      [
-        [x - 7, y - 5],
-        [x - 3, y - 9],
-        [x + 1, y - 5],
-        [x - 3, y - 2],
-      ],
-      "#466661",
-      "#263a39",
-      0.6,
-    );
-    worldStroke(
-      [
-        [x - 6.8, y - 5],
-        [x - 3, y - 8.7],
-      ],
-      "#78948a",
-      0.48,
-    );
-  } else if (c.pile.need === 8) {
-    line(x - 6, y - 6, x + 5, y - 4, "#ada383");
-    line(x - 5, y - 4, x + 4, y - 2, "#171a20");
+// A workshop's worth of broken parts, drawn in local pixel units. A
+// fragment has its own geometry rather than one of eight equal-size boxes.
+// Cached composite canvases keep the renderer and alpha hit test identical.
+const salvageCache = new Map();
+function salvageArt(seed, mode = "float", bundles = 1, source = "") {
+  seed = (Number(seed) || 0) >>> 0;
+  const key = [seed, mode, bundles, source].join("/");
+  if (salvageCache.has(key)) return salvageCache.get(key);
+  const q = document.createElement("canvas");
+  const density = 2,
+    W = 36,
+    H = 26,
+    ax = 18,
+    ay = 21;
+  q.width = W * density;
+  q.height = H * density;
+  const z = q.getContext("2d");
+  z.scale(density, density);
+  z.translate(ax, ay);
+  z.imageSmoothingEnabled = false;
+  z.lineJoin = "bevel";
+  z.lineCap = "butt";
+  const rng = stream(seed ^ 0x81abd54b),
+    ri = (n) => rng(n) / n;
+  const edge = "#142023",
+    iron = "#384b4e",
+    metal = "#69736d",
+    rust = "#765844",
+    warm = "#a08460";
+  function poly(points, color, stroke = edge, b = 0.5) {
+    z.beginPath();
+    points.forEach(([x, y], i) => (i ? z.lineTo(x, y) : z.moveTo(x, y)));
+    z.closePath();
+    z.fillStyle = color;
+    z.fill();
+    if (stroke) {
+      z.strokeStyle = stroke;
+      z.lineWidth = b;
+      z.stroke();
+    }
   }
-}
-function drawScrap(d) {
-  const [x, y] = floatPos(d);
-  if (d.shoreX !== undefined && !d.hooked) {
-    // Wet contact shadow and shallow lapping streaks, no floating target ring.
-    worldPoly(
-      [
-        [x - 5, y - 1],
-        [x + 1, y - 3],
-        [x + 5, y + 1],
-        [x - 1, y + 3],
-      ],
-      "#101a20b0",
-    );
-    const n = dirs[d.shoreSide] ?? [1, 0];
-    const dx = (n[0] - n[1]) * 2,
-      dy = n[0] + n[1];
-    for (let j = 0; j < 3; j++) {
-      const flow = 0.4 * Math.sin(t * 0.8 + j + d.uid);
-      worldStroke(
+  function line(points, color, b = 0.55) {
+    z.beginPath();
+    points.forEach(([x, y], i) => (i ? z.lineTo(x, y) : z.moveTo(x, y)));
+    z.strokeStyle = color;
+    z.lineWidth = b;
+    z.stroke();
+  }
+  function rect(x, y, w, h, color) {
+    z.fillStyle = color;
+    z.fillRect(x, y, w, h);
+  }
+  function ring(x, y, a, b, color, w = 0.65) {
+    z.beginPath();
+    z.ellipse(x, y, a, b, 0, 0, Math.PI * 2);
+    z.strokeStyle = color;
+    z.lineWidth = w;
+    z.stroke();
+  }
+  function piece(type, x, y, scale, flip, tilt) {
+    z.save();
+    z.translate(x, y);
+    z.rotate(tilt);
+    z.scale(scale * flip, scale);
+    if (type === 0) {
+      // Broken CRT housing, recessed green-black glass, torn metal chassis.
+      const crack = rng(5);
+      poly(
         [
-          [x - 3 + dx * (j + 1) * 0.4, y + dy * (j + 1) + flow],
-          [x + 2 + dx * (j + 1) * 0.4, y + dy * (j + 1) + flow + 0.25],
+          [-3.8, -5.8],
+          [-0.4, -7.5],
+          [3.6, -6.3],
+          [4.6, -3.4],
+          [0.1, -1.8],
+          [-3.8, -2.2],
         ],
-        "#617c7959",
-        0.42,
+        "#746f60",
+      );
+      poly(
+        [
+          [0.1, -5],
+          [3.7, -6.3],
+          [4.6, -3.4],
+          [4.2, 0.4],
+          [0.5, 1.3],
+        ],
+        "#344344",
+      );
+      poly(
+        [
+          [-3.8, -5.8],
+          [0.25, -4.5],
+          [0.5, 1.3],
+          [-3.6, 0.05],
+        ],
+        "#676e61",
+      );
+      poly(
+        [
+          [-3.22, -4.85],
+          [-0.48, -4],
+          [-0.2, 0.2],
+          [-3.05, -0.62],
+        ],
+        "#192d30",
+        "#253839",
+        0.38,
+      );
+      line(
+        [
+          [-2.9, -4.45],
+          [-0.75, -3.78],
+        ],
+        "#81948a",
+        0.45,
+      );
+      line(
+        [
+          [-2.6, -3.9],
+          [-1.85, -2.5],
+          [-2 + crack * 0.18, -1.6],
+          [-0.6, -0.15],
+        ],
+        "#668982",
+        0.38,
+      );
+      for (let j = 0; j < 4; j++)
+        line(
+          [
+            [1 + j * 0.5, -3.35 - j * 0.2],
+            [1 + j * 0.5, -1.38 - j * 0.2],
+          ],
+          "#213236",
+          0.4,
+        );
+      poly(
+        [
+          [0.5, 0.9],
+          [2.75, -0.1],
+          [3.1, 0.7],
+          [1.2, 1.5],
+        ],
+        "#8a6c4c",
+      );
+      line(
+        [
+          [2.7, 0.5],
+          [5.3, 1.3],
+          [6.1, 0.7],
+          [7.4, 1.5],
+        ],
+        "#72583f",
+        0.6,
+      );
+    } else if (type === 1) {
+      // Ruptured drum, rolling on its side: open dark rim, dented ribs,
+      // flaking rust and the shell's flattened jagged lower edge.
+      poly(
+        [
+          [-4.8, -3.8],
+          [-3.5, -5.8],
+          [2.9, -5.1],
+          [5, -2.8],
+          [3.9, -0.1],
+          [-3.9, 1.1],
+        ],
+        "#664b3a",
+      );
+      poly(
+        [
+          [-4.2, -3.5],
+          [-2.6, -5],
+          [2.5, -4.43],
+          [3.7, -3.1],
+          [2.4, -1.8],
+          [-3.3, -1.1],
+        ],
+        "#806149",
+        null,
+      );
+      for (const j of [-3, 1.2]) {
+        line(
+          [
+            [j, -4.9],
+            [j + 0.62, -2.1],
+            [j + 0.25, 0.05],
+          ],
+          "#303b3b",
+          1,
+        );
+        line(
+          [
+            [j - 0.38, -4.6],
+            [j + 0.25, -2.1],
+            [j - 0.12, 0.1],
+          ],
+          "#ab8964",
+          0.43,
+        );
+      }
+      z.beginPath();
+      z.ellipse(3.55, -2.35, 1.6, 2.45, -0.15, 0, Math.PI * 2);
+      z.fillStyle = "#283031";
+      z.fill();
+      z.lineWidth = 0.75;
+      z.strokeStyle = "#9b7354";
+      z.stroke();
+      line(
+        [
+          [3, -4.35],
+          [4.25, -3.5],
+          [3.7, -0.5],
+          [2.6, -0.6],
+        ],
+        "#624734",
+        0.58,
+      );
+      poly(
+        [
+          [-2.3, -0.6],
+          [-0.75, -1.5],
+          [1.6, -0.3],
+          [1.3, 0.55],
+          [-2.2, 1.1],
+        ],
+        "#252f30",
+        null,
+      );
+    } else if (type === 2) {
+      // Folded torn roof steel, irregular edges, bent corners, rivets.
+      const zig = rng(4) * 0.38;
+      poly(
+        [
+          [-6.3, 0.3],
+          [-5.35, -3.8],
+          [-3.4, -3.2],
+          [-0.2, -6.2],
+          [1.1, -5.6],
+          [2.4, -2.3],
+          [4.1, -3.7],
+          [6.9, -1.6],
+          [4.2, 1.05],
+          [0.3, 0.45],
+          [-2.5, 1.2],
+        ],
+        "#6c6150",
+      );
+      poly(
+        [
+          [-5.35, -3.8],
+          [-3.4, -3.2],
+          [-0.2, -6.2],
+          [1.1, -5.6],
+          [2.1, -2.35],
+          [-2.6, 0.4],
+          [-6.3, 0.3],
+        ],
+        "#53625c",
+        null,
+      );
+      poly(
+        [
+          [2.1, -2.35],
+          [4.1, -3.7],
+          [6.9, -1.6],
+          [4.2, 1.05],
+          [0.3, 0.45],
+        ],
+        "#886448",
+        null,
+      );
+      for (let j = 0; j < 4; j++) {
+        const a = -4.5 + j * 1.25,
+          b = -3.1 - j * 0.61 + zig;
+        line(
+          [
+            [a, b],
+            [a + 0.8, b + 1.75],
+            [a - 0.5, b + 3.1],
+          ],
+          "#2e4142",
+          0.65,
+        );
+        line(
+          [
+            [a + 0.41, b],
+            [a + 1.2, b + 1.72],
+          ],
+          "#889083",
+          0.4,
+        );
+      }
+      line(
+        [
+          [2.15, -2.2],
+          [0.3, 0.45],
+          [4.2, 1.05],
+        ],
+        "#2a3435",
+        0.6,
+      );
+      rect(-5.1, -0.4, 0.55, 0.55, "#ae9b78");
+    } else if (type === 3) {
+      // Tangled lengths of bent conduit. The gaps are actually transparent.
+      const y = rng(3) * 0.25;
+      const path = [
+        [-5.5, -0.3],
+        [-4.3, -2.4],
+        [-1.6, -3.7],
+        [1.4, -2.6],
+        [2.1, -0.8],
+        [0.3, 0.8],
+        [-0.7, -0.6],
+        [0.1, -3.8],
+        [3.1, -5],
+        [6.2, -4.2],
+      ];
+      line(path, "#18282b", 2.0);
+      line(path, "#805b43", 1.36);
+      line(path.slice(0, 4), "#bd9770", 0.44);
+      line(
+        [
+          [1.1, -2.5],
+          [1.7, -3.1],
+        ],
+        "#2e3b3b",
+        1.9,
+      );
+      line(
+        [
+          [-3.4, -3],
+          [-3.5, -1.6],
+        ],
+        "#263739",
+        1.5,
+      );
+      line(
+        [
+          [-5.5, -0.3],
+          [-4.7, -0.1],
+          [-4.15, 1.1],
+          [1, 1.1],
+          [3.5, 0.3],
+          [6, 1 + y],
+        ],
+        "#4d5450",
+        0.46,
+      );
+      ring(6.1, -4.21, 0.48, 0.75, "#151e21", 0.56);
+    } else if (type === 4) {
+      // Discarded PCB with missing chips, traces and snapped copper edge.
+      poly(
+        [
+          [-4.7, -1.2],
+          [-4.2, -4.3],
+          [0.3, -5.65],
+          [4.1, -3.9],
+          [3.5, -1.4],
+          [0.5, 0.3],
+          [-2.1, -0.15],
+        ],
+        "#3d5147",
+      );
+      poly(
+        [
+          [-2.85, -3.3],
+          [-0.45, -3.9],
+          [0.35, -2.3],
+          [-1.8, -1.65],
+        ],
+        "#192b2b",
+      );
+      for (let j = 0; j < 4; j++) {
+        line(
+          [
+            [-2.8 + j * 0.35, -3.15 - j * 0.08],
+            [-3.75 + j * 0.4, -2.4],
+          ],
+          "#a09060",
+          0.35,
+        );
+        line(
+          [
+            [-1.5 + j * 0.43, -1.78 - j * 0.13],
+            [-0.7 + j * 0.45, -0.9 - j * 0.12],
+          ],
+          "#a39462",
+          0.34,
+        );
+      }
+      poly(
+        [
+          [1.05, -4.3],
+          [2.6, -3.98],
+          [2.5, -2.65],
+          [1.15, -3],
+        ],
+        "#b3a080",
+      );
+      rect(-3.9, -3.8, 0.6, 0.6, "#b3a283");
+      rect(2.2, -1.8, 1, 0.64, "#765d42");
+      line(
+        [
+          [0.3, 0.4],
+          [0.6, 1.3],
+          [2.5, 1.5],
+          [3.5, 0.7],
+        ],
+        "#7d654e",
+        0.62,
+      );
+    } else if (type === 5) {
+      // Ruined tire carcass, sidewalls and wound electrical cable.
+      ring(-2, -0.9, 3.3, 1.9, "#142124", 1.95);
+      ring(-2, -1.35, 3.25, 1.65, "#3c4643", 0.68);
+      ring(-2, -1.1, 1.75, 0.95, "#54615a", 0.38);
+      line(
+        [
+          [-4.9, -0.2],
+          [-3.7, 0.7],
+          [-0.9, 0.85],
+          [1.1, -0.2],
+        ],
+        "#263337",
+        0.75,
+      );
+      ring(3, -1.6, 2.6, 1.22, "#6d5742", 1.0);
+      ring(3, -1.6, 1.4, 0.6, "#283638", 0.45);
+      line(
+        [
+          [4.3, -2.5],
+          [5.2, -1.3],
+          [5.8, 0.7],
+          [2.2, 1.5],
+        ],
+        "#887157",
+        0.51,
+      );
+    } else if (type === 6) {
+      // Cracked concrete slab with visibly embedded protruding rebar.
+      poly(
+        [
+          [-5.5, -1.5],
+          [-3.8, -4.8],
+          [-0.4, -4.4],
+          [1.8, -2.9],
+          [4.6, -3.4],
+          [5.3, -0.9],
+          [2.6, 1.3],
+          [-0.75, 0.9],
+          [-2.8, 0.1],
+        ],
+        "#66675c",
+      );
+      poly(
+        [
+          [-5.5, -1.5],
+          [-3.8, -4.8],
+          [-0.4, -4.4],
+          [-0.75, 0.9],
+          [-2.8, 0.1],
+        ],
+        "#626c63",
+        null,
+      );
+      line(
+        [
+          [-0.4, -4.4],
+          [-1.6, -2.3],
+          [0.1, -1.9],
+          [-0.75, 0.9],
+        ],
+        "#273637",
+        0.58,
+      );
+      for (let j = 0; j < 3; j++) {
+        const x = -2 + j * 2.1;
+        line(
+          [
+            [x, -2],
+            [x - 0.6, -4.2],
+            [x + 1.1, -5.55],
+          ],
+          "#392f27",
+          0.86,
+        );
+        line(
+          [
+            [x, -4.1],
+            [x + 1, -5.6],
+          ],
+          "#957457",
+          0.42,
+        );
+      }
+      rect(-3.4, -2.8, 0.75, 0.45, "#929181");
+      rect(2.4, -0.7, 0.55, 0.44, "#878375");
+    } else {
+      // Robot gearbox or torn motor shell: axle/gear exposed under dented lid.
+      poly(
+        [
+          [-4.7, -4.3],
+          [-1.65, -6.1],
+          [3.4, -4.5],
+          [4.7, -2.1],
+          [3.1, 0.65],
+          [-3.9, 0.9],
+        ],
+        "#515d55",
+      );
+      poly(
+        [
+          [-3.8, -3.45],
+          [-1.33, -4.6],
+          [1.6, -3.5],
+          [1.1, 0.1],
+          [-3, 0.14],
+        ],
+        "#273739",
+      );
+      ring(-1.15, -2.22, 1.7, 1.65, "#9c8563", 0.7);
+      ring(-1.15, -2.22, 0.82, 0.77, "#6d7770", 0.55);
+      for (let j = 0; j < 8; j++) {
+        const a = (j * Math.PI) / 4;
+        rect(
+          -1.15 + Math.cos(a) * 1.65 - 0.32,
+          -2.22 + Math.sin(a) * 1.65 - 0.32,
+          0.65,
+          0.59,
+          "#8c795d",
+        );
+      }
+      line(
+        [
+          [1.2, -1.3],
+          [3.6, -1.25],
+          [5.6, -0.6],
+        ],
+        "#a49a7e",
+        1.15,
+      );
+      poly(
+        [
+          [1.8, -4.3],
+          [3.4, -4.5],
+          [4.7, -2.1],
+          [3.3, -1.3],
+        ],
+        "#8a6343",
       );
     }
-  } else if (!d.hooked) {
+    z.restore();
+  }
+  // Material family is deliberately NOT derived from the simulation cargo:
+  // unknown contents stay unknown. Shape only influences the art seed.
+  const primary = source === "robot" ? 7 : source === "building" ? 6 : rng(8);
+  if (mode === "float" || mode === "beached") {
+    const flat = mode === "float",
+      side = rng(2) ? -1 : 1;
+    // A spread of two or three different salvage families; very uneven
+    // composition, outline, scale and orientation, with some long narrow
+    // flotsam and some squat dense fragments. No common enclosing shape.
+    const forms = [
+      {
+        type: primary,
+        x: -side * (0.5 + ri(100) * 2.1),
+        y: -ri(100) * 0.6,
+        s: (flat ? 0.6 : 0.76) + ri(100) * 0.56,
+        sign: side,
+        tilt: (rng(17) - 8) * 0.086,
+      },
+      {
+        type: (primary + 1 + rng(7)) % 8,
+        x: side * (2.3 + ri(100) * 4.4),
+        y: -1.6 + ri(100) * 2.9,
+        s: (flat ? 0.42 : 0.57) + ri(100) * 0.3,
+        sign: rng(2) ? 1 : -1,
+        tilt: (rng(15) - 7) * 0.13,
+      },
+    ];
+    if (rng(5) < 3)
+      forms.push({
+        type: rng(2) ? 2 : 3,
+        x: -side * (3.7 + ri(100) * 2.4),
+        y: 0.4 + ri(100) * 1.2,
+        s: 0.28 + ri(100) * 0.36,
+        sign: side,
+        tilt: (rng(13) - 6) * 0.14,
+      });
+    // Randomly flaked and broken-off appendage, never a tidy raft.
+    forms.sort((a, b) => a.y - b.y);
+    for (const f of forms) piece(f.type, f.x, f.y, f.s, f.sign, f.tilt);
+  } else if (mode === "husk") {
+    // Stripped stationary wreck: broad chassis plate, broken side
+    // bracket and an empty outline where the recovered mechanism sat.
+    z.globalAlpha = 0.85;
+    piece(source === "robot" ? 6 : 2, -0.6, 0.5, 0.76, -1, -0.03);
+    piece(3, 1, 1.2, 0.49, 1, 0.2);
+    z.globalAlpha = 1;
+  } else {
+    // A real wreck/heap reads as a compact asymmetric mound of heavy
+    // objects, fragments below and loose bent steel spilling at its foot.
+    const n = Math.min(11, 4 + Math.ceil(Math.sqrt(Math.max(1, bundles)) * 2));
+    const bits = [];
+    for (let j = 0; j < n; j++) {
+      const a = (rng(100) * Math.PI) / 50,
+        r = Math.sqrt(ri(100));
+      bits.push({
+        type: j === 0 ? primary : rng(8),
+        x: Math.cos(a) * r * (mode === "pile" ? 8.1 : 5.7),
+        y: Math.sin(a) * r * 3.2 - (j % 3) * 1.7,
+        s: 0.47 + ri(100) * 0.42,
+        sign: rng(2) ? 1 : -1,
+        tilt: (rng(11) - 5) * 0.09,
+      });
+    }
+    bits.sort((a, b) => a.y - b.y);
+    for (const f of bits) piece(f.type, f.x, f.y, f.s, f.sign, f.tilt);
+    if (mode === "pile") piece(3, 0, 2.4, 0.9, 1, 0.03);
+  }
+  // In-water objects lose their lower rim to the same wet dark sea;
+  // no repeated white contour or opaque arrow-shaped artificial wake.
+  if (mode === "float") {
+    z.globalCompositeOperation = "source-atop";
+    z.fillStyle = "#0c262a96";
+    z.fillRect(-18, -0.48, 36, 6);
+    z.globalCompositeOperation = "source-over";
+  }
+  // Weathered matte metal is not self-emissive: compress the brighter
+  // oxidized orange ramp and cool the soaked steel below its edges. Keep
+  // tiny hard reflection pixels rather than uniformly luminous piles.
+  const pixels = z.getImageData(0, 0, q.width, q.height),
+    data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const y = Math.floor(i / 4 / q.width) / density - ay;
+    const light = Math.max(data[i], data[i + 1], data[i + 2]);
+    const warm = data[i] > data[i + 2] + 18;
+    const grade = light > 105 ? (warm ? 0.76 : 0.86) : 0.92;
+    const lower = Math.max(0.71, Math.min(1, 1 - y * 0.075));
+    data[i] = Math.round(data[i] * grade * lower);
+    data[i + 1] = Math.round(data[i + 1] * grade * lower);
+    data[i + 2] = Math.round(
+      data[i + 2] * (warm ? grade + 0.07 : grade) * lower,
+    );
+  }
+  z.putImageData(pixels, 0, 0);
+  const result = { canvas: q, w: W, h: H, ax, ay };
+  salvageCache.set(key, result);
+  if (salvageCache.size > 256)
+    salvageCache.delete(salvageCache.keys().next().value);
+  return result;
+}
+function paintSalvage(x, y, seed, mode, bundles = 1, source = "") {
+  const art = salvageArt(seed, mode, bundles, source);
+  p.drawImage(art.canvas, x - art.ax, y - art.ay, art.w, art.h);
+}
+
+function dump(c, x, y) {
+  const seed = c.pile.shape,
+    bundles = 1 + (c.pile.more?.length ?? 0);
+  if (p !== pickCtx) {
+    worldPoly(
+      [
+        [x - 12, y],
+        [x - 5, y - 5],
+        [x + 7, y - 4],
+        [x + 12, y + 1],
+        [x + 3, y + 5],
+        [x - 8, y + 3],
+      ],
+      "#12232799",
+    );
+  }
+  paintSalvage(x, y, seed, "pile", Math.max(1, bundles), c.pile.source);
+}
+function drawScrap(d) {
+  const [x, y] = floatPos(d),
+    beached = d.shoreX !== undefined && !d.hooked;
+  const bob =
+    !d.hooked && !beached
+      ? Math.round(Math.sin(t * 0.77 + d.uid) * 0.6 * renderDensity) /
+        renderDensity
+      : 0;
+  const xx = x,
+    yy = y + bob;
+  // Leave only actual silhouette in alpha pick pass. Moving wake never
+  // becomes loot merely because its opacity happens to exceed a threshold.
+  if (p !== pickCtx && !d.hooked) {
     const velocity = d.drift
       ? grid(d.drift.du ?? 0, d.drift.dv ?? 0)
       : [1, 0.15];
-    const speed = Math.hypot(...velocity) || 1,
-      dx = velocity[0] / speed,
-      dy = velocity[1] / speed;
-    // A drifting object displaces water and leaves a trailing slick; the
-    // wave rocks the visible silhouette slightly, not the simulation position.
-    const bob = Math.sin(t * 1.6 + d.uid) * 0.45;
-    const pt = (u, v) => [
-      x + dx * u - dy * v,
-      y + dy * u + dx * v * 0.55 + bob,
-    ];
+    const len = Math.hypot(...velocity) || 1,
+      dx = velocity[0] / len,
+      dy = velocity[1] / len;
+    const pt = (u, v) => [xx + dx * u - dy * v, yy + dy * u + dx * v * 0.49];
     worldPoly(
-      [pt(-12, -1), pt(-4, -3), pt(4, -2), pt(5, 2), pt(-6, 3), pt(-15, 0.1)],
-      "#141f21a8",
+      [pt(-7, -1.3), pt(-1, -2.2), pt(4, -0.8), pt(3, 2), pt(-4, 2.4)],
+      "#0f2328a3",
     );
-    worldStroke([pt(4, -2), pt(5, 0.3), pt(2, 2.2)], "#78958b64", 0.63);
-    worldStroke([pt(-6, -2), pt(-11, -1.1), pt(-14, -0.5)], "#6e857b45", 0.5);
+    const k = beached ? 0 : 2 + Math.sin(t * 0.43 + d.uid) * 0.56;
+    for (let i = 0; i < 4; i++) {
+      const f = rand(d.uid * 19 + i * 53),
+        u = -k - i * 2.1 - f * 1.6,
+        v = (i % 2 ? -1 : 1) * (1.3 + f);
+      const a = pt(u, v),
+        b = pt(u - 1.8 - f * 2.8, v + 0.15);
+      worldStroke([a, b], "#6e8a8670", 0.45);
+    }
   }
-  // Distinguish actual recoverable heaps by unusually large heavy pieces,
-  // mixed with a second smaller object at the contact point.
-
-  p.save();
-  p.translate(x, y);
-  p.scale(
-    d.shoreX !== undefined ? 1.18 : 1.04,
-    d.shoreX !== undefined ? 1.18 : 1.04,
-  );
-  p.filter = "brightness(.84) saturate(.82)";
-  junk(0, 0, d.shape);
-  p.restore();
-  if (d.fire > 0.015) flame(x, y - 2, d.fire, d.uid);
-  if (d.claimed && !d.hooked)
-    worldStroke(
-      [
-        [x - 1.5, y - 1],
-        [x + 1.5, y - 1],
-      ],
-      "#b7d2cc",
-      0.6,
-    );
+  paintSalvage(xx, yy, d.shape, beached || d.hooked ? "beached" : "float");
+  if (p !== pickCtx && !d.hooked && d.fire > 0.015)
+    flame(x, y - 2, d.fire, d.uid);
 }
 function robot(b, i) {
   const [u, v] = grid(b.x, b.y);
   let x = u,
     y = v - 1;
+  if (b.wrecked && !alive(b)) {
+    // Broken chassis remains a grounded husk after recovery; the loose
+    // recovered bundle is painted independently, once.
+    const seed = (b.unitId ?? i + 1) * 971 + S.art.seed;
+    p.save();
+    p.globalAlpha = b.salvaged ? 0.66 : 0.85;
+    paintSalvage(u, v, seed, "husk", 1, "robot");
+    p.restore();
+    return;
+  }
+  if (b.job?.kind === "stash" && b.load?.source) {
+    const side = b.path?.length && b.path[0]?.x < b.x ? -1 : 1;
+    p.save();
+    p.translate(u + 2.7 * side, v + 1.8);
+    p.scale(0.57, 0.57);
+    paintSalvage(0, 0, b.load.shape, "beached", 1, b.load.source);
+    p.restore();
+  }
   const health = condition(b.health),
     wear = 1 - health,
     { hull, eye, ear, tone, leg } = b.look;
@@ -3106,10 +3785,10 @@ function groundLighting(c) {
     p.save();
     p.translate(px, py);
     p.scale(1, 0.53);
-    halo(0, 0, 13, k + "a5");
-    halo(0, 0, 3.3, k + "72");
+    halo(0, 0, 12, k + "ba");
+    halo(0, 0, 3.3, k + "98");
     p.restore();
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < 6; j++) {
       const xx = px + (rand(c.x * 193 + c.y * 131 + j * 29) - 0.5) * (2 + j),
         yy = py + 0.7 + j * 0.92;
       box(xx, yy, 2 + (j % 2), 0.5, k + (j < 2 ? "96" : "53"));
@@ -3304,6 +3983,17 @@ function sceneSprites() {
     const [x, y] = floatPos(d, false);
     result.push({ x, y, depth: y + 1, kind: 1, d, paint: () => scrap(d) });
   }
+  for (const scrap of S.scrap ?? []) {
+    const [x, y] = grid(scrap.x, scrap.y);
+    result.push({
+      x,
+      y,
+      depth: y + 2.3,
+      kind: 3,
+      scrap,
+      paint: () => paintSalvage(x, y, scrap.shape, "wreck", 1, scrap.source),
+    });
+  }
   for (const [i, b] of S.bots.entries()) {
     const [x0, y] = grid(b.x, b.y);
     result.push({
@@ -3330,7 +4020,9 @@ function spriteHit(item, x, y) {
     return false;
   if (item.kind === 1 && (Math.abs(dx) > 17 || dy < -15 || dy > 9))
     return false;
-  if (item.kind === 2 && (Math.abs(dx) > 10 || dy < -15 || dy > 5))
+  if (item.kind === 3 && (Math.abs(dx) > 17 || dy < -20 || dy > 8))
+    return false;
+  if (item.kind === 2 && (Math.abs(dx) > 14 || dy < -15 || dy > 8))
     return false;
   // Render exactly this sprite with the current scale/position into a tiny
   // isolated surface centered on the requested point. Transparent pixels
@@ -3357,6 +4049,95 @@ function spriteHit(item, x, y) {
     p = main;
   }
 }
+// Tiny nocturnal wildlife is an art stream; it reads the colony but
+// cannot alter cargo, movement, seeded simulation draws or saved state.
+function paintBirds() {
+  const seed = S.art.seed % 100003,
+    edge = windEdges?.[0];
+  if (!edge || weatherSeverity() > 0.8) return;
+  const phase = (t * 0.045 + rand(seed + 5)) % 1;
+  if (phase > 0.71) return;
+  for (let j = 0; j < 2; j++) {
+    const x = edge[0] - 42 + phase * 117 + j * 6,
+      y = edge[1] - 34 + Math.sin(phase * 4.6 + j * 0.3) * 8 - j * 4;
+    const flap = Math.sin(t * 6 + j * 1.5),
+      span = 2.2 + (1 - Math.abs(flap)) * 0.7;
+    worldStroke(
+      [
+        [x - span, y - flap * 0.9],
+        [x, y + 0.25],
+        [x + span, y - flap * 0.95],
+      ],
+      "#34494d",
+      0.53,
+    );
+    box(x, y, 0.62, 0.44, "#596766");
+  }
+}
+function paintRats(land) {
+  const seed = S.art.seed % 100003;
+  let count = 0;
+  // Never traverse an occupied/blocked tile. The tiny, short looping
+  // path is contained entirely inside one traversable real road/deck.
+  for (const c of land) {
+    if (c.site || c.pile || c.t >= 0 || condition(c.integrity) <= 0) continue;
+    const k = c.x * 253 + c.y * 89 + seed;
+    if (rand(k) < 0.84) continue;
+    const a = (t * 0.11 + rand(k + 8)) % 1;
+    if (a > 0.39 || count >= 3) continue;
+    count++;
+    const [u, v] = grid(c.x, c.y);
+    const f = a / 0.39,
+      x = u - 7 + f * 13,
+      y = v + Math.sin(f * 4.5 + k) * 1.6;
+    const q = Math.sin(t * 18 + k);
+    box(x - 1.2, y + 0.45, 2.1, 0.52, "#101c20");
+    box(x - 1.1, y - 0.66, 1.75, 0.96, "#5f5a4d");
+    box(x + 0.38, y - 0.5, 0.8, 0.69, "#7b7060");
+    box(x + 0.15, y - 0.92, 0.46, 0.46, "#77705d");
+    box(x + 0.86, y - 0.45, 0.33, 0.32, "#142226");
+    worldStroke(
+      [
+        [x - 1.2, y - 0.02],
+        [x - 2.2, y + 0.4],
+        [x - 3.1, y + 0.22 + q * 0.35],
+      ],
+      "#746452",
+      0.43,
+    );
+    box(x - 0.76, y + 0.17 + q * 0.14, 0.51, 0.43, "#3f3c35");
+  }
+}
+function paintMoths(land) {
+  const seed = S.art.seed % 100003;
+  let count = 0;
+  if (weatherSeverity() > 0.72) return;
+  for (const c of land) {
+    if (c.site || c.pile || c.t < 0 || condition(c.health) < 0.4 || count >= 3)
+      continue;
+    const k = seed + c.x * 93 + c.y * 277;
+    if (rand(k + 15) < 0.55) continue;
+    const a = artwork(c);
+    if (!a.serviceLamp) continue;
+    const n = networkStatus(c);
+    if (n && ((n.needsPower && !n.powered) || (n.needsPipe && !n.piped)))
+      continue;
+    const [u, v] = grid(c.x, c.y),
+      [sx, sy] = a.serviceLamp;
+    const x = u - 32 + sx,
+      y = v - 67 + sy;
+    count++;
+    for (let j = 0; j < 2; j++) {
+      const ang = t * (1.7 + j * 0.3) + rand(k + j * 11) * 17,
+        r = 1.8 + Math.sin(t * 2 + j) * 1.1;
+      const xx = x + Math.cos(ang) * r,
+        yy = y + Math.sin(ang) * r * 0.6;
+      box(xx, yy, 0.4, 0.45, "#d6b5838c");
+      if (Math.sin(t * 15 + j) > 0.55)
+        box(xx + 0.45, yy - 0.45, 0.38, 0.36, "#987f68aa");
+    }
+  }
+}
 function draw() {
   p.setTransform(
     renderDensity,
@@ -3367,6 +4148,7 @@ function draw() {
     Y * renderDensity,
   );
   sea();
+  paintBirds();
   let land = S.land.slice().sort((a, b) => a.x + a.y - b.x - b.y);
   waterSprites(false).forEach((item) => item.paint());
   naturalShore();
@@ -3377,10 +4159,12 @@ function draw() {
   land.forEach(castShadow);
   land.forEach(groundLighting);
   utilitySpans(land);
+  paintRats(land);
   sceneSprites().forEach((item) => {
     item.paint();
     if (item.kind === 0) hazardFire(item.c);
   });
+  paintMoths(land);
   const rain = weatherSeverity(),
     seed = S.art.seed % 104729;
   // Keep a drizzle in fair weather. Two depths, speeds and staggered
@@ -3685,6 +4469,17 @@ function identify(e) {
     y = (e.y * h) / innerHeight - Y;
   for (const item of sceneSprites().reverse()) {
     if (!spriteHit(item, x, y)) continue;
+    if (item.kind === 3) {
+      const s = item.scrap;
+      return [
+        "Recoverable wreckage",
+        s.source === "robot"
+          ? "Disabled unit components"
+          : "Collapsed equipment",
+        "" + (s.claimed ? "Recovery planned" : "Unclaimed"),
+        "Contents unknown",
+      ];
+    }
     if (item.kind === 2) {
       const { b, i } = item;
       let state =
@@ -3695,6 +4490,8 @@ function identify(e) {
             : {
                 dump: "Dumping rejected load",
                 clear: "Clearing a heap",
+                salvage: "Collecting wreckage",
+                stash: "Pushing salvage to heap",
                 haul:
                   b.phase === "work"
                     ? "Recovering salvage"
@@ -3718,7 +4515,13 @@ function identify(e) {
           String(b.unitId ?? i + 1).padStart(2, "0") +
           " / " +
           b.look.name,
-        !alive(b) ? "Disabled" : S.ended ? "Stranded" : state,
+        !alive(b)
+          ? b.salvaged
+            ? "Disabled / stripped"
+            : "Disabled"
+          : S.ended
+            ? "Stranded"
+            : state,
         "Condition / " + percent(b.health),
       ];
     }
@@ -3744,6 +4547,10 @@ function identify(e) {
           }[c.pile.need] ??
             "Unprocessed heap"),
         "Path blocked",
+        1 +
+          (c.pile.more?.length ?? 0) +
+          " salvage " +
+          ((c.pile.more?.length ?? 0) ? "bundles" : "bundle"),
         "Needs / " + (plans[c.pile.need]?.[0] ?? "Processor"),
         ...(c.pile.stages?.length > 1
           ? [c.pile.stages.length + " stages remaining"]
