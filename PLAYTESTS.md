@@ -1313,3 +1313,44 @@ wet hollows, grown coast, surf, sea-day, shelters, desktop/touch play,
 manual work, AUTO zoom, context restoration, 30-minute seeded
 evolution/collision, root versioning and v0 smoke passed. Frozen v0
 unchanged.
+
+### Mechanical work, wetlands and wind sea (`stormworks1`)
+
+Dec 24: three isolated visual changes combined and tested against b5c4921.
+The winch now renders eight-sided braided steel tube rings around the
+existing 24-span support-constrained physical cable, with a detailed
+hook/latch. Robot build/repair/fabrication and utility jobs emit short
+ballistic hot ribbons from the actual manipulator claw (burst and cool,
+no added resource or physics state). Two actual job seeds: ring center
+error <= 0.000001m, radius 10.75–12.5mm, minimum sampled terrain gap
+-3.2mm, spark origin matches claw, max range .66–.68m, cleared on job end.
+Seven physical cast, haul, transfer and save/reload seeds passed.
+
+World-space wet/mud/growth/mineral patches add scrub and embedded cobbles
+among the dense landfill, wet bank edges and muddy silt. Three mixed
+fixture seeds: green foliage triangle counts +7.5–18.9%, in richer patches
++19.9–27.2%; slate detail +13–40.5%. Landfill face counts, support and
+physical routes unchanged. Actual four-seed summed projected coverage
+84.8–88.0% (not unique area), finite stock and real track clearing preserved.
+
+Ocean uses dark slate/green troughs, coherent bend and travelling wave
+fronts, crossing reflections, irregular surf, and sparse storm whitecaps.
+Four actual shader fixture seeds: wind-direction variation 78–88 vs
+cross-wave 16–18 on the 8-bit diagnostic; offshore storm cap fraction
+1.97–2.40%, approximately 6.6–6.8x calm. Existing sheltered/exposed
+surf, far wash zero, day/night visibility and local fog gates passed.
+Visual shader, not a fluid simulation; drift and support unchanged.
+
+Full combined real browser render comparisons at desktop 1200 and
+390/320 touch viewport in day, rain/storm, night, manual chase/sensor and
+AUTO overview; no page/GL errors in these captures. Actual job views
+checked for visibly clearer cable and white-hot flashes, and the mixed
+terrain and wind sea for improved visual integration. Host Chrome
+callback p95 16.7–16.8ms for both, 180–181 callbacks / 3 seconds;
+fresh rebuilds 1.35–1.64s baseline vs 1.40–1.72s combined, not a physical
+handset benchmark. All final pure terrain/coast/distance/crags/seams/
+water/fabric/metal/heaps/wetland and actual focused mechanics/waves,
+physical haul, surf, sea-day, local ocean fog, lighting, weather, heaps,
+coverage, traffic, puddles, scrapyard, 18 roles, grown edge, shelters,
+play, work, AUTO zoom, context recovery, 30min evolution, versioning
+and v0 smoke tests passed. Frozen v0 unchanged. No paid model calls.
