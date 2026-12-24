@@ -152,13 +152,22 @@ function point(i,j,cells,seed){
  const n=boundaryNormal(cells,i,j),x=i*STEP,z=j*STEP;
  // Edges at exact tile boundaries are shared by all neighbouring triangulations.
  let xx=x+(H(i,j,seed+93)-.5)*.15,zz=z+(H(j,i,seed+98)-.5)*.15;
- // The physical walking footprint always contains the nominal occupied
- // tile. Break up its visual rim outward, never shave off walkable ground.
- if(n[0])xx=x+n[0]*(.024+.09*H(i,j,seed+100));if(n[1])zz=z+n[1]*(.024+.09*H(j,i,seed+103));
+ // An actual broad, irregular upper boundary grows beyond the nominal
+ // simulation cell. The shared top triangles bend into rounded headlands or
+ // broken reclamation margins. Interior and concave corners remain shared;
+ // no part of the original square walking footprint is removed.
+ const profile=(n[0]||n[1])?edgeProfile(cells,i,j,seed):{top:0};
+ if(n[0])xx=x+n[0]*profile.top;
+ if(n[1])zz=z+n[1]*profile.top;
  if(!n[0]&&!n[1]&&riskCorner(cells,i,j)){xx=x;zz=z;}
  // Buildings/decks have a level footing; blend all four cells around a joint.
- const vals=[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]].map(([a,b])=>yAt(xx+a*STEP,zz+b*STEP,cells,seed));
- const y=vals.reduce((a,b)=>a+b,0)/4;
+ const deckMargin=touchingDeck(cells,i,j)&&profile.top>0;
+ const vals=[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]].map(([a,b])=>yAt((deckMargin?x:xx)+a*STEP,(deckMargin?z:zz)+b*STEP,cells,seed));
+ // The widened margin is a sloping unstable geological/reclaimed shoulder
+ // rather than pretending to extend the nominal collision floor. The
+ // crawler still reaches every nominal coordinate on the shared mesh.
+ const shoulderDrop=profile.top>0?Math.min(.57,profile.top*(deckMargin?.30:.21)):0;
+ const y=vals.reduce((a,b)=>a+b,0)/4-shoulderDrop;
  const value=[xx,y,zz];lattice.points.set(key,value);return value;
 }
 // The tile simulation is deliberately discrete, but the island geology
@@ -195,18 +204,22 @@ function cornerClearance(cells,i,j){
  if(edgeJ)for(const I of [lower(i),upper(i)])if(riskCorner(cells,I,j))cap=Math.min(cap,Math.abs(i-I)*STEP*.40);
  return cap;
 }
-function coastalRing(cells,i,j,k,seed){
- if(k===0)return point(i,j,cells,seed);
- let cache=coastCache.get(cells);if(!cache||cache.seed!==seed){cache={seed,rings:new Map()};coastCache.set(cells,cache);}
- const key=i+','+j+','+k;if(cache.rings.has(key))return cache.rings.get(key);
- const p=point(i,j,cells,seed),x=p[0],z=p[2],n=smoothedNormal(cells,i,j);
- const head=noise(x*.105+9.7,z*.105-14.2,seed+4327),bend=noise(x*.31,z*.31,seed+33017),fine=noise(x*.83,z*.83,seed+1349);
- const strata=noise(x*.18,z*.18,seed+4119),ledge=smooth((head-.22)/.63);
- let width=Math.min(.53+2.69*ledge+.30*(fine-.5)+.22*(bend-.5),cornerClearance(cells,i,j));
- // Do not bridge opposite banks or cover a newly built marine deck.
- // Exact closest-point clearance to any outward land rectangle is continuous;
- // checking the whole neighbourhood (not only a radial ray) prevents
- // headlands from intersecting in the narrow oblique coves.
+// One seed-coherent cross-section defines both the high walking rim and the
+// submerged rock toe. No independent cosmetic apron can leave a ruler-
+// straight plateau behind. Cap lateral expansion against opposing banks.
+const profileCache=new WeakMap();
+function edgeProfile(cells,i,j,seed){
+ let cache=profileCache.get(cells);if(!cache||cache.seed!==seed){cache={seed,points:new Map()};profileCache.set(cells,cache);}
+ const key=i+','+j;if(cache.points.has(key))return cache.points.get(key);
+ const x=i*STEP,z=j*STEP,n=boundaryNormal(cells,i,j);
+ const head=noise(x*.115+9.7,z*.115-14.2,seed+4327),bend=noise(x*.31,z*.31,seed+33017),fine=noise(x*.83,z*.83,seed+1349);
+ const strata=noise(x*.18,z*.18,seed+4119),ledge=smooth((head-.18)/.67);
+ // Upper rock shoulders are broad and winding. Coastal deck plating also
+ // projects different amounts along its edges, with rounded mitres where
+ // adjacent edges share one diagonal displaced corner.
+ const deck=touchingDeck(cells,i,j),ripple=noise(x*.48+4.5,z*.48-9.1,seed+9743);
+ let width=deck?.15+1.10*smooth((ripple-.19)/.62)+.26*(fine-.5)+.24*(bend-.5):1.10+2.7*ledge+.35*(fine-.5)+.35*(bend-.5);
+ width=Math.min(width,cornerClearance(cells,i,j));
  const cx=Math.round(x/TILE),cz=Math.round(z/TILE);
  for(let j=cz-2;j<=cz+2;j++)for(let i=cx-2;i<=cx+2;i++){
   if(!get(cells,i,j))continue;
@@ -214,15 +227,28 @@ function coastalRing(cells,i,j,k,seed){
   const gap=Math.hypot(Math.max(0,Math.abs(dx)-TILE*.5),Math.max(0,Math.abs(dz)-TILE*.5));
   if(gap>.025)width=Math.min(width,gap*.36);
  }
-
- if(touchingDeck(cells,i,j))width=0;
- else for(const [a,b] of [[i-3,j],[i+3,j],[i,j-3],[i,j+3]])if(touchingDeck(cells,a,b))width=Math.min(width,.52);
- const advance=[0,.24,.50,.77,1.0,1.14][k],sidestep=width*(.04+.025*k)*(noise(x*.76+k*.22,z*.76,seed+9201)-.5);
+ // Natural surfaces converge gradually to the reclaimed deck margin, not a
+ // discontinuous rectangular terrace. Deck-corner junctions share the
+ // same outer point all the way down.
+ let nearDeck=deck?0:Infinity;
+ for(const [a,b] of [[i-1,j],[i+1,j],[i,j-1],[i,j+1],[i-2,j],[i+2,j],[i,j-2],[i,j+2],[i-3,j],[i+3,j],[i,j-3],[i,j+3],[i-4,j],[i+4,j],[i,j-4],[i,j+4]])if(touchingDeck(cells,a,b))nearDeck=Math.min(nearDeck,Math.abs(a-i)+Math.abs(b-j));
+ if(!deck&&nearDeck<5)width=Math.min(width,.7+nearDeck*.48);
+ const top=Math.max(0,deck?width:width*(.41+.18*ledge+.08*ripple));
+ const remain=deck?0:Math.max(0,width-top)*smooth(nearDeck===Infinity?1:nearDeck/4.0);
+ const p={n,top,remain,head,strata,fine,bend,ledge};cache.points.set(key,p);return p;
+}
+function coastalRing(cells,i,j,k,seed){
+ if(k===0)return point(i,j,cells,seed);
+ let cache=coastCache.get(cells);if(!cache||cache.seed!==seed){cache={seed,rings:new Map()};coastCache.set(cells,cache);}
+ const key=i+','+j+','+k;if(cache.rings.has(key))return cache.rings.get(key);
+ const p=point(i,j,cells,seed),x=p[0],z=p[2],profile=edgeProfile(cells,i,j,seed),n=profile.n;
+ const {remain:width,fine,strata}=profile;
+ const advance=[0,.29,.53,.77,1.0,1.08][k],sidestep=width*(.015+.01*k)*(noise(x*.76+k*.22,z*.76,seed+9201)-.5);
  const xx=x+n[0]*width*advance-n[1]*sidestep,zz=z+n[1]*width*advance+n[0]*sidestep;
  // Abrupt upper scarps alternate with sloped natural headlands. Low
  // tidal platforms are genuinely near sea level, with a submerged toe.
  const broadShore=smooth((width-.45)/1.6);
- const drop=[0,mix(.10+.14*strata,.035+.075*strata,broadShore),mix(.22+.18*strata,.14+.14*strata,broadShore),mix(.51+.15*strata,.39+.2*strata,broadShore),1,1][k];
+ const drop=[0,mix(.15+.13*strata,.035+.055*strata,broadShore),mix(.30+.16*strata,.13+.18*strata,broadShore),mix(.57+.14*strata,.39+.2*strata,broadShore),1,1][k];
  const y=k===4?-1.49+(fine-.5)*.16:k===5?-2.58+(fine-.5)*.31:mix(p[1],-1.49,drop)+(noise(x*.61+k*.2,z*.61-k*.1,seed+437)-.5)*(.12+.045*k);
  const result=[xx,y,zz];cache.rings.set(key,result);return result;
 }
@@ -230,20 +256,22 @@ function coastalRing(cells,i,j,k,seed){
 // cells. Cargo/rope rendering may consult these solids; the nominal tile
 // passability and crawler-height API are deliberately unchanged.
 const apronCache=new WeakMap(),APRON_BIN=2;
-function apronIndex(cells,seed){
- let a=apronCache.get(cells);if(!a||a.seed!==seed){a={seed,bins:new Map()};apronCache.set(cells,a);}return a.bins;
+function apronIndex(cells,seed,top=false){
+ let a=apronCache.get(cells);if(!a||a.seed!==seed){a={seed,bins:new Map(),topBins:new Map()};apronCache.set(cells,a);}return top?a.topBins:a.bins;
 }
-function indexApron(cells,seed,tri){
- const bins=apronIndex(cells,seed),xs=tri.map(p=>p[0]),zs=tri.map(p=>p[2]),x0=Math.floor(Math.min(...xs)/APRON_BIN),x1=Math.floor(Math.max(...xs)/APRON_BIN),z0=Math.floor(Math.min(...zs)/APRON_BIN),z1=Math.floor(Math.max(...zs)/APRON_BIN);
+function indexApron(cells,seed,tri,top=false){
+ if(top)indexApron(cells,seed,tri,false);
+ const bins=apronIndex(cells,seed,top),xs=tri.map(p=>p[0]),zs=tri.map(p=>p[2]),x0=Math.floor(Math.min(...xs)/APRON_BIN),x1=Math.floor(Math.max(...xs)/APRON_BIN),z0=Math.floor(Math.min(...zs)/APRON_BIN),z1=Math.floor(Math.max(...zs)/APRON_BIN);
  for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){const key=i+','+j,list=bins.get(key);if(list)list.push(tri);else bins.set(key,[tri]);}
 }
 /** Highest exact coastal solid surface at a world position, or null if no
  * emitted apron/talus triangle contains the point. Use only after terrain
  * has been batched with the same cells Map and seed. */
-export function sampleApronHeight(x,z,cells,seed){
+export function sampleApronHeight(x,z,cells,seed){return apronHeight(x,z,cells,seed,false);}
+function apronHeight(x,z,cells,seed,top){
  if(!cells||!Number.isFinite(x+z))return null;
  const cache=apronCache.get(cells);if(!cache||cache.seed!==seed)return null;
- const list=cache.bins.get(Math.floor(x/APRON_BIN)+','+Math.floor(z/APRON_BIN));if(!list)return null;
+ const list=(top?cache.topBins:cache.bins).get(Math.floor(x/APRON_BIN)+','+Math.floor(z/APRON_BIN));if(!list)return null;
  let h=null;
  for(const [p,q,r] of list){
   const dx=q[0]-p[0],dz=q[2]-p[2],ux=r[0]-p[0],uz=r[2]-p[2],den=dx*uz-dz*ux;
@@ -270,19 +298,20 @@ function apronPoint(c,side,t,v,cells,seed){
 /** Actual outer shoreline at water height, in metres, for fog/wave masks.
  * Closed directed segments, including deck edges and shared natural corners.
  * No external state mutation or dependency on renderer/materials. */
-export function coastlineSegments(land,seed){
+export function coastlineSegments(land,seed,upper=false){
  const cells=new Map(land.map(c=>[c.x+','+c.y,c])),segments=[];
  for(const c of land)for(let side=0;side<4;side++){
   const [dx,dz]=DIR[side];if(get(cells,c.x+dx,c.y+dz))continue;
   for(let k=0;k<N;k++){
    const p=edgeNodes(c,side,k),q=edgeNodes(c,side,k+1);
-   const a=c.born!==undefined?point(...p,cells,seed):coastalRing(cells,...p,4,seed);
-   const b=c.born!==undefined?point(...q,cells,seed):coastalRing(cells,...q,4,seed);
+   const a=upper||c.born!==undefined?point(...p,cells,seed):coastalRing(cells,...p,4,seed);
+   const b=upper||c.born!==undefined?point(...q,cells,seed):coastalRing(cells,...q,4,seed);
    if(Math.hypot(a[0]-b[0],a[2]-b[2])>1e-5)segments.push({a:[a[0],a[2]],b:[b[0],b[2]]});
   }
  }
  return segments;
 }
+export const upperCoastlineSegments=(land,seed)=>coastlineSegments(land,seed,true);
 // Triangulated support-height query. The 3x3 search includes neighbouring
 // jittered edges. Interior samples are barycentric on the very triangles sent
 // to Three.js; callers can reuse the static Map throughout a simulation frame.
@@ -299,6 +328,27 @@ export function sampleTerrainHeight(x,z,cells,seed){
    const X=x-p[0],Z=z-p[2],v=(X*uz-Z*ux)/den,u=(vx*Z-vz*X)/den;
    if(v>=-1e-5&&u>=-1e-5&&v+u<=1.00001)return p[1]+v*(q[1]-p[1])+u*(r[1]-p[1]);
    for(const P of [p,q,r]){const dd=(P[0]-x)**2+(P[2]-z)**2;if(dd<dist){dist=dd;near=P[1];}}
+  }
+ }
+ const apron=apronHeight(x,z,cells,seed,true);if(apron!==null)return apron;
+ // Exact fallback for displaced edge triangles before a new terrain batch
+ // is complete (or after an independent seed query invalidates the index).
+ // Scan only exposed boundary strips of the nearest tiles, not interiors.
+ const cx=Math.round(x/TILE),cz=Math.round(z/TILE);
+ for(let m=cz-1;m<=cz+1;m++)for(let n=cx-1;n<=cx+1;n++){
+  const c=get(cells,n,m);if(!c)continue;
+  for(let side=0;side<4;side++){
+   const [dx,dz]=DIR[side];if(get(cells,n+dx,m+dz))continue;
+   const normal=(x-n*TILE)*dx+(z-m*TILE)*dz;if(normal<1.5||normal>4.3)continue;
+   const ix=n*N-N/2,iz=m*N-N/2;
+   for(let k=0;k<N;k++){
+    const i=ix+(side===1?N-1:side===3?0:k),j=iz+(side===0?0:side===2?N-1:k);
+    const a=point(i,j,cells,seed),d=point(i,j+1,cells,seed),e=point(i+1,j+1,cells,seed),f=point(i+1,j,cells,seed);
+    for(const [p,q,r] of (c.born!==undefined||H(i,j,seed+211)<=.5)?[[a,d,f],[d,e,f]]:[[a,d,e],[a,e,f]]){
+     const vx=q[0]-p[0],vz=q[2]-p[2],ux=r[0]-p[0],uz=r[2]-p[2],den=vx*uz-vz*ux;if(Math.abs(den)<1e-9)continue;
+     const X=x-p[0],Z=z-p[2],v=(X*uz-Z*ux)/den,u=(vx*Z-vz*X)/den;
+     if(v>=-1e-6&&u>=-1e-6&&u+v<=1.000001)return p[1]+v*(q[1]-p[1])+u*(r[1]-p[1]);
+   }}
   }
  }
  return dist<STEP*STEP?near:0;
@@ -722,7 +772,18 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
   const a=pv[j][i],d=pv[j+1][i],e=pv[j+1][i+1],f=pv[j][i+1];
   if(deck){
    const u=(a[0]+e[0])*.5,v=(a[2]+e[2])*.5,{hurt,char}=damageTone(u,v,seed,c),rust=clamp((noise(u*.91,v*.91,seed+1288)-.46)*3)*hurt,oxide=clamp(noise(u*2.3,v*2.3,seed+1197)-.31)*rust;
-   const col=rgb(74+R()*8+rust*26-char*26,74+R()*7-rust*12-char*29,66+R()*7-oxide*22-char*26);B.tri('metal',a,d,f,col);B.tri('metal',d,e,f,col);groundTris.push([a,d,f],[d,e,f]);
+   let col=rgb(74+R()*8+rust*26-char*26,74+R()*7-rust*12-char*29,66+R()*7-oxide*22-char*26);
+   // Weathered, mismatched reclaimed steel patches form the actual exposed
+   // upper rim. Group adjacent facets into larger plates, not TV-static
+   // noise or a clean single rounded rectangle. Edges remain physically
+   // supported by the same triangles used by the crawler.
+   const outer=(!ns[0]&&j===0)||(!ns[1]&&i===N-1)||(!ns[2]&&j===N-1)||(!ns[3]&&i===0);
+   if(outer){
+    const panel=noise(u*.91+2.6,v*.91-5.1,seed+53821),pits=noise(u*2.1,v*2.1,seed+595);
+    const crust=smooth((panel-.16)/.68),weathering=.88+.12*crust,r=3+crust*8+rust*7;
+    col=rgb((73+panel*7+r)*weathering-char*22,(70+panel*7-r*.12)*weathering-char*21,(63+panel*5-r*.18)*weathering-char*24);
+   }
+   B.tri('metal',a,d,f,col);B.tri('metal',d,e,f,col);groundTris.push([a,d,f],[d,e,f]);
   }else{
    for(const tri of (H(ix+i,iz+j,seed+211)>.5?[[a,d,e],[a,e,f]]:[[a,d,f],[d,e,f]])){
     const cx=(tri[0][0]+tri[1][0]+tri[2][0])/3,cz=(tri[0][2]+tri[1][2]+tri[2][2])/3;
@@ -730,6 +791,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    }
   }
  }
+ if(ns.some(n=>!n))for(const tri of groundTris)if(tri.some(p=>Math.abs(p[0]-x)>2.001||Math.abs(p[2]-z)>2.001))indexApron(cells,seed,tri,true);
  if(c.t<0&&!c.pile)drawTracks(B,groundTris,roads,seed,c,deck);
  // Puddle surfaces fill a small real depression; the local terrain can cut across
  // them at the edges, leaving disconnected damp pockets rather than perfect discs.
@@ -773,7 +835,13 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
   for(let k=0;k<N;k++){
    const a=getEdge(k),d=getEdge(k+1);
    if(deck){
-    const p=point(...a,cells,seed),q=point(...d,cells,seed);B.poly('metal',[p,q,[q[0],q[1]-.28,q[2]],[p[0],p[1]-.28,p[2]]],k%3===0?'#635141':'#4b4c43');
+    const p=point(...a,cells,seed),q=point(...d,cells,seed);
+    const bottom=(P,node)=>{const a=H(node[0],node[1],seed+33028),depth=.24+.14*a;return [P[0]-nx*.055,P[1]-depth,P[2]-nz*.055];};
+    const P=bottom(p,a),Q=bottom(q,d),t=H(a[0],a[1],seed+33031);
+    B.tri('metal',p,q,Q,rgb(65+t*26,61+t*12,51+t*10));B.tri('metal',p,Q,P,rgb(56+t*22,51+t*11,45+t*7));
+    // The top edge is the shared, displaced walking mesh; these finite
+    // rusted steel flanges are below it, not another detached platform.
+    if(t>.56){const u=.04+.065*t,A=[mix(P[0],p[0],.30)+nx*u,mix(P[1],p[1],.30),mix(P[2],p[2],.30)+nz*u],D=[mix(Q[0],q[0],.30)+nx*u,mix(Q[1],q[1],.30),mix(Q[2],q[2],.30)+nz*u];B.poly('metal',[p,q,D,A],'#675548');indexApron(cells,seed,[p,q,D]);indexApron(cells,seed,[p,D,A]);}
    }else for(let h=0;h<5;h++){
     const p=cliff(...a,h),q=cliff(...d,h),u=cliff(...a,h+1),v=cliff(...d,h+1);
     const X=(p[0]+q[0]+u[0]+v[0])*.25,Z=(p[2]+q[2]+u[2]+v[2])*.25;
@@ -785,11 +853,23 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     // At broad natural shoulders the soil mantle extends across the upper
     // shelf with underlying basalt only exposed lower down. This makes
     // the top silhouette organic, not a rectangular plateau above a trim.
-    if(h===0&&width>.44||h===1&&width>1.32&&layer>.32){kind='soil';C=terrainTone(X,Z,seed,c,roads,b);E=C;}
+    if(h===0&&width>.08||h===1&&width>.65&&layer>.32){C=terrainTone(X,Z,seed,c,roads,b);E=C;}
     if(H(a[0],a[1],seed+414+h)>.5){B.tri(kind,p,q,v,C);B.tri(kind,p,v,u,E);indexApron(cells,seed,[p,q,v]);indexApron(cells,seed,[p,v,u]);}else{B.tri(kind,p,q,u,C);B.tri(kind,q,v,u,E);indexApron(cells,seed,[p,q,u]);indexApron(cells,seed,[q,v,u]);}
    }
   }
   if(deck){
+   // Actual exposed edge relief includes torn girder flanges and uneven
+   // overlapping salvaged plating seams. Faceted rails are only local
+   // remnants, never a continuous geometrical rectangle around the deck.
+   for(let k=1;k<N-1;k+=2){
+    const a=getEdge(k),q=getEdge(k+1),U=point(...a,cells,seed),V=point(...q,cells,seed),rr=rand(a[0],a[1],seed+91239);
+    if(rr()<.58)continue;
+    const W=[U[0]-nx*(.26+rr()*.33),U[1],U[2]-nz*(.26+rr()*.33)],X=[V[0]-nx*(.22+rr()*.49),V[1],V[2]-nz*(.22+rr()*.49)];
+    const strip=[U,V,X,W].map(p=>[p[0],p[2]]);
+    paintPatch(B,groundTris,strip,choice(rr,['#544e43','#514d44','#5a5043','#55534b']),'metal',.004);
+    const f=rr()*.25+.35,bx=mix(U[0],V[0],f)-nx*.11,bz=mix(U[2],V[2],f)-nz*.11,by=sampleTerrainHeight(bx,bz,cells,seed);
+    B.box('metal',bx-.026,by+.002,bz-.026,.052,.021,.052,'#817764');
+   }
    // Marine decking: pilings, cross braces, corroded girders below the deck.
    for(const t of [-1.45,1.45]){
     const X=x+nx*1.68+nz*t,Z=z+nz*1.68-nx*t;

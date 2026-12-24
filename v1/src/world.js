@@ -1,4 +1,4 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=organic1';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=edge1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
 // All positions derive from the running colony: one simulation tile is four metres.

@@ -884,3 +884,49 @@ runs retain previous economic outcomes: 8 births each, 6/5 actual failures,
 3/4 alive, 5 recovered wrecks each. 30-minute deterministic evolution,
 physical salvage, actual fires, wear, collisions and save/reload all passed.
 No additional paid model calls or external art assets.
+
+## Fix the actual upper island and grown deck silhouette (2026-12-23)
+
+The player's screenshot revealed that earlier work widened the submerged
+coast and lower rock shelves but still left mostly ruler-straight upper
+soil/deck faces. Native upper surface points now follow a seeded, shared,
+macro-scale profile for broad headland curves, slopes and irregular exposed
+deck margins. The new deck rim is made of sloped, torn and riveted steel
+fascia in a restrained corroded palette, not an artificial outlined border.
+Every original logical walking cell remains covered. Expanded upper and lower
+triangles all share physical support, including off-grid cargo and cables;
+the simulation cell geometry, economy, and save format do not change.
+
+Actual naturally evolved browser views (not synthetic playfields):
+seed19 at 278.025s, seed25 at 70.025s, seed777 at 278.025s each had a robot-built
+marine platform sharing a native shoreline, with two or three exposed sides.
+At the screenshot-like near-overhead camera, measured true upper contour
+endpoints all match emitted top-mesh vertices within 1mm.
+
+| Seed | Natural mean departure from nominal edge | Deck mean departure | Deck segments >.25m from grid |
+|---:|---:|---:|---:|
+| 19 | .753m | .612m | 87.8% |
+| 25 | 1.274m | .528m | 72.6% |
+| 777 | .812m | .454m | 68.6% |
+
+Native maxima 2.50–2.61m; deck maxima 1.20–1.39m. The previous upper profile
+varied by only centimetres. Both waterline and upper ring cases tested:
+240 closed non-crossing contours, 25,088 consistently wound upper triangles,
+10,816 dense nominal-footprint support samples, 3,832 displaced off-grid
+triangle centroid cargo queries; maximum measured terrain interpolation error
+2.44e-15 metres. Three distinct real natural-growth views and matched
+intermediate AUTO views inspected. Existing movement, auto zoom, exact
+geometry, hauled cargo/rope, animal refuge, weather and fog tests passed.
+
+The intermediate overview also exposed hard rectangular patches in the
+marine haze. The distance raster previously evaluated a five-metre box but
+encoded an eight-metre range; this caused an abrupt artificial distance jump.
+The corrected saturated Euclidean field follows the actual generated
+contour throughout the full range. Dedicated convex, rotated and concave
+raster cases had maximum absolute quantization error .01569m and adjacent
+step .25099m (pixel scale .23448m). Intermediate AUTO zoom now drives the
+island-local opacity continuously even below the high overhead camera;
+the close manual sensor remains unmodified. Actual 1200/390/320 WebGL depth
+mask, near/distant geometry and rain tests passed. Callback p95 16.8ms in
+sampled desktop/mobile-size Chrome on host; not physical handset FPS.
+No paid calls and no external assets.

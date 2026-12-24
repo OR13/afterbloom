@@ -1,4 +1,4 @@
-import {coastlineSegments} from "./terrain.js?v=organic1";
+import {coastlineSegments} from "./terrain.js?v=edge1";
 // The salvage bot's weather station. All space-dependent effects use metres (4 m / tile).
 // Film grain, optics and water on the lens are applied AFTER the lit 3-D world is drawn.
 const noise = `
@@ -23,12 +23,41 @@ float swell(vec2 p, float t) {
 }
 `;
 
+// True saturated Euclidean distance at each texel center. The previous
+// raster capped the per-segment bounding rectangle at 5m but encoded 8m;
+// a 3m discontinuity appeared as large rectangular offshore light patches.
+export function contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h}){
+  const bytes=new Uint8Array(w*h);bytes.fill(255);
+  const px=spanX/w,pz=spanZ/h,reach=8,reach2=reach*reach;
+  for(const {a,b} of contour){
+    const [ax,az]=a,[bx,bz]=b,vx=bx-ax,vz=bz-az,len=vx*vx+vz*vz;
+    if(len<1e-9)continue;
+    const x0=Math.max(0,Math.floor((Math.min(ax,bx)-reach-minX)/px)),x1=Math.min(w-1,Math.ceil((Math.max(ax,bx)+reach-minX)/px));
+    const z0=Math.max(0,Math.floor((Math.min(az,bz)-reach-minZ)/pz)),z1=Math.min(h-1,Math.ceil((Math.max(az,bz)+reach-minZ)/pz));
+    for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
+      const x=minX+(i+.5)*px-ax,z=minZ+(j+.5)*pz-az;
+      const f=Math.max(0,Math.min(1,(x*vx+z*vz)/len)),dx=x-f*vx,dz=z-f*vz;
+      const k=j*w+i,d2=dx*dx+dz*dz,prev=bytes[k]*reach/255;
+      if(d2<reach2&&d2<prev*prev)bytes[k]=Math.min(255,Math.round(Math.sqrt(d2)*255/reach));
+    }
+  }
+  for(let j=0;j<h;j++){
+    const z=minZ+(j+.5)*pz,cross=[];
+    for(const {a,b} of contour)if((a[1]>z)!==(b[1]>z))cross.push(a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1]));
+    cross.sort((a,b)=>a-b);
+    for(let k=0;k+1<cross.length;k+=2){
+      const start=Math.max(0,Math.ceil((cross[k]-minX)/px-.5)),end=Math.min(w-1,Math.floor((cross[k+1]-minX)/px-.5));
+      for(let i=start;i<=end;i++)bytes[j*w+i]=0;
+    }
+  }
+  return bytes;
+}
 // A filtered distance field to the union of generated land TILE FOOTPRINTS, not the
 // island centre. This keeps wash attached to inlets and to land the robots add later.
 function distanceField(THREE, land, world, seed) {
   const places = land.map(c=>[c.x*4,c.y*4]);
-  const minX=Math.min(0,...places.map(p=>p[0]))-12, minZ=Math.min(0,...places.map(p=>p[1]))-12;
-  const spanX=Math.max(0,...places.map(p=>p[0]))+12-minX, spanZ=Math.max(0,...places.map(p=>p[1]))+12-minZ;
+  const minX=Math.min(0,...places.map(p=>p[0]))-15, minZ=Math.min(0,...places.map(p=>p[1]))-15;
+  const spanX=Math.max(0,...places.map(p=>p[0]))+15-minX, spanZ=Math.max(0,...places.map(p=>p[1]))+15-minZ;
   // Resolving the fractal waterline requires sub-metre texels; this
   // raster is built only when the actual generated terrain is replaced.
   const w=Math.min(256,Math.max(2,Math.ceil(spanX*2.6))), h=Math.min(256,Math.max(2,Math.ceil(spanZ*2.6)));
@@ -49,31 +78,8 @@ function distanceField(THREE, land, world, seed) {
   // and narrow peninsulas; finite-segment distances define the outer mask.
   // The terrain and atmosphere are built from the same coordinates.
   const contour=coastlineSegments(land,seed);
-  if(contour.length){
-    bytes.fill(255);
-    const px=spanX/w,pz=spanZ/h,reach=5.;
-    for(const {a,b} of contour){
-      const [ax,az]=a,[bx,bz]=b,vx=bx-ax,vz=bz-az,len=vx*vx+vz*vz;
-      if(len<1e-9)continue;
-      const x0=Math.max(0,Math.floor((Math.min(ax,bx)-reach-minX)/px)),x1=Math.min(w-1,Math.ceil((Math.max(ax,bx)+reach-minX)/px));
-      const z0=Math.max(0,Math.floor((Math.min(az,bz)-reach-minZ)/pz)),z1=Math.min(h-1,Math.ceil((Math.max(az,bz)+reach-minZ)/pz));
-      for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
-        const x=minX+(i+.5)*px-ax,z=minZ+(j+.5)*pz-az;
-        const f=Math.max(0,Math.min(1,(x*vx+z*vz)/len)),dx=x-f*vx,dz=z-f*vz;
-        const k=j*w+i,d2=dx*dx+dz*dz,prev=bytes[k]*8/255;
-        if(d2<prev*prev)bytes[k]=Math.round(Math.sqrt(d2)*255/8);
-      }
-    }
-    for(let j=0;j<h;j++){
-      const z=minZ+(j+.5)*pz,cross=[];
-      for(const {a,b} of contour)if((a[1]>z)!==(b[1]>z))cross.push(a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1]));
-      cross.sort((a,b)=>a-b);
-      for(let k=0;k+1<cross.length;k+=2){
-        const start=Math.max(0,Math.ceil((cross[k]-minX)/px-.5)),end=Math.min(w-1,Math.floor((cross[k+1]-minX)/px-.5));
-        for(let i=start;i<=end;i++)bytes[j*w+i]=0;
-      }
-    }
-  }
+  if(contour.length)bytes.set(contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h}));
+
   // Resolve the actual intersection of rock/cliff/pile triangles at
   // the mean water level (rather than outlining square grid cells).
   // The rock mesh includes rocks just outside the occupied footing;
@@ -551,7 +557,8 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
     fog.color.copy(night).lerp(day,light).multiplyScalar(1-severity*.36);
     // Long-range extinction merely joins the horizon. The dense
     // short-range bank above uses the island's actual occupied contour.
-    const overview=clamp((camera.position.y-9)/23);
+    const elevated=clamp((camera.position.y-9)/23),autoPull=S.v1Auto?clamp(((S.v1AutoZoom??0)-.045)/.42):0;
+    const overview=Math.max(elevated,autoPull);
     u.overview.value=overview*overview*(3-2*overview);
     fog.density=(.0080+severity*.0100)*(1+.12*(1-light))*(1-.80*u.overview.value);
     u.density.value=fog.density;
