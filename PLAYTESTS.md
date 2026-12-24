@@ -1354,3 +1354,45 @@ physical haul, surf, sea-day, local ocean fog, lighting, weather, heaps,
 coverage, traffic, puddles, scrapyard, 18 roles, grown edge, shelters,
 play, work, AUTO zoom, context recovery, 30min evolution, versioning
 and v0 smoke tests passed. Frozen v0 unchanged. No paid model calls.
+
+### Settled, battered landfill scrap (`settled1`)
+
+Dec 24: the largest exhausted-landfill objects now seat against a
+two-pass spatial index of the actual emitted overlay triangles across
+physical hex groups, not just the nearest nominal tile's support.
+A rigid slope-aligned frame and percentile contact inset make tyres,
+CRT cases, appliances and other large remnants lie against the waste
+banks instead of perching awkwardly on them. Seeded collapsed rubber
+tyres and dented, dished drums add irregular silhouettes and oxidised
+pigment. The smaller debris, terrain relief, existing heap loads,
+dynamic cargo models, road and collision system, and save/economy
+are unchanged. This is static approximate visual seating, not
+a rigid-body simulation of every object; rod endpoints include an
+approximate radius in the support check.
+
+Eight varied drum/tyre shell fixtures verify closed consistently
+oriented nondegenerate geometry and positive volume (280/192 faces).
+Synthetic adjacent-group overlay triangles verify exact cross-group
+support after reversed insertion order. Four actual browser seeds
+(19/25/777/101, desktop and touch viewports) verified 274/302/382/329
+seated objects; all 32,551/34,570/44,371/38,200 unique tested non-rod
+triangles were found in the real rendered batches. No entirely buried
+props by the sampled maximum-gap tolerance, worst minimum sampled
+gap -14.8mm; same saved state and stock, no WebGL/page errors.
+Matched actual close sensor/chase and overview captures show more
+natural slope-oriented large waste and less uniformly cylindrical
+drums and tyres; same overall silhouette and density, and no changes
+to lighting/weather or ocean effects. No paid model calls.
+Four seeded actual projected/open nominal landfill coverage sums
+remain 84.8–88.0% (not unique projected area). Matched Mac Chrome
+host 1200/390/320 viewport frame callbacks p95 16.7–16.8ms and
+181 callbacks/3s both revisions; synchronous fresh seed rebuild
+1.51–1.81s vs 1.40–1.75s baseline. Physical handset untested.
+All final local terrain/240 coasts/distance/crag/seams/water/fabric/
+metal/heaps/wetland, battered-scrap/contact and actual mechanics,
+wave trains, seven physical hauls, surf, sea-day, local ocean,
+lighting/weather, heap profiles, coverage, traffic, physical pools,
+23-seed finite scrapyard/old saves, 18 roles, grown edge, shelters,
+desktop/touch play, manual work, AUTO zoom, context recovery,
+30-minute seeded evolution, versioning and v0 smoke gates passed.
+Frozen v0 byte-identical.

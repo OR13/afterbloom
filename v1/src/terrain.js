@@ -705,7 +705,7 @@ function drawTracks(B,ground,roads,seed,c,deck){
 // is transformed around a measured base so support comes from sampled terrain.
 // Never creates a stock entry: pile mass/readable models are views of the
 // simulation's existing load records and any purely decorative edge litter.
-export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfaceAt=null,seat=false){
+export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfaceAt=null,seat=false,battered=false){
  const a=Number.isFinite(yaw)?yaw:r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(seat?tilt*.38:tilt),st=Math.sin(seat?tilt*.38:tilt);
  // Static heap debris sits in the local surface frame, not in an arbitrary
  // upright frame. Rigid rotation preserves the object shape; the separate
@@ -822,10 +822,38 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfa
   for(let j=0;j<4;j++)box(.148,.119+j*.019,.281,.038,.006,.014,'#9a8f72');
   for(let j=0;j<5;j++)box(-.154,.234,-.15+j*.045,.31,.011,.013,dark);
   rod([.16,.035,-.22],[.31,.024,-.35],.012,rubber,5,'detail');rod([.31,.024,-.35],[.39,.01,-.31],.012,rubber,5,'detail');
+ }else if(type===1&&battered){ // crushed, oxidised drum in exhausted landfill
+  const R=rand(Math.round(x*173+a*311),Math.round(z*197+size*211),14841),n=14,phase=R()*TAU,
+   dents=Array.from({length:n},()=>.76+R()*.24),crush=.73+R()*.22,
+   levels=[-.30,-.27,-.17,-.035,.012,.16,.27,.30],radii=[.16,.175,.157,.178,.174,.151,.174,.154],rings=[];
+  for(let j=0;j<levels.length;j++){
+   const ring=[];for(let k=0;k<n;k++){const t=k*TAU/n+phase,d=dents[k]*(1-.12*Math.sin(j*.8+k*.62)),h=Math.sin(t)*radii[j]*d*crush,
+     v=Math.cos(t)*radii[j]*d;ring.push([levels[j]+.016*Math.sin(k*1.8+j),.163+h,v+(j-3.5)*.008]);}rings.push(ring);
+  }
+  const color=[1,3,5].map(i=>parseInt(oxide.slice(i,i+2),16)),style=new Map();
+  const look=p=>{if(!style.has(p)){const [u,h,v]=p,w=clamp(.28+.78*noise(u*17+h*6,v*19,14841+Math.round(a*164))),gr=noise(u*32,v*32+h*9,17911);
+   style.set(p,rgb(...color.map((q,i)=>mix(q*.88,[109,66,42][i],w*.73)+(gr-.5)*12)));}return style.get(p);};
+  const face=(a,b,c)=>B.tri('scrapmetal',...([a,b,c].map(P)),oxide,null,{tones:[a,b,c].map(look)});
+  for(let j=0;j<rings.length-1;j++)for(let k=0;k<n;k++){const m=(k+1)%n;face(rings[j][k],rings[j+1][k],rings[j+1][m]);face(rings[j][k],rings[j+1][m],rings[j][m]);}
+  // One end has a dished, partially folded dark cap; rim and dents are
+  // geometry, not an unnaturally perfect cylinder with uniform bands.
+  for(const j of [0,rings.length-1]){const ring=rings[j],sink=ring.map(([u,h,v])=>[u+(j===0?.029:-.032),.163+(h-.163)*.83,v*.83]),center=[levels[j]+(j===0?.040:-.045),.163,0];
+    for(let k=0;k<n;k++){const m=(k+1)%n;if(j===0){face(ring[k],ring[m],sink[m]);face(ring[k],sink[m],sink[k]);face(sink[k],sink[m],center);}else{face(ring[m],ring[k],sink[m]);face(sink[m],ring[k],sink[k]);face(sink[m],sink[k],center);}}}
  }else if(type===1){ // toppled corrosion-stained drum, banded and rimmed
   const start=[-.28,.176,0],stop=[.31,.176,0];rod(start,stop,.173,oxide,12);
   for(const u of [-.265,-.02,.276])rod([u-.020,.176,0],[u+.020,.176,0],.184,trim,12);
   rod([.307,.176,0],[.332,.176,0],.159,dark,12);rod([.332,.217,.045],[.342,.217,.045],.031,trim,7);
+ }else if(type===2&&battered){
+  const R=rand(Math.round(x*173+a*311),Math.round(z*197+size*211),97141),n=16,phase=R()*TAU,squash=.66+R()*.28,
+   kinks=Array.from({length:n},()=>.78+R()*.22),rings=[];
+  for(const [radius,h] of [[.278,.019],[.30,.045],[.286,.103],[.252,.119],[.161,.095],[.145,.034]]){
+   rings.push(Array.from({length:n},(_,i)=>{const t=i*TAU/n+phase,d=kinks[i];return [Math.cos(t)*radius*d,h*(.84+.16*d)+.012*Math.sin(t*3),Math.sin(t)*radius*d*squash];}));
+  }
+  for(let j=0;j<rings.length;j++)for(let k=0;k<n;k++){
+   const i=(j+1)%rings.length,m=(k+1)%n,shade=j===1&&k%3===0?'#3f4139':j===3?'#333a32':'#282e29';
+   B.poly('detail',[rings[j][k],rings[i][k],rings[i][m],rings[j][m]].map(P),shade);
+  }
+  if(r()<.50){box(-.18,.024,-.14,.35,.035,.24,oxidE());}
  }else if(type===2){torus(.30,.135,.019);if(r()<.50){box(-.18,.024,-.14,.35,.035,.24,oxidE());}}
  else if(type===3){ // scrap chassis with disconnected steel tracks, idle wheel hubs and snapped frame
   box(-.28,.018,-.23,.56,.09,.48,oxide);box(-.16,.105,-.14,.31,.115,.30,trim);
@@ -939,8 +967,8 @@ function wasteType(entry,r){
 // heap. A small percentile-based inset lets irregular edges nest into the
 // refuse without making the entire prop hover on a single high point.
 // No economy or collision entry is created.
-export function settleHeapScrap(B,x,y,z,r,size,type,burn,tilt,heapY){
- if(type===10){scrapObject(B,x,y,z,r,size,type,burn,tilt,null,heapY);return null;} // already draped to each bed vertex
+export function settleHeapScrap(B,x,y,z,r,size,type,burn,tilt,heapY,yaw=null,battered=false){
+ if(type===10){scrapObject(B,x,y,z,r,size,type,burn,tilt,yaw,heapY);return null;} // already draped to each bed vertex
  const calls=[],gaps=[],cache=new Map();
  function gap(p,radius=0){const key=p[0]+','+p[2];let h=cache.get(key);if(h===undefined){h=heapY(p[0],p[2]);cache.set(key,h);}gaps.push(p[1]-h-radius);}
  const C={
@@ -948,7 +976,7 @@ export function settleHeapScrap(B,x,y,z,r,size,type,burn,tilt,heapY){
   poly(k,pts,col){calls.push(['poly',k,pts,col]);for(const p of pts)gap(p);},
   rod(k,p,q,radius,col,n,r2=radius){calls.push(['rod',k,[p,q],radius,col,n,r2]);gap(p,radius);gap(q,r2);},
  };
- scrapObject(C,x,y,z,r,size,type,burn,tilt,null,heapY,true);
+ scrapObject(C,x,y,z,r,size,type,burn,tilt,yaw,heapY,true,battered);
  gaps.sort((a,b)=>a-b);
  const low=gaps[0]??0,contact=gaps[Math.floor(gaps.length*.09)]??0;
  let shift=clamp(-contact-.040*size,-.22*size,.115*size);
@@ -1226,7 +1254,27 @@ function terrainTone(x,z,seed,c,roads,b){
  return rgb(red,gr,blue);
 }
 const landfillVertexCache=new WeakMap(),basinWaterLevels=new WeakMap();
-export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
+// Two-pass decorative seating: first index the exact emitted landfill
+// triangles across every physical hex group, then place the large exhausted
+// objects. The logical owner lot is not a valid bound on physical support.
+export function createLandfillSeating(cells,seed){
+ const bins=new Map(),queue=[],BIN=.75,key=(u,v)=>Math.floor(u/BIN)+','+Math.floor(v/BIN);
+ return {
+  add(pts){
+   const xs=pts.map(p=>p[0]),zs=pts.map(p=>p[2]);
+   for(let j=Math.floor(Math.min(...zs)/BIN);j<=Math.floor(Math.max(...zs)/BIN);j++)
+    for(let i=Math.floor(Math.min(...xs)/BIN);i<=Math.floor(Math.max(...xs)/BIN);i++){
+     const k=i+','+j;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(pts);
+    }
+  },
+  defer(fn){queue.push(fn);},
+  flush(B){
+   const surface=(u,v)=>{const h=heightOf(bins.get(key(u,v))||[],u,v),bed=sampleTerrainHeight(u,v,cells,seed);return h===null?bed:Math.max(h,bed);};
+   const contacts=[];for(const fn of queue){const q=fn(B,surface);if(q)contacts.push(q);}queue.length=0;return contacts;
+  }
+ };
+}
+export function terrainTile(B,c,cells,seed,{trash,weeds,state,seating}={}){
  const x=c.x*TILE,z=c.y*TILE,R=rand(c.x,c.y,seed+913),deck=c.born!==undefined,ns=DIR.map(([dx,dz])=>get(cells,c.x+dx,c.y+dz));
  let support=supportCache.get(cells);if(!support||support.seed!==seed){support={seed,tiles:new Map()};supportCache.set(cells,support);}const shoulderSupport=[];support.tiles.set(c.x+','+c.y,shoulderSupport);
  const roads=roadsFor(c,cells,seed),b=getBasin(c,cells,seed),level=foundationHeight(c,cells,seed);
@@ -1499,7 +1547,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
   if(!rec||rec.seed!==seed){rec={seed,vertices:new WeakMap()};landfillVertexCache.set(cells,rec);}
   const fieldCache=rec.vertices,field=p=>{if(!fieldCache.has(p)){const dry=smooth((p[1]+1.33)/.88),q=naturalControls(p[0],p[2],cells,seed,true);fieldCache.set(p,[landfillField(p[0],p[2],cells,seed,allShelters,0,true,q)*dry,landfillField(p[0],p[2],cells,seed,allShelters,0,false,q)*dry]);}return fieldCache.get(p);};
   const addFace=(pts,shade)=>{
-    B.tri('landfill',...pts,shade);faces.push(pts);
+    B.tri('landfill',...pts,shade);faces.push(pts);seating?.add(pts);
     const xs=pts.map(p=>p[0]),zs=pts.map(p=>p[2]);for(let j=Math.floor(Math.min(...zs)/BIN);j<=Math.floor(Math.max(...zs)/BIN);j++)for(let i=Math.floor(Math.min(...xs)/BIN);i<=Math.floor(Math.max(...xs)/BIN);i++){
       const k=`${i},${j}`;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(pts);
     }
@@ -1618,7 +1666,16 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     const y=heightAt(u,v),angle=R()*TAU;
     // Half-buried bodies, tyres and broken appliances are deliberately
     // nested on the actual raised support instead of free-floating meshes.
-    scrapObject(B,u,y-(big?.084:.023),v,R,sz,type,Math.max(heat,.12), (R()-.5)*(big?.18:.29),angle,heightAt);
+    const tilt=(R()-.5)*(big?.18:.29),burn=Math.max(heat,.12);
+    if(big&&seating){
+     // The private random stream stays at the identical position. No
+     // effect on world or gameplay RNG. Do not add decorative collision
+     // or recoverable inventory.
+     seating.defer((B,surface)=>{
+      const y=surface(u,v)-.084;
+      return settleHeapScrap(B,u,y,v,R,sz,type,burn,tilt,surface,angle,true);
+     });
+    }else scrapObject(B,u,y-(big?.084:.023),v,R,sz,type,burn,tilt,angle,heightAt);
   }
   // Dense scattered plate, ceramic, paper and polymer chips around the
   // landfill faces. Keep them almost flush with the dirt on traffic lanes.
