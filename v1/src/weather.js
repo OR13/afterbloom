@@ -372,7 +372,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
       if(signature!==oldTopology||oldLand!==land||worldStamp!==terrainMesh){oldTopology=signature;coast.tex.dispose();coast.heightTex.dispose();coast=distanceField(T,land,world);waterU.shore.value=coast.tex;waterU.tileBox.value=coast.box;sensorU.groundTex.value=coast.heightTex;sensorU.groundBox.value=coast.box;spray.geometry.dispose();spray.geometry=makeSpray(land);impacts.geometry.dispose();impacts.geometry=makeImpacts(land);}
       oldN=land.length;oldLand=land;worldStamp=terrainMesh;
     }
-    if(clock-lastLight>.7){lastLight=clock;lamps=[];scene.traverse(o=>{if(o.isPointLight&&o.visible&&o.intensity>.02)lamps.push(o);if(o.isSpotLight&&o.visible)torch=o;});
+    if(clock<lastLight||clock-lastLight>.7){lastLight=clock;lamps=[];scene.traverse(o=>{if(o.isPointLight&&o.visible&&o.intensity>.02)lamps.push(o);if(o.isSpotLight&&o.visible)torch=o;});
       lamps.sort((a,b)=>a.getWorldPosition(new T.Vector3()).distanceToSquared(camera.position)-b.getWorldPosition(new T.Vector3()).distanceToSquared(camera.position));}
     for(let i=0;i<4;i++){const L=lamps[i], vec=waterU.lamps.value[i];if(!L){vec.w=0;continue;}
       L.getWorldPosition(loc);vec.set(loc.x,loc.y,loc.z,L.visible?Math.min(14,L.intensity)*.17:0);waterU.lampTint.value[i].copy(L.color);}

@@ -5,11 +5,11 @@ import {architecture} from "../v1/src/world.js";
 const sub=(a,b)=>a.map((n,i)=>n-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const seeds=[19,17,777,838,111,256,147,25669];
 let solids=0,faces=0,max=0;
-for(let t=0;t<18;t++){
+for(const health of [1,.65,.40,.19])for(let t=0;t<18;t++){
  const hashes=new Set();
  for(const seed of seeds){
   let polygon=[],active=false,checksum=2166136261;
-  const c={x:0,y:0,t,look:{seed}};
+  const c={x:0,y:0,t,look:{seed},health};
   function check(pts){
    for(const p of pts){assert.ok(p.every(Number.isFinite),`finite role ${t}`);for(let i of [0,2]){max=Math.max(max,Math.abs(p[i]));assert.ok(Math.abs(p[i])<=1.98,`footprint role ${t}`);}
     for(const n of p)checksum=Math.imul(checksum^Math.round(n*1e5),16777619);}
@@ -38,4 +38,4 @@ for(let t=0;t<18;t++){
  assert.ok(hashes.size>=7,`role ${t} seed geometry diversity: ${hashes.size}/8`);
 }
 assert.ok(solids>10000&&faces>70000);
-console.log("PASS 18 roles × 8 seeds, closed connected oriented components", {solids,faces,maxFootprintRadius:max});
+console.log("PASS 18 roles × 8 seeds × 4 wear stages, closed connected oriented components", {solids,faces,maxFootprintRadius:max});

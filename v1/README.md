@@ -9,7 +9,7 @@ Serve the repository root over HTTP (`python3 -m http.server 8127 --bind 127.0.0
 - Touch: left drive pad, drag on the scene to look, ACT/AUTO buttons; double-tap the view to switch cameras.
 - AUTO hides all manual controls and follows the selected robot. As in v0, R, right-click empty background or hold empty background for 700ms reveals the restart icon. Press twice within 3.5s to confirm; it is always visible after extinction or stranding.
 
-Every run creates seeded terrain with metre-scale layered relief, individually level building pads, physically settled rubble, and closed 3D structures for all 18 building roles. Actual puddle geometry follows depressions; near fog samples terrain and scene depth, wind drives precipitation and surface splashes. Persistent rats, birds and insects are articulated 3D animals with actual movement, nests, reproduction and predation; new worlds seed 5 rats, 4 birds and 9 insects (existing saved ecosystems are preserved). Robots have seeded equipment, paint and unit markings, and their chassis and sensor camera follow the same sampled terrain. Other robots continue autonomous work. Walls and water constrain the selected robot. The colony still evolves, builds, decays and can become stranded or extinct. V1 uses its own browser-local save; context restoration reloads it. There is no external model or runtime network dependency.
+Every run creates seeded terrain with metre-scale layered relief, individually level building pads, physically settled rubble, and closed 3D structures for all 18 building roles. Actual puddle geometry follows depressions; near fog samples terrain and scene depth, wind drives precipitation and surface splashes. Persistent rats, birds and insects are articulated 3D animals with actual movement, nests, reproduction and predation; new worlds seed 5 rats, 4 birds and 9 insects (existing saved ecosystems are preserved). Robots have seeded equipment, paint and unit markings, and their chassis and sensor camera follow the same sampled terrain. Other robots continue autonomous work. Repeated real crossings leave connected muddy twin tracks that erode in storms; vegetation and contamination follow the actual tile state. Finite heaps display recognizable broken machinery, CRTs, tires and scrap. Robot chassis change with condition, slow down, show worn tracks, dark lenses and bent aerials, and remain as damaged or salvaged hulks until actual replacement. Paid fabrication visibly builds an assembly as work progresses, and actual loads move with the grippers. Machines lose cladding and develop corrosion as health falls; real paid repair restores them. Fires emit localized light, smoke and embers, robots visibly spray real active fires, and burned ruins retain charred footprints. Walls and water constrain the selected robot. The colony still evolves, builds, decays and can become stranded or extinct. V1 uses its own browser-local save; context restoration reloads it. There is no external model or runtime network dependency.
 
 With Chrome and Playwright available, from repository root:
 ```sh
@@ -24,6 +24,9 @@ node tests/v1-controls.cjs http://127.0.0.1:8127/v1/
 node tests/v1-geometry.cjs http://127.0.0.1:8127/v1/
 node tests/v1-ecology.cjs http://127.0.0.1:8127/v1/
 node tests/v1-weather.cjs http://127.0.0.1:8127/v1/
+node tests/v1-lifecycle.cjs http://127.0.0.1:8127/v1/
+node tests/v1-fire.cjs http://127.0.0.1:8127/v1/
+node tests/v1-long-lifecycle.cjs http://127.0.0.1:8127/v1/ # two 90-minute simulated sectors
 ```
 
 ### Three.js references

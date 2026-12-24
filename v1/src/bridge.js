@@ -95,9 +95,13 @@ function manualMove(b,dx,dz,dt) {
   const nx=b.x+dx*stride,nz=b.y+dz*stride;
   // Try each axis separately for sliding along physical walls.
   if(clearance(b,nx,b.y))b.x=nx;
+  // Count actual cardinal crossings independently, including a manual
+  // diagonal that crosses both edges during the same bounded physics step.
+  const mid={x:Math.round(b.x),y:Math.round(b.y)};
+  if(mid.x!==old.x||mid.y!==old.y)recordTraffic(old,mid);
   if(clearance(b,b.x,nz))b.y=nz;
   const next={x:Math.round(b.x),y:Math.round(b.y)};
-  if(next.x!==old.x||next.y!==old.y)recordTraffic(old,next);
+  if(next.x!==mid.x||next.y!==mid.y)recordTraffic(mid,next);
   const c=deck(next.x,next.y);if(c)c.lastVisit=S.age;
 }
 function takeWork(b) {
