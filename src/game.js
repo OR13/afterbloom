@@ -1298,6 +1298,58 @@ function pathInfo(a, b, mask, variant) {
   }
   return best;
 }
+// Actual traversed edges are the only source of organic trails. Quantize
+// *visual* strength to ten stages so the cached terrain is not rebuilt
+// every simulation tick. The simulation retains full precision.
+function trailVisual(c) {
+  if (c.t !== -1 || c.site || c.pile || condition(c.integrity) <= 0)
+    return [0, 0, 0, 0];
+  return dirs.map(([dx, dy], i) => {
+    const q = deck(c.x + dx, c.y + dy);
+    if (!q || q.t !== -1 || q.site || q.pile || condition(q.integrity) <= 0)
+      return 0;
+    const a = Math.max(0, Math.min(1, Number(c.trail?.[i]) || 0)),
+      b = Math.max(0, Math.min(1, Number(q.trail?.[(i + 2) % 4]) || 0));
+    return Math.floor(Math.min(a, b) * 10 + 0.00001) / 10;
+  });
+}
+function wornAt(trails, a, b, variant) {
+  let best = 0;
+  const center = Math.max(...trails);
+  if (center > 0 && Math.hypot(a, b) < 0.085 + center * 0.093) best = center;
+  for (let i = 0; i < 4; i++) {
+    const v = trails[i];
+    if (!v) continue;
+    const along = i === 0 ? a : i === 1 ? b : i === 2 ? -a : -b;
+    if (along < 0) continue;
+    const cross = i % 2 === 0 ? b : a,
+      f = Math.min(1, along * 2);
+    const bend =
+      Math.sin(f * Math.PI) * (0.15 * (rand(variant * 57 + i * 31) - 0.5));
+    const width =
+      0.066 +
+      v * 0.107 +
+      Math.sin(f * Math.PI) * 0.04 * (rand(variant * 19 + i * 27) - 0.35);
+    const d = Math.abs(cross - bend);
+    if (d < width + 0.045)
+      best = Math.max(
+        best,
+        v * (d < width ? 1 : Math.max(0, (width + 0.045 - d) / 0.045) * 0.53),
+      );
+  }
+  return best;
+}
+function wornScreen(c, dx, dy, trail = trailVisual(c)) {
+  // Local points on the same projected diamond as surfacePrint.
+  return wornAt(
+    trail,
+    dx / 32 + dy / 16,
+    -dx / 32 + dy / 16,
+    ((Math.imul(c.x + 79, 91771) ^ Math.imul(c.y + 193, 8179) ^ S.art.seed) >>>
+      0) %
+      24,
+  );
+}
 function surfacePrint(c) {
   const road = !!c.road && !c.site;
   // Factory loading pads continue the neighboring service deck beneath the machine.
@@ -1320,6 +1372,9 @@ function surfacePrint(c) {
     (Math.imul(c.x + 79, 91771) ^ Math.imul(c.y + 193, 8179) ^ S.art.seed) >>>
     0;
   const variant = seed % 24;
+  const traffic = trailVisual(c),
+    trafficKey = traffic.join(","),
+    localTrail = traffic.map((v, i) => (road && mask & (1 << i) ? 0 : v));
   const tone = c.look?.tone ?? 0;
   const natural = c.born === undefined;
   const key = [
@@ -1333,6 +1388,7 @@ function surfacePrint(c) {
     mask,
     c.t === -1,
     natural,
+    trafficKey,
   ].join("/");
   if (surfacePrints.has(key)) return surfacePrints.get(key);
   const sheet = document.createElement("canvas");
@@ -1369,6 +1425,15 @@ function surfacePrint(c) {
             ? "#1e2c2c"
             : field
         : "#35413d";
+      // Moss grows in continuous sheltered bands, and exposed shale
+      // peeks through. This is a coherent world field rather than dots.
+      const moss =
+        Math.sin(A * 2.8 + phase + Math.sin(B * 2.2)) *
+        Math.cos(B * 2.4 - phase * 0.34);
+      if (natural && moss > 0.34 && wet > 0.1)
+        k = moss > 0.67 ? "#364532" : "#2a3a30";
+      if (natural && moss > 0.63 && fleck > 0.45) k = "#43503a";
+      if (natural && mud < -0.19 && wet < -0.15 && fleck < -0.63) k = "#29383a";
       if (natural && mud > 0.6 && fleck > 0.55) k = "#42463b";
       if (natural && mud > -0.12 && wet > 0.18) {
         const grit = rand(
@@ -1427,6 +1492,21 @@ function surfacePrint(c) {
         }
         if (path.along >= 0.48 && dist <= 0.17) k = "#39473f";
       }
+      if (!landing && c.t === -1 && !(road && roadShape(a, b, mask, 0.145))) {
+        const wear = wornAt(localTrail, a, b, variant);
+        if (wear > 0) {
+          // Thin routes first strip moss; repeated passages uncover wet
+          // concrete and wheel ruts. The worn edge never turns into a
+          // painted highway or extends into a blocked neighboring tile.
+          const skid = Math.sin(A * 37 + B * 15 + phase) * Math.cos(B * 22);
+          if (wear > 0.7)
+            k = skid > 0.66 ? "#758070" : wet < -0.43 ? "#304342" : "#4f5c51";
+          else if (wear > 0.43)
+            k = skid > 0.62 ? "#5d675b" : wet < -0.52 ? "#2e4140" : "#445447";
+          else if (wear > 0.08)
+            k = skid > 0.71 ? "#4b594d" : wear > 0.18 ? "#35463e" : "#304039";
+        }
+      }
       q.fillStyle = k;
       q.fillRect(xx, yy, 1, 1);
     }
@@ -1435,286 +1515,290 @@ function surfacePrint(c) {
     surfacePrints.delete(surfacePrints.keys().next().value);
   return sheet;
 }
+// Long, torn puddles of standing brackish water follow the seeded
+// terrain. The same profiles feed the lighting renderer, so reflection
+// pixels only appear where standing water actually exists.
+const wetProfileCache = new WeakMap();
+function wetProfiles(c) {
+  if (c.site || c.pile || c.t >= 0 || condition(c.integrity) <= 0) return [];
+  const n = c.x * 193 + c.y * 137 + S.art.seed,
+    seed = (S.art.seed % 793) * 0.026;
+  const basin =
+    Math.sin(c.x * 0.91 + c.y * 0.39 + seed) *
+    Math.cos(c.y * 0.67 - c.x * 0.42);
+  const count = basin > 0.16 ? 2 : rand(n + 19) > 0.68 ? 1 : 0;
+  const trail = trailVisual(c),
+    profileKey = [S.art.seed, c.road, trail.join(",")].join("/");
+  const old = wetProfileCache.get(c);
+  if (old?.key === profileKey) return old.out;
+  const [x, y] = grid(c.x, c.y),
+    out = [];
+  for (let j = 0; j < count; j++) {
+    const k = n + j * 57;
+    const dx = (rand(k + 7) - 0.5) * 12,
+      dy = (rand(k + 12) - 0.5) * 4.4;
+    // Small wheel-rut puddles persist after traffic; larger pools remain
+    // at the edge of the path instead of disappearing from an entire tile.
+    const wear = c.road ? 0.78 : wornScreen(c, dx, dy, trail);
+    const rx = (3.6 + rand(k + 42) * 7.1) * (1 - wear * 0.4),
+      ry = (0.9 + rand(k + 67) * 2.3) * (1 - wear * 0.34);
+    const pts = [];
+    for (let m = 0; m < 10; m++) {
+      const a = (m * Math.PI) / 5,
+        rr =
+          0.58 +
+          rand(k + 101 + m * 37) * 0.46 +
+          (m === 2 && j === 0 ? 0.18 : 0);
+      const u = Math.cos(a) * rx * rr,
+        v = Math.sin(a) * ry * rr;
+      pts.push([x + dx + u, y + dy + v + u * (rand(k + 27) - 0.5) * 0.22]);
+    }
+    out.push({ x: x + dx, y: y + dy, rx, ry, pts, key: k });
+  }
+  wetProfileCache.set(c, { key: profileKey, out });
+  return out;
+}
+function paintWetGround(c) {
+  const [x, y] = grid(c.x, c.y);
+  for (const q of wetProfiles(c)) {
+    p.save();
+    p.beginPath();
+    p.moveTo(x - 16, y);
+    p.lineTo(x, y - 8);
+    p.lineTo(x + 16, y);
+    p.lineTo(x, y + 8);
+    p.closePath();
+    p.clip();
+    worldPoly(q.pts, "#102429", "#30413e", 0.56);
+    // Thin oily lip, old submerged grit and broken shallow edge,
+    // leaving a broad dark reflective center.
+    const rim = q.pts.slice(1 + (q.key % 2), 4 + (q.key % 2));
+    worldStroke(rim, "#526a649b", 0.47);
+    worldStroke(q.pts.slice(5, 9), "#0e1b20", 0.55);
+    for (let j = 0; j < 3; j++) {
+      const u = (rand(q.key + j * 23) - 0.5) * q.rx * 1.1,
+        v = (rand(q.key + j * 31) - 0.5) * q.ry * 0.85;
+      box(q.x + u, q.y + v, 0.65 + rand(q.key + j * 17) * 1.5, 0.43, "#294245");
+    }
+    // Discrete expanding ripples on actual puddles, never on dry soil.
+    const a = (t * (0.31 + weatherSeverity() * 0.54) + rand(q.key + 134)) % 1;
+    if (a < 0.63 && weatherSeverity() > 0.08) {
+      const d = 0.42 + a * 2.2,
+        xx = q.x + (rand(q.key + 22) - 0.5) * q.rx * 0.56,
+        yy = q.y + (rand(q.key + 23) - 0.5) * q.ry * 0.45;
+      const ink =
+        "rgba(111,151,145," + 0.36 * (1 - a) * (weatherSeverity() + 0.3) + ")";
+      box(xx - d, yy, 0.6, 0.48, ink);
+      box(xx + d, yy, 0.6, 0.48, ink);
+      box(xx - 1, yy + d * 0.32, 1.6, 0.42, ink);
+    }
+    p.restore();
+  }
+}
+function plantTuft(x, y, z, k, type) {
+  // Salt-stunted ferns, bent reeds, dead straw and broad-leaf weeds. Each
+  // root lies in real ground and leaves point in a unified storm direction.
+  box(x - 1.1, y - 0.1, 2.6, 0.62, "#132c26");
+  if (type === 0) {
+    // Moss cushion with tiny detached runner and leathery fern fronds.
+    worldPoly(
+      [
+        [x - 2.2, y],
+        [x - 1.2, y - 1.2],
+        [x + 0.8, y - 1.5],
+        [x + 2.4, y - 0.3],
+        [x + 1.1, y + 0.7],
+      ],
+      "#283b2d",
+      null,
+    );
+    for (let j = 0; j < 3; j++)
+      box(
+        x - 1.25 + j * 0.81,
+        y - 0.8 + Math.sin(j * 2 + k) * 0.5,
+        0.84,
+        0.52,
+        j === 0 ? "#46593b" : "#354a34",
+      );
+    worldStroke(
+      [
+        [x, y],
+        [x - 0.2, y - z * 0.72],
+        [x - 1.1, y - z],
+      ],
+      "#58704a",
+      0.52,
+    );
+    for (let j = 0; j < 3; j++) {
+      const h = z * (0.32 + j * 0.19),
+        f = 0.85 + j * 0.18;
+      worldStroke(
+        [
+          [x - h * 0.08, y - h],
+          [x - f, y - h - 0.55],
+          [x - f - 1, y - h - 0.11],
+        ],
+        "#4b6645",
+        0.48,
+      );
+      worldStroke(
+        [
+          [x - h * 0.08, y - h],
+          [x + f * 0.7, y - h - 0.7],
+          [x + f * 1.4, y - h - 0.38],
+        ],
+        "#354d36",
+        0.47,
+      );
+    }
+  } else if (type === 1) {
+    // Long wind-bent reeds with a dark stem and faded seed head.
+    for (let j = 0; j < 3; j++) {
+      const u = (j - 1) * 0.62,
+        h = z * (0.7 + rand(k + j * 73) * 0.35),
+        bend = (rand(k + j * 31) - 0.7) * 1.1;
+      worldStroke(
+        [
+          [x + u, y],
+          [x + u + bend * 0.35, y - h * 0.55],
+          [x + u + bend - 1, y - h],
+        ],
+        j === 1 ? "#667448" : "#40533a",
+        0.52,
+      );
+      if (j !== 1) box(x + u + bend - 1.2, y - h - 0.43, 0.57, 0.94, "#78684c");
+    }
+  } else if (type === 2) {
+    // Torn broad leaves; a little jagged foliage breaks the deck silhouette.
+    for (let j = 0; j < 4; j++) {
+      const a = (j - 1.5) * 0.9,
+        h = z * (0.5 + rand(k + j * 67) * 0.49);
+      worldPoly(
+        [
+          [x, y],
+          [x + a * 0.19 - 0.42, y - h * 0.6],
+          [x + a - 0.72, y - h],
+          [x + a + 0.3, y - h - 0.33],
+          [x + a * 0.46 + 0.36, y - h * 0.47],
+        ],
+        j % 2 ? "#40593a" : "#314c3a",
+        null,
+      );
+      if (j === 2)
+        worldStroke(
+          [
+            [x, y],
+            [x + a, y - h],
+          ],
+          "#719060",
+          0.42,
+        );
+    }
+  } else {
+    // Dead weed litter and flattened stems among corroded rubble.
+    worldStroke(
+      [
+        [x - 2, y + 0.1],
+        [x - 0.55, y - z * 0.24],
+        [x + 0.26, y - z * 0.55],
+        [x + 1.4, y - z * 0.66],
+      ],
+      "#665b3e",
+      0.58,
+    );
+    worldStroke(
+      [
+        [x + 2, y + 0.4],
+        [x + 0.7, y - 0.5],
+        [x - 1.1, y - 0.72],
+      ],
+      "#483f30",
+      0.57,
+    );
+    box(x - 0.3, y - 0.7, 0.6, 0.51, "#8a7953");
+  }
+}
+function paintYardGrowth(c) {
+  if (c.site || c.pile || c.t >= 0 || condition(c.integrity) <= 0) return;
+  const [x, y] = grid(c.x, c.y),
+    n = c.x * 317 + c.y * 137 + S.art.seed,
+    seed = (S.art.seed % 971) * 0.037,
+    traffic = trailVisual(c);
+  const growth = Math.max(0, Math.min(1, c.weeds ?? 0)),
+    sheltered =
+      Math.sin(c.x * 0.56 + c.y * 0.71 + seed) *
+      Math.cos(c.y * 0.78 - c.x * 0.37 + seed);
+  // Wind deposits biological matter at sheltered unvisited edges; real
+  // hazard growth adds more foliage. Built roads have only verge growth.
+  const count = 1 + Math.floor(Math.max(0, sheltered + 0.1) * 8 + growth * 17);
+  const mask = c.road ? roadLinks(c) : 0;
+  for (let j = 0; j < count; j++) {
+    const k = n + j * 131,
+      cluster = Math.floor(j / 3),
+      ck = n + cluster * 479,
+      cy = (rand(ck + 21) - 0.5) * 8.6,
+      cx = (rand(ck + 37) - 0.5) * (23 - 3.6 * Math.abs(cy)),
+      dy = cy + (rand(k + 58) - 0.5) * 2,
+      dx = cx + (rand(k + 83) - 0.5) * 3.6;
+    const a = dx / 32 + dy / 16,
+      b = -dx / 32 + dy / 16,
+      wear = wornScreen(c, dx, dy, traffic);
+    if ((c.road && roadShape(a, b, mask, 0.19)) || wear > 0.31) continue;
+    const z = (0.95 + rand(k + 51) * 2.55 + growth * 2.1) * (1 - wear * 0.8);
+    const type = rand(k + 11) < 0.45 ? 0 : Math.floor(rand(k + 91) * 4);
+    plantTuft(x + dx, y + dy, z, k, type);
+  }
+}
+function paintGroundWrecks(c) {
+  if (c.site || c.pile || c.t >= 0 || condition(c.integrity) <= 0) return;
+  const [x, y] = grid(c.x, c.y),
+    k = c.x * 179 + c.y * 91 + S.art.seed,
+    traffic = trailVisual(c),
+    outside = dirs.some(([dx, dy]) => !deck(c.x + dx, c.y + dy));
+  const deposit =
+    Math.sin(c.x * 0.63 + c.y * 0.38 + (S.art.seed % 97) * 0.07) *
+    Math.cos(c.y * 0.66 - c.x * 0.33);
+  if (deposit < -0.07 && !outside) return;
+  const count = outside && deposit > 0.17 ? 4 : deposit > 0.42 ? 3 : 1;
+  for (let j = 0; j < count; j++) {
+    const dx = (rand(k + j * 39) - 0.5) * 17,
+      dy = (rand(k + 87 + j * 51) - 0.5) * 6;
+    const a = dx / 32 + dy / 16,
+      b = -dx / 32 + dy / 16,
+      wear = wornScreen(c, dx, dy, traffic);
+    if ((c.road && roadShape(a, b, roadLinks(c), 0.19)) || wear > 0.29)
+      continue;
+    const f = rand(k + j * 111 + 8),
+      size = 0.3 + 0.33 * f;
+    // Noncollectible decayed refuse lies flat, with recognizable
+    // bent iron, broken panels and occasional embedded CRT. Never
+    // duplicate simulation-owned cargo/piles.
+    p.save();
+    p.translate(x + dx, y + dy);
+    p.scale(size, size * 0.74);
+    p.globalAlpha = 0.68;
+    paintSalvage(
+      0,
+      0,
+      k + j * 287,
+      j === 0 && deposit > 0.4 ? "beached" : "husk",
+      1,
+      j === 0 ? "" : "building",
+    );
+    // Broken metal edges, small rust streaks and flattened grass litter
+    // paint beside each embedded fragment, on the actual ground plane.
+    box(-1.7, 1.7, 1.4, 0.45, "#786347");
+    box(2.6, 0.6, 0.68, 0.53, "#79786a");
+    p.restore();
+  }
+}
 function ground(c) {
   let [x, y] = grid(c.x, c.y),
     n = c.x * 97 + 21 * c.y + S.art.seed;
   p.drawImage(surfacePrint(c), x - 16, y - 8, 33, 17);
-  if (c.t < 0 && !c.road && !c.site && !c.pile && rand(n + 73) > 0.57) {
-    const u = (rand(n + 44) - 0.5) * 8,
-      v = (rand(n + 636) - 0.5) * 3,
-      a = 3.7 + rand(n + 72) * 3.3;
-    worldPoly(
-      [
-        [x + u - a, y + v],
-        [x + u - a * 0.5, y + v - 2],
-        [x + u + 0.6, y + v - 2.3],
-        [x + u + a, y + v + 0.6],
-        [x + u + a * 0.5, y + v + 2.3],
-        [x + u - a * 0.32, y + v + 1.9],
-      ],
-      "#172523d2",
-      "#303b33",
-      0.43,
-    );
-    worldStroke(
-      [
-        [x + u - a * 0.5, y + v - 1.8],
-        [x + u + 0.7, y + v - 2],
-        [x + u + 1.9, y + v - 1.5],
-      ],
-      "#6871658e",
-      0.4,
-    );
-  }
-  if (c.t === -1 && !c.site && !c.pile && !c.road && rand(n + 707) > 0.58) {
-    const sign = rand(n + 143) > 0.5 ? 1 : -1,
-      xx = x + sign * 7,
-      yy = y + 1;
-    p.save();
-    p.translate(xx, yy);
-    p.scale(0.35, 0.35);
-    junk(0, 0, [1, 3, 5, 6][Math.floor(rand(n + 819) * 4)]);
-    p.restore();
-    worldStroke(
-      [
-        [xx - 2, yy + 0.9],
-        [xx + 0.5, yy + 0.7],
-        [xx + 1, yy + 1.6],
-      ],
-      "#4b4538",
-      0.55,
-    );
-  }
-  // Abandoned small offcuts collect beside the wheel track, leaving its
-  // centre and real salvage clear. These are ground stains, not pickable loot.
-  if (c.t < 0 && !c.site && !c.pile && rand(n + 1113) > 0.43) {
-    const side = rand(n + 122) > 0.5 ? 1 : -1,
-      a = x + side * (6 + rand(n + 177) * 3),
-      b = y - 1 + rand(n + 119) * 3;
-    worldPoly(
-      [
-        [a - 3, b + 0.5],
-        [a - 0.5, b - 1],
-        [a + 3, b],
-        [a + 1, b + 1.7],
-      ],
-      "#21302f90",
-    );
-    const kind = Math.floor(rand(n + 601) * 3);
-    if (kind === 0) {
-      worldPoly(
-        [
-          [a - 2, b],
-          [a - 1, b - 2],
-          [a + 1, b - 1.6],
-          [a + 2, b + 0.3],
-          [a, b + 1],
-        ],
-        "#665746",
-        "#213034",
-        0.42,
-      );
-      worldStroke(
-        [
-          [a - 1, b - 1.8],
-          [a + 1, b - 1.45],
-        ],
-        "#918070",
-        0.42,
-      );
-      worldStroke(
-        [
-          [a - 0.5, b - 0.7],
-          [a + 1, b - 0.5],
-        ],
-        "#332f2b",
-        0.45,
-      );
-    } else if (kind === 1) {
-      worldStroke(
-        [
-          [a - 2, b],
-          [a - 0.2, b - 1.1],
-          [a + 1, b - 0.4],
-          [a + 1, b + 0.9],
-        ],
-        "#243033",
-        1.8,
-      );
-      worldStroke(
-        [
-          [a - 2, b - 0.2],
-          [a - 0.2, b - 1.3],
-          [a + 1, b - 0.6],
-          [a + 1, b + 0.7],
-        ],
-        "#75604a",
-        1,
-      );
-      worldStroke(
-        [
-          [a - 2, b - 0.6],
-          [a - 0.2, b - 1.6],
-        ],
-        "#a18d72",
-        0.42,
-      );
-    } else {
-      worldPoly(
-        [
-          [a - 2, b],
-          [a, b - 1.1],
-          [a + 2, b],
-          [a, b + 1.1],
-        ],
-        "#3f4d4a",
-        "#222e30",
-        0.32,
-      );
-      worldStroke(
-        [
-          [a - 1, b],
-          [a, b - 0.5],
-          [a + 1, b],
-        ],
-        "#747971",
-        0.34,
-      );
-    }
-    box(a - 2.7, b + 1.25, 1, 0.55, "#71604b");
-    box(a + 2.1, b + 0.7, 0.85, 0.55, "#555c51");
-  }
-  // Old shoreline concrete and half-buried industrial refuse are low
-  // terrain features, not pickup sprites. They form clusters in untraveled
-  // outer yards; an active road or a planned structure clears the view.
-  if (c.born === undefined && c.t < 0 && !c.site && !c.pile && !c.road) {
-    const outside = dirs.some(([a, b]) => !deck(c.x + a, c.y + b));
-    const phase = rand(n + 653);
-    const cluster =
-      Math.sin(c.x * 0.77 + c.y * 0.37 + (S.art.seed % 719) * 0.11) *
-      Math.cos(c.y * 0.56 - c.x * 0.49);
-    if (outside && cluster > 0.12 && phase > 0.25) {
-      const side = rand(n + 785) > 0.5 ? 1 : -1,
-        ux = x + side * 3.8,
-        uy = y + 0.5;
-      worldPoly(
-        [
-          [ux - 7, uy],
-          [ux - 2, uy - 4],
-          [ux + 5, uy - 3],
-          [ux + 6, uy + 1.4],
-          [ux + 0.3, uy + 3.2],
-        ],
-        "#202b2c",
-      );
-      // Three interlocking rusty sheets and angle iron lying on the
-      // concrete. Light edge is the folded lip, not random pixel grain.
-      for (let j = 0; j < 2 + Math.floor(phase * 2); j++) {
-        const px = ux - 3.7 + j * (1.6 + phase),
-          py = uy - 1.2 + Math.sin(j * 3 + n) * 1.15;
-        worldPoly(
-          [
-            [px - 2.4, py],
-            [px - 0.6, py - 2.3],
-            [px + 2.7, py - 0.9],
-            [px + 2, py + 1.7],
-          ],
-          j === 1 ? "#625441" : "#47524b",
-          "#273439",
-          0.38,
-        );
-        for (let k = 0; k < 3; k++)
-          worldStroke(
-            [
-              [px - 1.4 + k * 1.0, py - 1.4 + k * 0.28],
-              [px - 0.7 + k * 1.0, py + 0.72 + k * 0.22],
-            ],
-            j === 1 ? "#978062" : "#687670",
-            0.44,
-          );
-      }
-      // Disconnected cable conduit partly submerged in the oily mud.
-      worldStroke(
-        [
-          [ux - 5, uy + 0.5],
-          [ux - 2, uy + 1.4],
-          [ux + 1, uy + 0.4],
-          [ux + 5.3, uy + 1.8],
-        ],
-        "#1b282b",
-        1.6,
-      );
-      worldStroke(
-        [
-          [ux - 5, uy + 0.3],
-          [ux - 2, uy + 1.2],
-          [ux + 1, uy + 0.2],
-          [ux + 5.3, uy + 1.6],
-        ],
-        "#79624b",
-        0.7,
-      );
-      if (phase > 0.68) {
-        // A sunken CRT front with deep curved glass and cracked beige
-        // enclosure; distinct from the recoverable floating cargo.
-        const px = ux + 1.4,
-          py = uy - 2.5;
-        worldPoly(
-          [
-            [px - 2, py - 2],
-            [px + 1.5, py - 3.5],
-            [px + 3, py - 1.5],
-            [px + 2.3, py + 1],
-            [px - 1.8, py + 0.5],
-          ],
-          "#67635a",
-          "#233135",
-          0.5,
-        );
-        worldPoly(
-          [
-            [px - 1.5, py - 1.65],
-            [px + 0.95, py - 2.65],
-            [px + 0.85, py - 0.1],
-            [px - 1.2, py + 0.2],
-          ],
-          "#25363a",
-        );
-        worldStroke(
-          [
-            [px - 1.15, py - 1.36],
-            [px + 0.76, py - 2.02],
-          ],
-          "#748680",
-          0.47,
-        );
-      }
-    } else if (phase > 0.87 && cluster > 0.07) {
-      // Remnant of a concrete inspection pad: embedded broken flange,
-      // slotted vents flanked by residual aggregate.
-      worldPoly(
-        [
-          [x - 6, y],
-          [x - 1, y - 3],
-          [x + 6, y - 0.3],
-          [x + 1, y + 3],
-        ],
-        "#4a544c",
-        "#29373a",
-        0.5,
-      );
-      const dx = (phase - 0.8) * 5;
-      for (let j = 0; j < 5; j++)
-        worldStroke(
-          [
-            [x - 4 + dx + j * 1.5, y - 0.9 - j * 0.2],
-            [x - 2 + dx + j * 1.5, y + 0.3 - j * 0.2],
-          ],
-          "#243538",
-          0.78,
-        );
-    }
-  }
+  paintWetGround(c);
+  paintYardGrowth(c);
+  paintGroundWrecks(c);
   const wear = 1 - condition(c.integrity);
   for (let j = 0; j < Math.floor(wear * 11); j++) {
     const v = Math.floor(rand(n + j * 13) * 13 - 6);
@@ -1824,32 +1908,6 @@ function hazardGround(c) {
           ],
           "#7d805958",
           0.4,
-        );
-    }
-  if (growth > 0.005)
-    for (let j = 0; j < Math.ceil(growth * 22); j++) {
-      const yy = (rand(n + j * 62) - 0.5) * 11,
-        xx = (rand(n + j * 37) - 0.5) * (24 - 3 * Math.abs(yy)),
-        z = 1 + rand(n + j * 5) * 2.8,
-        gx = x + xx,
-        gy = y + yy;
-      worldPoly(
-        [
-          [gx - 1, gy],
-          [gx, gy - 0.6],
-          [gx + 1.2, gy],
-          [gx + 0.2, gy + 0.45],
-        ],
-        "#263323",
-      );
-      for (let i = 0; i < 3; i++)
-        worldStroke(
-          [
-            [gx, gy],
-            [gx + (i - 1) * z * 0.5, gy - z * (0.55 + rand(n + i + j) * 0.4)],
-          ],
-          i === 1 ? "#536338" : "#34432c",
-          0.5,
         );
     }
   if (storm > 0.13 || condition(c.integrity) < 0.65) {
@@ -3392,7 +3450,7 @@ function salvageArt(seed, mode = "float", bundles = 1, source = "") {
     );
   }
   z.putImageData(pixels, 0, 0);
-  const result = { canvas: q, w: W, h: H, ax, ay };
+  const result = { canvas: q, w: W, h: H, ax, ay, pixels: data, density };
   salvageCache.set(key, result);
   if (salvageCache.size > 256)
     salvageCache.delete(salvageCache.keys().next().value);
@@ -3793,6 +3851,25 @@ function groundLighting(c) {
         yy = py + 0.7 + j * 0.92;
       box(xx, yy, 2 + (j % 2), 0.5, k + (j < 2 ? "96" : "53"));
     }
+    for (const tile of S.land) {
+      const [tx, ty] = grid(tile.x, tile.y);
+      if (Math.hypot(tx - px, ty - py) > 23) continue;
+      for (const wet of wetProfiles(tile)) {
+        const d = Math.hypot(wet.x - px, (wet.y - py) * 1.5);
+        if (d > 15) continue;
+        p.save();
+        p.beginPath();
+        wet.pts.forEach(([a, b], i) => (i ? p.lineTo(a, b) : p.moveTo(a, b)));
+        p.closePath();
+        p.clip();
+        for (let j = 0; j < 5; j++) {
+          const off = (rand(wet.key + j * 93) - 0.5) * wet.rx * 0.62;
+          p.globalAlpha = (1 - d / 15) * (0.42 - j * 0.047);
+          box(wet.x + off, wet.y + (j - 2) * 0.51, 1.2 + j * 0.83, 0.49, k);
+        }
+        p.restore();
+      }
+    }
     p.restore();
   } else if (c.road && (c.x * 17 + c.y * 11) % 7 === 0) {
     p.save();
@@ -4013,6 +4090,47 @@ function sceneSprites() {
 const pickSurface = document.createElement("canvas");
 pickSurface.width = pickSurface.height = 7;
 const pickCtx = pickSurface.getContext("2d", { willReadFrequently: true });
+// Cached alpha permits a conservative rejection without synchronous Canvas
+// GPU readback. Whenever near any opaque edge, defer to the exact 7x7
+// painter. No accepted hit or borderline antialiasing behavior changes.
+function quickRejectSalvage(item, x, y) {
+  let art,
+    cx = item.x,
+    cy = item.y;
+  if (item.kind === 1 && !item.d.hooked) {
+    const d = item.d,
+      beached = d.shoreX !== undefined;
+    if (!beached)
+      cy +=
+        Math.round(Math.sin(t * 0.77 + d.uid) * 0.6 * renderDensity) /
+        renderDensity;
+    art = salvageArt(d.shape, beached ? "beached" : "float");
+  } else if (item.kind === 3) {
+    const q = item.scrap;
+    art = salvageArt(q.shape, "wreck", 1, q.source);
+  } else if (item.kind === 0 && item.c.pile && !(item.c.fire > 0.015)) {
+    const q = item.c.pile;
+    art = salvageArt(q.shape, "pile", 1 + (q.more?.length ?? 0), q.source);
+  } else return false;
+  const u = Math.floor((x - cx + art.ax) * art.density),
+    v = Math.floor((y - cy + art.ay) * art.density),
+    W = art.canvas.width,
+    H = art.canvas.height;
+  // Include a generous margin covering nearest-neighbor sampling and
+  // fractional logical pixel alignment across supported zoom densities.
+  for (let j = v - 2; j <= v + 2; j++)
+    for (let i = u - 2; i <= u + 2; i++) {
+      if (
+        i >= 0 &&
+        i < W &&
+        j >= 0 &&
+        j < H &&
+        art.pixels[(j * W + i) * 4 + 3] >= 150
+      )
+        return false;
+    }
+  return true;
+}
 function spriteHit(item, x, y) {
   const dx = x - item.x,
     dy = y - item.y;
@@ -4024,6 +4142,7 @@ function spriteHit(item, x, y) {
     return false;
   if (item.kind === 2 && (Math.abs(dx) > 14 || dy < -15 || dy > 8))
     return false;
+  if (quickRejectSalvage(item, x, y)) return false;
   // Render exactly this sprite with the current scale/position into a tiny
   // isolated surface centered on the requested point. Transparent pixels
   // cannot win over a behind object. Wispy smoke and halos are not hit targets.

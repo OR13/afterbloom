@@ -264,6 +264,12 @@ function initializeHazards() {
     c.weeds = hazard(c.weeds);
     c.contamination = hazard(c.contamination);
     c.lastVisit ??= S.age;
+    if (c.trail) {
+      c.trail = dirs.map((_, i) =>
+        Number.isFinite(c.trail[i]) ? hazard(c.trail[i]) : 0,
+      );
+      if (!c.trail.some(Boolean)) delete c.trail;
+    }
     c.stormDamage ??= 0;
     c.coolUntil ??= 0;
     if (c.pile) {
@@ -447,6 +453,9 @@ function hazardStep(at) {
     c.contamination = hazard(
       old.cont + transfer + local - 0.00065 - (w.phase === "rain" ? 0.0004 : 0),
     );
+    // Traffic wear is measured on actual completed edges. Rain, storm
+    // runoff and ordinary weather gradually erase old footpaths.
+    decayTrail(c, w);
     const neglected = at - (c.lastVisit ?? at) > 45;
     const habitat = c.t === -1 ? 1 : condition(c.health) < 0.45 ? 0.4 : 0;
     const wet =
@@ -714,6 +723,39 @@ function migrateOccupancy() {
       else if (oldPhase === "work") b.phase = "out";
     }
   }
+}
+function decayTrail(c, weather) {
+  if (!c.trail) return 0;
+  const loss =
+    weather.phase === "storm"
+      ? 0.0024
+      : weather.phase === "rain"
+        ? 0.0016
+        : 0.0008;
+  c.trail = c.trail.map((v) => Math.max(0, hazard(v) - loss));
+  const strength = Math.max(...c.trail);
+  if (!strength) delete c.trail;
+  return strength;
+}
+function recordTraffic(from, to) {
+  if (!from || !to) return;
+  const i = dirs.findIndex(
+    ([dx, dy]) => to.x - from.x === dx && to.y - from.y === dy,
+  );
+  if (i < 0) return;
+  const a = deck(from.x, from.y),
+    z = deck(to.x, to.y);
+  if (!traversable(z) || !a || a.t !== -1 || a.site) return;
+  const j = (i + 2) % 4;
+  a.trail ??= [0, 0, 0, 0];
+  z.trail ??= [0, 0, 0, 0];
+  const wear = hazard(Math.max(a.trail[i] ?? 0, z.trail[j] ?? 0) + 0.14);
+  a.trail[i] = z.trail[j] = wear;
+}
+function trailVegetation(c, i) {
+  // Wear is local to the narrow travelled strip. Nearby weeds stay intact
+  // and the aggregate tile obstruction still needs actual clearing labor.
+  return hazard(c?.weeds) * (1 - 0.72 * hazard(c?.trail?.[i]));
 }
 function shore() {
   let slots = new Map();
@@ -2334,6 +2376,7 @@ function stepBot(b, dt) {
     if (Number.isInteger(b.x) && Number.isInteger(b.y))
       b.from = { x: b.x, y: b.y };
     if (dist <= step) {
+      recordTraffic(b.from, n);
       delete b.from;
       b.x = n.x;
       b.y = n.y;

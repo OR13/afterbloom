@@ -29,7 +29,10 @@ checks finite wreck-component custody from collapse through transport, heap,
 recovery and fire destruction. The art suite verifies the real procedural
 composite specimen masks, heap count changes, animation of birds/rats/moths
 and contextual wreck/pile alpha picks. Extended collision replays sample
-salvage conservation alongside routes.
+salvage conservation alongside routes. The traffic tests check exact
+completed cardinal crossings, save/resume, rainfall decay, blocked edges,
+reciprocal worn-strip rendering, wet-ground animation and conservative
+cached salvage-alpha rejection against the original raster picker.
 It captures matched and natural scene states at desktop and phone viewports,
 plus a real zoomed-in inspection view (not an enlarged screenshot).
 It also records deterministic early-game frames showing real offshore debris

@@ -14,7 +14,7 @@ Salvage belongs to different material families. Loose wreckage may immediately y
 
 The colony uses six resources: metal, plastic, acid, glass, alloy and circuits. Glass is recovered through processing. The alloy works and circuit press turn earlier materials into intermediate products. Later structures require increasingly layered recipes; for example, the control spire and tide station require glass, alloy and circuits rather than just the three base resources. Stock remains simulation state, not a player-facing counter.
 
-Robots build actual shoreline plates for new worksites and use existing available sites; they lay road lanes that speed travel. They use surplus resources to extend the island or, when necessary, construct new worksites. Blocked roads and failed deck alter routing; incomplete sites can be finished by another unit. The colony has a 120-tile limit and continues replacing redundant equipment when it cannot expand further.
+Robots build actual shoreline plates for new worksites and use existing available sites; they lay road lanes that speed travel. Repeated completed footfalls also leave persistent worn strips along real traversed edges. These muddy trails locally flatten vegetation and collect smaller puddles; rain and storms gradually erase abandoned tracks. They are not free constructed roads and confer no artificial travel or stock bonus. They use surplus resources to extend the island or, when necessary, construct new worksites. Blocked roads and failed deck alter routing; incomplete sites can be finished by another unit. The colony has a 120-tile limit and continues replacing redundant equipment when it cannot expand further.
 
 A colony with no viable route to shore and no way to recover gets stranded. The last scene stays available for inspection until restart. A quiet stretch of water alone never ends a run.
 
@@ -61,6 +61,9 @@ shapes (including damaged electronics, drums, twisted metal, tires and cables);
 heap size responds to remaining loads. Weathered dark soil and task lights
 separate the camp from the sea; small birds, rats and moths are cosmetic,
 seeded animations and never participate in simulation or resource accounting.
+Irregular rain-fed pools, moss, salt-stunted ferns and reeds, decomposing
+litter and fragmented embedded debris vary with actual terrain and neglect;
+operating lights reflect only in real puddle profiles.
 
 Earlier waste saves keep their simulation state and receive designs on first load. A restart creates a fresh sector palette, crew, industrial silhouettes, oil slicks and sunken wreckage. Rendering never consumes simulation randomness.
 
@@ -93,6 +96,9 @@ replacement, failed routes, terminal extinction, migration and reload. Run
 `node tests/salvage.cjs` for collapse-to-heap labor, exclusive component custody,
 finite yield, fire loss, and migration. `node tests/salvage-art.cjs` checks actual
 kit variants, animated wildlife, alpha picking and non-mutating rendering.
+`node tests/traffic.cjs` checks completed cardinal traffic, decay and save
+migration; `node tests/traffic-art.cjs` checks reciprocal visible tracks,
+animated wet-ground profiles and conservative cached alpha rejection.
 
 ## Playtest loop
 

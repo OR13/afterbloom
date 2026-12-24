@@ -468,3 +468,57 @@ that work proceeds as a separate iteration from this verified release.
 Short headless browser callback sample: old 111/113 desktop/phone callbacks
 per 2 seconds, new 117/118, all p95 16.8ms. Different natural states (42 vs
 45 tiles); cadence only, not actual game paint FPS or a physical device test.
+
+## Evolving wet ground and traffic trails (2026-12-23)
+
+The owner asked for more puddles, plant growth, decay, garbage, and robot
+activities that create paths through it. Repeated actual completed cardinal
+traversals now record symmetrical, bounded per-edge intensity (+0.14 per
+crossing, capped at one). Partial movement, idle, planned routes, diagonal
+movement or blocked destination cannot create wear. Weather and disuse fade
+trails; calm/rain/storm losses are 0.0008/0.0016/0.0024 per simulated second.
+The local canopy reduction along the narrow traveled strip doesn't magically
+clear the whole tile or create free road speed/material. Paid paved paths,
+physical obstructions, aggregate weed-clearing jobs, existing economy, and
+terminal states remain unchanged. A trial that adjusted the whole tile's
+weeds changed natural progression, so it was rejected. The retained local
+visual state preserves prior measured age, stock, placed/picked, hazards,
+jobs, and other preexisting outcome fields exactly across eight fixed
+3600-second sectors.
+
+The environment now uses coherent irregular wet ground profiles, shallow
+oily pools, small rain rings and glints from only nearby real lights; texture
+and geometry place moss beds, ferns, bent reeds, dead plant litter and
+embedded debris more densely in the neglected areas. Organic worn strips
+join at shared edges and bend/separate from the actual paid road system.
+Their appearance uses quantized visual intensity only for caching; the
+persisted simulation retains full precision. Ground vegetation and detail
+thin locally along the worn strip, not uniformly over the island. The
+salvage/wildlife/HUD-free atmosphere is preserved.
+
+Actual matched mature seed19 at age 1800 (51 tiles, four active robots,
+15 commissions, 139 pickups) was produced by the new simulation and rendered
+in both versions; previous rendering ignored trail metadata while the
+candidate shows it. Fresh seed1 age zero checked separately. Desktop,
+390px phone, and detail captures inspected. The independent measured
+three-sector art regression at age 1200 returned 25–26 visibly worn cells,
+48–50 reciprocal edge endpoints, 26–33 irregular puddle profiles, and
+eight distinct wet-only animation frames per sector, with zero blocked
+endpoints and unchanged saved simulation state. The four-sector measurement
+found 19–26 visible edge joins at 900 s (4–17 off-road) and 23–29 at 1800 s
+(3–13 off-road), zero invalid/asymmetric values. These are bounded measures,
+not guarantees of a unique layout.
+
+Performance: conservative cached-alpha rejection samples actual salvage
+sprite bytes; it only rejects a fully transparent neighborhood and retains
+the raster picker for every positive or borderline position. Compared
+206 such sample rejections across 3 real sectors to the original raster
+picker, no false negatives. Existing pointer tests still gate release.
+No paid Ollama calls.
+
+Combined release checks: all 16 browser suites passed. Eight extended
+natural collision runs maintained exact prior salvage outcome counts and
+zero solid/pending/diagonal conflicts; per-second finite wreck ownership
+remains conserved. Agent's short headless Chrome callback sample measured
+114 desktop and phone callbacks per two seconds, p95 16.8ms, not actual
+game paint FPS or physical phone benchmarking.
