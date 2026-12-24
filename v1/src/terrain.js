@@ -96,17 +96,40 @@ function lotLevel(c,cells,seed){
 export function foundationHeight(c,cells,seed){
  return c?lotLevel(c,cells,seed):0;
 }
+// The same continuous, asymmetric shore curve governs the actual
+// depression, spill rim, wet sediment and reed placement. Two broad
+// lobes plus smaller eroded indentations create channels and backwaters.
+function basinRadius(a,b){
+ return .88+.145*Math.cos(a*2+b.phase)+.125*Math.cos(a*3-b.phase*.73)+.074*Math.sin(a*5+b.phase*.61)+.045*Math.cos(a*7-b.phase);
+}
+function basinPoint(b,a,f=1){
+ const r=basinRadius(a,b)*f,u=Math.cos(a)*b.rx*r,v=Math.sin(a)*b.rz*r;
+ return [b.x+u*Math.cos(b.angle)-v*Math.sin(b.angle),b.z+u*Math.sin(b.angle)+v*Math.cos(b.angle)];
+}
 function basin(c,cells,seed){
  if(!c||c.t>=0||c.pile||c.site||c.born!==undefined||H(c.x,c.y,seed+887)>.94)return null;
- const r=rand(c.x,c.y,seed+981),angle=r()*TAU,rx=.60+r()*.26,rz=.43+r()*.24,phase=r()*TAU;
- // Prefer natural lee pockets at the shoulders, keeping primary traversal
- // lines open. Evaluate all four quadrants in the actual coarse relief.
+ const r=rand(c.x,c.y,seed+981),angle=r()*TAU,rx=.67+r()*.28,rz=.47+r()*.26,phase=r()*TAU;
+ // Prefer natural lee pockets, while keeping real access lines open.
+ // Rotate long shallow lees and narrower elongated drainage pockets by seed.
  let best=null;
  for(const sx of [-1,1])for(const sz of [-1,1]){
-   const x=c.x*TILE+sx*(.94+r()*.14),z=c.y*TILE+sz*(.94+r()*.14);
+   const x=c.x*TILE+sx*(.91+r()*.12),z=c.y*TILE+sz*(.91+r()*.12);
+   const b={x,z,angle,rx,rz,phase};
+   // Only the actual water rim stays clear of the nominal lot boundary;
+   // its dry sediment and irregular bank feather beyond it. This avoids
+   // overlapping different water levels or severing a pool at a tile edge.
+   let extent=0;
+   for(let i=0;i<32;i++){const [X,Z]=basinPoint(b,i*TAU/32,1.15);extent=Math.max(extent,Math.abs(X-c.x*TILE),Math.abs(Z-c.y*TILE));}
+   const allowance=1.94-Math.max(Math.abs(x-c.x*TILE),Math.abs(z-c.y*TILE));
+   const scale=Math.min(1,allowance/Math.max(.001,extent-Math.max(Math.abs(x-c.x*TILE),Math.abs(z-c.y*TILE))));
+   b.rx*=scale;b.rz*=scale;
    let rim=Infinity,crest=-Infinity;
-   for(let i=0;i<16;i++){const a=i*TAU/16,u=Math.cos(a)*rx*1.03,v=Math.sin(a)*rz*1.03,yy=landElevation(x+u*Math.cos(angle)-v*Math.sin(angle),z+u*Math.sin(angle)+v*Math.cos(angle),cells,seed);rim=Math.min(rim,yy);crest=Math.max(crest,yy);}
-   const score=(crest-rim)+r()*.095;if(!best||score<best.score)best={x,z,angle,rx,rz,phase,level:rim-.030,depth:.094+r()*.043,score};
+   for(let i=0;i<32;i++){
+    const [X,Z]=basinPoint(b,i*TAU/32,1.07),yy=landElevation(X,Z,cells,seed);
+    rim=Math.min(rim,yy);crest=Math.max(crest,yy);
+   }
+   const score=(crest-rim)+r()*.095;
+   if(!best||score<best.score)best={...b,level:rim-.025,depth:.125+r()*.055,score};
  }
  return best.score>.79?null:best;
 }
@@ -116,7 +139,7 @@ function getBasin(c,cells,seed){if(!c)return null;let rec=basinCache.get(cells);
 }
 function basinDist(x,z,b){
  if(!b)return 9;const u=x-b.x,v=z-b.z,p=(Math.cos(b.angle)*u+Math.sin(b.angle)*v)/b.rx,q=(-Math.sin(b.angle)*u+Math.cos(b.angle)*v)/b.rz,a=Math.atan2(q,p);
- return Math.hypot(p,q)/(.91+.10*Math.cos(a*3+b.phase)+.06*Math.sin(a*5-b.phase));
+ return Math.hypot(p,q)/basinRadius(a,b);
 }
 const roadCache=new WeakMap();
 function roadsFor(c,cells,seed){if(!c)return [];let rec=roadCache.get(cells);if(!rec||rec.seed!==seed){rec={seed,m:new Map()};roadCache.set(cells,rec);}
@@ -226,17 +249,29 @@ function yAt(x,z,cells,seed){
  // Rounded maritime hills and shallow eroded ditches among the paths,
  // rather than a narrow ridge function that builds near-vertical wedges.
  const hump=smooth((knoll-.29)/.52)*smooth((1-Math.abs(cut-.57)*2.25))*1.30;
- const ditch=smooth((.39-erosion)/.31)*.25;
+ const runoff=noise(x*.14+1.25*noise(z*.08,x*.105,seed+155),z*.145,seed+86641);
+ const cutChannel=(1-smooth(Math.abs(runoff-.50)/.125))*(.10+.16*noise(x*.19,z*.19,seed+62041));
+ const ditch=Math.max(smooth((.39-erosion)/.31)*.22,cutChannel);
  const ridge=(hump-ditch)*(1-.72*track);
  const main=landElevation(x,z,cells,seed)+ridge*(.56+.44*smooth(coastInteriorDistance(x,z,cells)/4)),micro=(a-.5)*.095+(b-.5)*.035+shoulder*(.04+.12*broad);
  let y=main+micro*(1-.85*track)-rut*.056+landfillRelief(x,z,cells,seed,controls);
  // Each puddle's concave bed and its level are independent of triangle
  // noise; gently taper back to the true hillside beyond the rim.
- const patch=getBasin(c,cells,seed),dist=basinDist(x,z,patch);
- if(patch&&dist<1.64){
-   let bed=patch.level-patch.depth*(1-smooth(dist))+.075*smooth((dist-.80)/.48);
-   const edge=2-Math.max(Math.abs(x-c.x*TILE),Math.abs(z-c.y*TILE));const blend=(1-smooth((dist-1.03)/.61))*smooth(edge/.30);y=mix(y,bed,blend);
+ // Blend the banks from any nearby basin; the edge is the physical
+ // concave erosion profile, not the square of the nominal plate.
+ let patch=null,dist=9,bedSum=0,bedWeight=0,bestBlend=0;
+ for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++){
+  const bb=getBasin(get(cells,i,j),cells,seed);if(!bb)continue;
+  const d=basinDist(x,z,bb);if(d<dist){patch=bb;dist=d;}
+  if(d>=1.92)continue;
+  const shoulder=1-smooth((d-.82)/1.10),weight=shoulder*shoulder;
+  // The lowest part is uneven silt with a shallow shelf near the edge.
+  // Outer rim rises above spill elevation even when natural hill is low.
+  const silt=(noise(x*3.4+bb.phase,z*3.4,seed+57311)-.5)*.035*(1-smooth(d)),
+    bed=bb.level-bb.depth*(1-smooth(d))+.065*smooth((d-.79)/.50)+silt;
+  bedSum+=bed*weight;bedWeight+=weight;bestBlend=Math.max(bestBlend,shoulder);
  }
+ if(bedWeight>0)y=mix(y,bedSum/bedWeight,bestBlend);
  // Buildings are level across their complete 3.47m footprint; ramps fan
  // out into neighboring terrain for another metre. At a joint the nearest
  // two platforms blend, without creating an invisible step in adjacent lanes.
@@ -948,16 +983,21 @@ function terrainTone(x,z,seed,c,roads,b){
  const reach=accessDistance(x,z,c,roads),slopepatch=noise(x*.105+8.6,z*.105-5.2,seed+91307),strata=noise(x*.31+3.5,z*.31-11.6,seed+27839),fine=noise(x*1.26,z*1.26,seed+931);
  const green=smooth((slopepatch*.58+strata*.28+fine*.14-.30)/.42)*(.48+.48*(c.weeds||0))*(1-road)*(1-clamp(wet*.22))*(1-char),stone=smooth((s*.52+s2*.29+(1-deposit)*.19-.46)/.38)*(1-green*.85)*(1-road*.90);
  const oldLane=c.road||c.t>=0?.38:0,open=(1-smooth((reach-.30)/.88))*oldLane,track=clamp(Math.max(open,road*1.24));
- const dark=wet*22+edgeMoist*8+dead*12+char*32,grit=(s3-.5)*12+(fine-.5)*5;
+ const dark=wet*19+edgeMoist*3+dead*12+char*32,grit=(s3-.5)*12+(fine-.5)*5;
  let red=88+18*stone-24*green+9*track,gr=83+18*stone+17*green-6*track,blue=70+24*stone-17*green-21*track;
- red+=deposit*8+acid*6-dark+grit-rut*9;gr+=deposit*2+acid*8-dark+grit-rut*10;blue+=wet*7-dark+grit-rut*11;
+ const silt=clamp(.35+.65*noise(x*1.8,z*1.8,seed+22817))*edgeMoist;
+ red+=deposit*8+acid*6-dark+grit-rut*9+7*silt;gr+=deposit*2+acid*8-dark+grit-rut*10+5*silt;blue+=wet*7-dark+grit-rut*11+4*silt;
  return rgb(red,gr,blue);
 }
-const landfillVertexCache=new WeakMap();
+const landfillVertexCache=new WeakMap(),basinWaterLevels=new WeakMap();
 export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  const x=c.x*TILE,z=c.y*TILE,R=rand(c.x,c.y,seed+913),deck=c.born!==undefined,ns=DIR.map(([dx,dz])=>get(cells,c.x+dx,c.y+dz));
  let support=supportCache.get(cells);if(!support||support.seed!==seed){support={seed,tiles:new Map()};supportCache.set(cells,support);}const shoulderSupport=[];support.tiles.set(c.x+','+c.y,shoulderSupport);
  const roads=roadsFor(c,cells,seed),b=getBasin(c,cells,seed),level=foundationHeight(c,cells,seed);
+ const basins=[];for(let j=c.y-1;j<=c.y+1;j++)for(let i=c.x-1;i<=c.x+1;i++){
+  const q=getBasin(get(cells,i,j),cells,seed);if(q)basins.push(q);
+ }
+ const wetBank=(X,Z)=>{let d=9,chosen=null;for(const p of basins){const q=basinDist(X,Z,p);if(q<d){d=q;chosen=p;}}return chosen;};
  const allShelters=(state?.wildlifeShelters??[]).filter(s=>s.entrance&&s.inside);
  const localShelters=allShelters.filter(s=>Math.abs(s.entrance.x*TILE-x)<3.2&&Math.abs(s.entrance.y*TILE-z)<3.2);
  const clearShelter=(u,v,margin=.47)=>localShelters.every(s=>shelterDistance(u,v,s)>margin);
@@ -975,7 +1015,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     const col=[72+patch*11+rust*23-char*26,72+patch*9-rust*11-char*29,65+patch*8-oxide*22-char*26];
     const dx=Math.abs(cx-x),dz=Math.abs(cz-z),rim=Math.hypot(Math.max(0,dx-1.55),Math.max(0,dz-1.55));
     const blend=smooth((rim-.16+(noise(cx*.7,cz*.7,seed+1122)-.5)*.15)/.76);
-    const earth=terrainTone(cx,cz,seed,c,roads,b),soil=[1,3,5].map(i=>parseInt(earth.slice(i,i+2),16));
+    const earth=terrainTone(cx,cz,seed,c,roads,wetBank(cx,cz)),soil=[1,3,5].map(i=>parseInt(earth.slice(i,i+2),16));
     B.tri(blend>.6?'soil':'metal',...tri,rgb(...col.map((v,i)=>mix(v,soil[i],blend))));
    }else{
     const [a,d,e]=tri,A=d.map((v,i)=>v-a[i]),D=e.map((v,i)=>v-a[i]),n=[A[1]*D[2]-A[2]*D[1],A[2]*D[0]-A[0]*D[2],A[0]*D[1]-A[1]*D[0]],steep=1-Math.abs(n[1])/(Math.hypot(...n)||1);
@@ -984,43 +1024,55 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     if(steep>.12&&!get(cells,Math.round(cx/TILE),Math.round(cz/TILE))&&nearestLot(cells,cx,cz).dist>.35){
      const mineral=noise(cx*.27,cz*.27,seed+8511),seam=noise(cx*.83+4.5,cz*.83-2.1,seed+14453),lichen=noise(cx*.17+7.2,cz*.17,seed+9021),v=79+mineral*30+(seam-.5)*18;
      B.tri('rock',...tri,rgb(v+lichen*8,v+lichen*4,v-lichen*7));
-    }else B.tri('soil',...tri,terrainTone(cx,cz,seed,c,roads,b));
+    }else B.tri('soil',...tri,terrainTone(cx,cz,seed,c,roads,wetBank(cx,cz)));
    }
   }
  }
  if(c.t<0&&!c.pile)drawTracks(B,groundTris,roads,seed,c,deck);
- // Puddle surfaces fill a small real depression; the local terrain can cut across
- // them at the edges, leaving disconnected damp pockets rather than perfect discs.
- if(b){
-   let brim=Infinity;for(let i=0;i<24;i++){
-    const a=i/24*TAU,u=Math.cos(a)*b.rx*1.05,v=Math.sin(a)*b.rz*1.05,X=b.x+u*Math.cos(b.angle)-v*Math.sin(b.angle),Z=b.z+u*Math.sin(b.angle)+v*Math.cos(b.angle);
-    brim=Math.min(brim,sampleTerrainHeight(X,Z,cells,seed));
+ // Pool levels derive from their irregular spill contours. Each group
+ // projects onto its actual triangulated support, including adjacent
+ // physical hexes. No decal, floating plane or extra material inventory.
+ const clip=(pts,signed)=>{const out=[];for(let i=0;i<pts.length;i++){
+   const p=pts[i],q=pts[(i+1)%pts.length],a=signed(p),d=signed(q);
+   if(a<=0)out.push(p);if((a<0)!=(d<0)){const t=clamp(a/(a-d));out.push(p.map((v,i)=>mix(v,q[i],t)));}
+ }return out;};
+ for(const q of basins){
+  let info=basinWaterLevels.get(q);
+  if(!info){
+   let brim=Infinity;for(let k=0;k<40;k++){const [X,Z]=basinPoint(q,k*TAU/40,1.10);brim=Math.min(brim,sampleTerrainHeight(X,Z,cells,seed));}
+   info={floor:sampleTerrainHeight(q.x,q.z,cells,seed),waterY:Math.min(brim-.009,q.level-.008)};
+   basinWaterLevels.set(q,info);
+  }
+  const {floor,waterY}=info;
+  if(waterY<=floor+.012)continue;
+  for(const tri of groundTris){
+   if(!tri.some(p=>Math.abs(p[0]-q.x)<1.55&&Math.abs(p[2]-q.z)<1.55))continue;
+   const under=clip(clip(tri,p=>p[1]-waterY),p=>basinDist(p[0],p[2],q)-1.045);
+   if(under.length<3)continue;
+   const vertex=p=>[p[0],waterY+.0018,p[2]],
+     uv=p=>[clamp(waterY-p[1],0,.35),clamp(basinDist(p[0],p[2],q),0,1.1)];
+   for(let k=1;k<under.length-1;k++){
+     const p=under[0],r=under[k],s=under[k+1];
+     B.tri('wet',vertex(p),vertex(r),vertex(s),'#48473e',[uv(p),uv(r),uv(s)]);
    }
-   const floor=sampleTerrainHeight(b.x,b.z,cells,seed),waterY=Math.min(brim-.008,b.level-.008);
-   // Clip the water polygon to the actual terrain plane, and to the basin.
-   // There can be several pools after drainage. No flat painted decal above the ground.
-   const clip=(pts,signed)=>{const out=[];for(let i=0;i<pts.length;i++){
-     const p=pts[i],q=pts[(i+1)%pts.length],a=signed(p),d=signed(q);
-     if(a<=0)out.push(p);if((a<0)!=(d<0)){const t=clamp(a/(a-d));out.push(p.map((v,i)=>mix(v,q[i],t)));}
-   }return out;};
-   if(waterY>floor+.012)for(const tri of groundTris){
-    const near=tri.some(p=>basinDist(p[0],p[2],b)<1.16);if(!near)continue;
-    const under=clip(clip(tri,p=>p[1]-waterY),p=>basinDist(p[0],p[2],b)-1.08);
-    if(under.length>=3)B.poly('wet',under.map(p=>[p[0],waterY+.0015,p[2]]),'#454640');
-   }
+  }
  }
- // Damp rims collect short reeds and washed gravel. The water itself remains
- // a mesh clipped to the concave ground; nothing gets scattered over the pool.
+ // Irregular silt/debris margins: a few clumped pockets rather than a
+ // uniform halo of decorative stones or reeds. Follow exact slope, avoid
+ // the water and keep established crawler paths clear.
  if(b&&!deck){
-   const rr=rand(c.x,c.y,seed+77103);
-   for(let j=0;j<18;j++){
-    const a=TAU*j/18+rr()*.25,R=1.09+rr()*.19,u=Math.cos(a)*b.rx*R,v=Math.sin(a)*b.rz*R;
-    const X=b.x+u*Math.cos(b.angle)-v*Math.sin(b.angle),Z=b.z+u*Math.sin(b.angle)+v*Math.cos(b.angle);
-    if(Math.abs(X-x)>1.76||Math.abs(Z-z)>1.76||route(X,Z,roads)[0]>.28)continue;
-    const Y=sampleTerrainHeight(X,Z,cells,seed),m=.035+rr()*.07;
-    if(j%3===0)tuft(B,X,Y+.003,Z,rr,.15+(c.weeds||.03)*.55,true,false,damageTone(X,Z,seed,c).char);
-    else stone(B,X,Y-.012,Z,m*1.35,m*.33,m*.85,rr,choice(rr,PEBBLE),'detail');
+  const rr=rand(c.x,c.y,seed+77103);
+  for(let j=0;j<33;j++){
+   const a=TAU*j/33+rr()*.22,cluster=.34+.66*noise(b.x*.65+Math.cos(a)*1.9,b.z*.65+Math.sin(a)*1.9,seed+77491);
+   const d=1.08+rr()*.40,[X,Z]=basinPoint(b,a,d);
+   if(Math.abs(X-x)>1.92||Math.abs(Z-z)>1.92||route(X,Z,roads)[0]>.22||accessDistance(X,Z,c,roads)<.59||rr()>cluster)continue;
+   const Y=sampleTerrainHeight(X,Z,cells,seed),m=.035+rr()*.10,char=damageTone(X,Z,seed,c).char;
+   if(j%4===0&&char<.48)tuft(B,X,Y+.003,Z,rr,.25+(c.weeds||.03)*.45+cluster*.25,true,cluster>.60,char);
+   else if(j%3===0)stone(B,X,Y-.022,Z,m*1.5,m*.37,m*.76,rr,choice(rr,PEBBLE),'detail');
+   else {const ang=rr()*TAU,co=Math.cos(ang),si=Math.sin(ang),P=(u,v,h)=>{let U=X+u*co-v*si,V=Z+u*si+v*co;return[U,sampleTerrainHeight(U,V,cells,seed)+h,V];};
+    B.tri('detail',P(-m,-m*.48,.008),P(m*.70,-m*.24,.012),P(m*.24,m*.84,.010),choice(rr,['#6e7368','#575f59','#6b6252','#716450']));
    }
+  }
  }
  // Continuous maritime rock and shingle: altitude, slope and coherent
  // geologic strata determine material, not axial row labels. Exposed slopes

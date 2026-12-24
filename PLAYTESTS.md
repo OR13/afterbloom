@@ -1091,3 +1091,32 @@ callback p95 16.7–16.8ms at 1200/390/320; synchronous fresh-seed builds
 roughly 0.98–1.25s versus 0.84–1.08s on the preceding version, not handset
 performance. Actual matched day/night sensor, chase and overview views
 checked for visible terrain and console errors. No paid model calls.
+
+### V1: water-cut puddles and eroded banks
+
+Seeded asymmetric, lobed spill contours define real shallow terrain
+depressions, sinuous runoff cuts, broad eroded banks and irregular clumps
+of reeds, sediment and half-buried fragments. Neighboring physical hex
+batches use the same basin shapes and water levels; no static circular
+decals or invented resource. Basin water is clipped against the exact
+support triangles, with depth in metres supplied per mesh vertex.
+Shallow silt, cloudy reflected sky and actual rain ripples shade the
+liquid; dark night lighting and actual travel grade stay intact.
+Cached spill levels avoid repeatedly sampling shared basin edges.
+
+Six mixed plate fixtures: 2,816 emitted wet triangles, 48.60m² projected
+water, 6.88m² shallow (<2cm average triangle depth), 27.92m² deep (>4cm
+average), deepest 17.42cm, 2.22e-15m exact depth/support error, no water
+outside nominal land or below the triangulated bed; separate-depth pool
+interior overlap checks passed. Four
+fresh actual seed samples (19,25,777,101): water projection 11.58–14.93m²
+vs 9.06–12.58m² (15–28% more across paired seeds); shallow sediment
+1.84–2.18m², sampled water visible from above at 86–96% of tested deep
+triangles, real day/rain/night shader samples and no WebGL errors.
+Dense landfill projected/open-lot ratio remains 84.8–88.0%; finite heaps,
+worn routes, exact foundation and actual hauling preserved. 30-minute
+seeded colony evolution passed with zero invalid/diagonal movement.
+Matched Mac Chrome callback p95 16.7–16.8ms at 1200/390/320; fresh
+synchronous builds 1.00–1.53s compared with 0.97–1.20s preceding build in
+the test session, not a physical handset performance claim. No paid
+model calls.

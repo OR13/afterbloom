@@ -1,4 +1,4 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=blend1';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=watercut1';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -566,8 +566,8 @@ export function createWorld({scene,THREE,sim}){
  const wetClock={value:0},wetSky={value:new THREE.Color(0x674e3c)},wetStorm={value:0},wetDay={value:.5};
  mats.wet.onBeforeCompile=s=>{
   s.uniforms.wetClock=wetClock;s.uniforms.wetSky=wetSky;s.uniforms.wetStorm=wetStorm;s.uniforms.wetDay=wetDay;
-  s.vertexShader='varying vec3 basinPoint;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbasinPoint=(modelMatrix*vec4(position,1.)).xyz;');
-  s.fragmentShader=`uniform float wetClock;uniform vec3 wetSky;uniform float wetStorm;uniform float wetDay;varying vec3 basinPoint;
+  s.vertexShader='varying vec3 basinPoint; varying vec2 basinBed;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbasinPoint=(modelMatrix*vec4(position,1.)).xyz; basinBed=uv;');
+  s.fragmentShader=`uniform float wetClock;uniform vec3 wetSky;uniform float wetStorm;uniform float wetDay;varying vec3 basinPoint;varying vec2 basinBed;
   float waterHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float waterNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(waterHash(i),waterHash(i+vec2(1.,0.)),f.x),mix(waterHash(i+vec2(0.,1.)),waterHash(i+1.),f.x),f.y);}
   float rainRing(vec2 p,float off){
@@ -582,21 +582,31 @@ export function createWorld({scene,THREE,sim}){
     // angles, world-locked thin response rings in actual rain only.
     float v=abs(dot(normalize(normal),normalize(vViewPosition)));
     vec2 basin=basinPoint.xz;
-    float ripple=(rainRing(basin,0.)+rainRing(basin,2.66))*.5*wetStorm;
+    // The UV records actual depth above the terrain triangle and the
+    // shaped basin coordinate. Silt is visible at a shallow edge, while
+    // only liquid reflects sky and reacts to rain.
+    float depth=smoothstep(.003,.125,basinBed.x),liquid=smoothstep(.0005,.019,basinBed.x);
+    float ripple=(rainRing(basin,0.)+rainRing(basin,2.66))*.5*wetStorm*liquid;
     vec3 R=reflect(normalize(basinPoint-cameraPosition),normalize(vec3(.022*sin(basin.x*7.2+wetClock*.7),1.,.019*cos(basin.y*6.4-wetClock*.55))));
     vec2 scud=R.xz/max(.22,R.y+.18)*2.8+basin*.044+vec2(wetClock*.012,wetClock*.003);
     float cloud=waterNoise(scud)*.64+waterNoise(scud*2.7)*.26+waterNoise(scud*6.0)*.10;
     // Even at normal incidence muddy water reflects diffuse storm sky;
     // the old grazing-only blend made near puddles look like holes.
-    float f=mix(.055,.19,wetDay)+mix(.84,.61,wetDay)*pow(1.-v,3.2);
-    vec3 reflectedSky=max(wetSky,vec3(.096,.093,.088)*wetDay);
+    float f=mix(.055,.29,wetDay)+mix(.84,.53,wetDay)*pow(1.-v,3.2);
+    f*=mix(.58,1.,liquid);
+    vec3 reflectedSky=max(wetSky,vec3(.145,.140,.131)*wetDay);
     float cloudBand=smoothstep(.32,.67,cloud*.74+waterNoise(scud*.64+3.7)*.26);
     vec3 reflected=mix(reflectedSky*vec3(.36,.47,.58),reflectedSky*vec3(1.16,1.23,1.30),cloudBand)*(.74+wetDay*.26);
     // Variable reflection intensity follows the slanted cloud bank; isolated
     // rain glints emerge from the liquid surface, not from the mud around it.
     float shimmer=pow(clamp(.5+.5*sin(scud.x*7.1+scud.y*3.8+wetClock*.43),0.,1.),10.)*cloudBand;
     vec3 glint=vec3(.095,.11,.105)*(ripple*(.22+1.15*wetDay)+shimmer*(.03+.15*wetDay)*f);
-    outgoingLight=mix(outgoingLight*.31,reflected,f)+glint*.58;
+    float silt=waterNoise(basin*11.3)*.58+waterNoise(basin*29.)*.42;
+    vec3 muddy=outgoingLight*vec3(1.02,1.,.83)*(0.49+0.36*silt);
+    vec3 submerged=outgoingLight*vec3(.28,.36,.35);
+    vec3 bed=mix(muddy,submerged,depth);
+    float shallowFilm=(1.-smoothstep(.008,.045,basinBed.x))*smoothstep(.48,.80,silt);
+    outgoingLight=mix(bed,reflected,f)+glint*.58+vec3(.019,.016,.010)*shallowFilm*wetDay;
     #include <opaque_fragment>`);};
 
  mats.bulb=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,color:0xffe6b6,toneMapped:true});
