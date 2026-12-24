@@ -1120,3 +1120,35 @@ Matched Mac Chrome callback p95 16.7–16.8ms at 1200/390/320; fresh
 synchronous builds 1.00–1.53s compared with 0.97–1.20s preceding build in
 the test session, not a physical handset performance claim. No paid
 model calls.
+
+### V1: windward surf and sheltered coves
+
+The previous shader traced closed, cell-shaped foam and nearly uniform
+runup around rocks. Incoming windy packets now curve toward the real
+waterline, with bathymetry-weighted crest bands, varied wind-advected
+foam filaments, and an intermittent contact fringe. Upwind samples of
+the existing island distance texture attenuate waves in sheltered
+water. This is a visual approximation, not a fluid simulation; sea mesh,
+drift mechanics, hauling, coastline generation and saves are unchanged.
+Seabed shading stays anchored under moving water.
+
+The actual WebGL shader, rendered to an offscreen target with the actual
+terrain textures, was sampled for seeds 19, 25, 777 and 101. Mean coastal
+wash was 3.6–6.7 times stronger at independently selected open windward
+samples than sheltered samples in storm conditions; storm wash was
+2.3–3.2 times calm wash. 30.0–34.6% of near-shore samples changed by
+more than five 8-bit diagnostic levels over 1.1 seconds. Over 65,000
+far-water samples per island had zero shore wash (floating-object wakes
+disabled only for the diagnostic). No saved-state changes or WebGL
+errors. Matched actual overview/shore captures inspected in day, storm
+and night on two seeds; cellular white outlines replaced by broken
+crests and streaks, lee coves remain calmer, and distant water and night
+stay dark. Actual coast distance, grown shore, rain, sea daylight,
+seven seeded physical hauls, manual desktop/touch play and work, AUTO
+zoom, context recovery, 30-minute seeded evolution, v0 smoke and
+versioning checks passed.
+Landfill coverage and actual track clearing remained unchanged. Matched
+host Chrome 3-second frame callback p95 was 16.7ms at 1200/390/320 on
+both builds; fresh synchronous rebuilds 0.96–1.24s on candidate versus
+0.96–1.24s baseline in this session, not physical phone performance.
+No paid calls.

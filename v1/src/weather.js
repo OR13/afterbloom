@@ -248,34 +248,54 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // then moving broken foam sheets climb each irregular rock and cove.
         float bed=inBox?texture2D(bedHeight,su).r*14.-4.:-4.;
         float depth=max(.0,wp.y-bed),shoal=1.-smoothstep(.18,2.45,depth);
-        float spume=vnoise(vec2(along*.68,across*.55)-vec2(.34*t,.08*t));
-        float splinter=vnoise(vec2(along*2.3,across*3.7)+vec2(-.17*t,.09*t));
-        float laceField=vnoise(vec2(along*5.1,across*4.4)-vec2(.64*t,.24*t));
-        float lace=1.-smoothstep(.035,.18,abs(laceField-.49));
-        float tide=.50+.31*sin(along*.39-t*1.18+packet*2.)+.48*storm;
-        float run=max(.07,tide+.57*spume+.35*s);
-        float lip=1.-smoothstep(.055,.29+storm*.09,abs(shoreDist-run+splinter*.21));
-        float sp=shoreDist*3.5+t*1.95+1.6*spume+.8*sin(across*.68-t*.39);
-        float bands=pow(.5+.5*cos(sp),8.);
-        float shelter=vnoise(p*.65+vec2(-t*.10,t*.05));
-        float breakerGate=smoothstep(.26,.69,shelter+.18*cos(along*.49-t*1.2));
-        // Foam's leading lip and receding white lace leave open patches of
-        // water between wave runs; don't paint a single luminous contour.
-        float energy=.42+.33*storm+.11*day;
-        float wash=(lip*(.09+.91*smoothstep(.30,.71,spume))+.45*bands*(1.-smoothstep(.8,3.8,shoreDist))*smoothstep(.30,.73,spume))*energy;
-        wash+=.44*lace*(1.-smoothstep(.08,1.70+storm*.65,shoreDist))*smoothstep(.28,.67,spume);
-        wash+=.22*(1.-smoothstep(.04,.23,shoreDist))*(.5+.5*lace)*smoothstep(.20,.65,splinter);
-        wash*=.12+.88*breakerGate;
+        // Wave packets approach from the windward sea, curve toward
+        // the shallows and leave thin, advected streaks of residual foam.
+        // Sample the actual land silhouette upstream so the same storm
+        // makes rough headlands and quieter lee coves. No painted halo.
+        float islandDist=inBox?texture2D(island,su).r*16.:16.;
+        float exposure=1.;
+        if(inBox && shoreDist<4.49){
+          vec2 du=wind/tileBox.zw;
+          float upNear=texture2D(island,clamp(su-du*1.8,0.,1.)).r*16.;
+          float upFar=texture2D(island,clamp(su-du*4.8,0.,1.)).r*16.;
+          float facing=smoothstep(-.8,1.4,upNear-islandDist);
+          float openWater=smoothstep(.06,2.1,upFar);
+          exposure=.24+.76*(.26*facing+.74*openWater);
+        }
+        vec2 adv=p-wind*t*(.25+.38*storm);
+        float spume=vnoise(vec2(dot(adv,wind)*.68,dot(adv,side)*1.12));
+        // Fine stretched filaments: avoid contour-like closed noise cells.
+        float fa=dot(adv,wind),fb=dot(adv,side);
+        float warp=vnoise(adv*1.7+vec2(27.,19.));
+        float splinter=vnoise(vec2(fa*2.8+.7*warp,fb*8.4+2.1*warp+1.5*sin(fa*1.4+fb*.8)));
+        float fragments=vnoise(vec2(fa*6.1,fb*3.2)+14.);
+        float filament=smoothstep(.51,.79,splinter)*smoothstep(.30,.72,fragments);
+        float shoalPhase=shoreDist*1.20+min(depth,3.)*.52-along*.72+t*(1.86+.42*storm);
+        float inletNoise=vnoise(p*.56+vec2(14.,-5.));
+        float shoalCrest=pow(max(0.,cos(shoalPhase+inletNoise*3.6)),15.);
+        float incoming=pow(max(0.,sin(chop+.55*sin(across*.48))),9.);
+        // Steepening wave fronts are weighted toward surf depths; depth,
+        // incident swell and the textured actual rock line vary the runup.
+        float breakZone=(1.-smoothstep(1.1,3.5,shoreDist))*(.30+.70*shoal);
+        float group=.16+.84*smoothstep(.31,.72,packet*.55+.45*spume);
+        float broken=.08+.92*smoothstep(.29,.76,spume+.34*filament);
+        float surge=(.42+.58*smoothstep(-.23,.47,s));
+        float energy=(.33+.65*storm)*exposure;
+        float wash=energy*breakZone*group*(.82*shoalCrest+.33*incoming)*broken;
+        // Streaks trail the breaking crest and appear carried
+        // with the current; a slender intermittent contact fringe remains
+        // even in sheltered water. Nothing traces every rock at once.
+        float recede=smoothstep(-.55,.35,cos(shoalPhase-1.18+inletNoise*3.6));
+        wash+=energy*.68*filament*recede*breakZone*surge;
+        wash+=energy*.27*(1.-smoothstep(.07,.46,shoreDist))*broken*surge;
         float shallows=(1.-smoothstep(.28,4.1,shoreDist))*(.4+.6*shoal);
         vec3 shallowColor=mix(vec3(.009,.023,.022),vec3(.058,.14,.123),day);
-        // Pebbles and submerged ridges distort the underlying water color,
-        // with travelling caustic fragments only on shallow wet rock.
-        float bottom=clouds(p*.52+vec2(.05*t,-.04*t));
+        // Bottom detail stays anchored in the seabed, not the moving foam.
+        float bottom=clouds(p*.68);
         col=mix(col,shallowColor*(.58+.62*bottom)+col*.28,shallows*.86);
-        float ch=pow(max(0.,sin(chop)),15.);
-        float foamLine=ch*smoothstep(.44,.73,packet)*smoothstep(.16,.43,s+packet*.15);
+        float foamLine=incoming*smoothstep(.50,.78,packet)*smoothstep(.16,.43,s+packet*.15);
         float ridgeFoam=smoothstep(.40,.57,s)*(1.-smoothstep(.57,.66,s));
-        float crest=(foamLine*.44+ridgeFoam*.13)*(.17+.83*storm)*(.18+.82*lace);
+        float crest=(foamLine*.34+ridgeFoam*.10)*(.12+.88*storm)*(.12+.88*filament);
         // Actual floating objects contribute small broken standing wakes;
         // no extra objects or coast-independent white rectangles.
         for(int j=0;j<6;j++){
@@ -284,7 +304,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           float ring=(1.-smoothstep(.02,.15,abs(d-ob.z)));
           float trail=-dot(dd,lampDirs[j]),crossWake=abs(dot(dd,vec2(-lampDirs[j].y,lampDirs[j].x)));
           float wake=(1.-smoothstep(.03,.17,abs(crossWake-(.13+trail*.23))))*smoothstep(.06,.28,trail)*(1.-smoothstep(.50,1.65,trail));
-          wash+=ob.w*(ring*.30+wake*.18)*smoothstep(.39,.75,spume+.19*lace);
+          wash+=ob.w*(ring*.30+wake*.18)*smoothstep(.39,.75,spume+.19*filament);
         }
         vec3 foam=mix(vec3(.10,.135,.139),vec3(.53,.65,.64),day);
         foam*=.78+.22*splinter;
@@ -292,7 +312,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         col+=flash*vec3(.03,.042,.055)*fresnel;
         // The distant horizon dissolves in the sky but local bank fog is
         // integrated in world space below. Far water stays coherent.
-        float fromIsland=inBox?texture2D(island,su).r*16.:16.;
+        float fromIsland=islandDist;
         float marineDistance=smoothstep(2.8,8.,fromIsland);
         float fogFactor=1.-exp(-density*density*dist*dist);
         // Low maritime mist darkens and softens distant wave stripes.
@@ -323,14 +343,14 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         float flecks=smoothstep(.48,.79,rippleField)*(.38+.62*packetDetail);
         float longTrough=.91+.09*(.5+.5*cos(chop+3.2*spume));
         vec3 deepOverview=mix(vec3(.008,.019,.024),vec3(.034,.064,.078),day);
-        vec3 shoreOverview=mix(vec3(.014,.030,.029),vec3(.061,.107,.104),day);
+        vec3 shoreOverview=mix(vec3(.014,.030,.029),vec3(.049,.091,.093),day);
         vec3 overhead=mix(deepOverview,shoreOverview,shallows*.86);
         overhead*=longTrough*(.77+.23*rippleField+.30*packetDetail);
         overhead+=vec3(.035,.043,.045)*flecks*(.12+.34*day+.21*storm);
         overhead=mix(overhead,col*.42,.05+.09*storm);
         // Keep local whitecaps/wash legible even as the deep water goes
         // nearly black. No diffuse emissive rim painted around the island.
-        overhead=mix(overhead,foam*mix(.55,.85,daylightSea),clamp((wash+crest)*.77,0.,.76));
+        overhead=mix(overhead,foam*mix(.55,.85,daylightSea),clamp((wash+crest)*1.06,0.,.72));
         float aerial=mix(overview,smoothstep(.03,.78,overview),day*.8);
         outColor=mix(outColor,overhead*(.018+.982*localSea),aerial);
         gl_FragColor=vec4(outColor,1.);}`
