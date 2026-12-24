@@ -1,4 +1,4 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=watercut1';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=crag1';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -39,14 +39,16 @@ function materialDetail(THREE,kind){
     const crust=metal?clamp((a*.58+b*.3+c*.12-.53)*4):0;
     // Fracture planes form fine discontinuous seams in stone, with a
     // secondary offset layer and mineral grain, not identical round blobs.
-    const stratum=Math.abs(Math.sin((v+.11*(a-.5)+.05*(b-.5))*TAU*5));
+    const stratum=Math.abs(Math.sin((v+.12*(a-.5)+.075*(b-.5)+.027*(c-.5))*TAU*7));
     const breakLine=Math.abs(Math.sin((u+.075*(a-.5)+.09*noise(u*8,v*8,8,71))*TAU*3));
-    const fracture=stone?Math.max(clamp((.105-stratum)*8)*clamp((b-.25)*2),clamp((.075-breakLine)*7)*clamp((c-.41)*2.4)):0;
+    const fissure=stone?noise(u*24,v*24,24,91):0,vein=stone?noise(u*7,v*7,7,144):0;
+    const fracture=stone?Math.max(clamp((.14-stratum)*7)*clamp((b-.20)*2.3),clamp((.10-breakLine)*8)*clamp((c-.38)*2.4)):0;
+    const fleck=stone?clamp((fissure-.67)*2.3)*(grain*.54+.46):0;
     const val=metal?.91+grain*.05-crust*.24:
-      stone?.69+a*.18+b*.16+grit*.18-fracture*.24:.78+.09*b+grit*.18+.06*a-.08*wet;
-    rgb[o]=clamp(val+(metal?crust*.10:0))*255;rgb[o+1]=clamp(val-(metal?crust*.07:0))*255;rgb[o+2]=clamp(val-(metal?crust*.15:0))*255;rgb[o+3]=255;
+      stone?.58+a*.20+b*.16+grit*.16-fissure*.06-fracture*.32+fleck*.13:.78+.09*b+grit*.18+.06*a-.08*wet;
+    rgb[o]=clamp(val+(metal?crust*.10:stone?(vein-.5)*.075:0))*255;rgb[o+1]=clamp(val-(metal?crust*.07:stone?(vein-.5)*.025:0))*255;rgb[o+2]=clamp(val-(metal?crust*.15:stone?(vein-.5)*.07:0))*255;rgb[o+3]=255;
     orm[o]=255;orm[o+1]=(metal?.54+crust*.4:stone?.77+.14*b:.73+.19*b-.12*wet)*255;orm[o+2]=(metal?.52*(1-crust):.03)*255;orm[o+3]=255;
-    heights[i]=(metal?(b*.12+grain*.09+crust*.45+bar):((b*.6+c*.37+grain*.08+grit-fracture*.46)*(1-.65*wet)));
+    heights[i]=(metal?(b*.12+grain*.09+crust*.45+bar):((b*.6+c*.37+grain*.08+grit-fracture*.66+(stone?fleck*.18:0))*(1-.65*wet)));
   }
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(y*n+x)*4,dx=heights[y*n+(x+1)%n]-heights[y*n+(x+n-1)%n],dy=heights[((y+1)%n)*n+x]-heights[((y+n-1)%n)*n+x],v=unit([-dx*1.3,-dy*1.3,1]);for(let j=0;j<3;j++)normals[i+j]=Math.round((.5+.5*v[j])*255);normals[i+3]=255;}
   function tex(data,srgb=false){const t=new THREE.DataTexture(data,n,n);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.NearestFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=4;t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.needsUpdate=true;return t;}
@@ -56,12 +58,18 @@ function makeBatches(THREE,materials,colorCache){
  const buckets=new Map();
  const chan=(v)=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
  function color(s){if(Array.isArray(s))return s;if(colorCache.has(s))return colorCache.get(s);let a=String(s||'#707573').replace('#','');if(a.length===3)a=a.split('').map(x=>x+x).join('');const alpha=a.length===8?parseInt(a.slice(6),16)/255:1;let rgb=[0,2,4].map((k)=>{const v=parseInt(a.slice(k,k+2),16)/255;return chan(Number.isFinite(v)?mix(.32,v,alpha):.38);});colorCache.set(s,rgb);return rgb;}
- function tri(k,p,q,r,col,at=null){
+ function tri(k,p,q,r,col,at=null,surface=null){
    const n=unit(cross(sub(q,p),sub(r,p)));if(!Number.isFinite(n[0])||Math.hypot(...n)<.5)return;
    let b=buckets.get(k);if(!b)buckets.set(k,b={p:[],n:[],c:[],uv:[]});const C=color(col);
    let axis=Math.abs(n[1])>.57?1:Math.abs(n[0])>Math.abs(n[2])?0:2;
    const sf=k==='soil'?.31:k==='rock'?.43:k==='landfill'?.77:.85;
-   let i=0;for(const a of [p,q,r]){b.p.push(...a);b.n.push(...n);b.c.push(...C);b.uv.push(...(at?at[i++]:axis===1?[a[0]*sf,a[2]*sf]:axis===0?[a[2]*sf,a[1]*sf]:[a[0]*sf,a[1]*sf]));}
+   let i=0;for(const a of [p,q,r]){
+     b.p.push(...a);
+     b.n.push(...(surface?.normals?.[i]??n));
+     b.c.push(...(surface?.tones?color(surface.tones[i]):C));
+     b.uv.push(...(at?at[i]:axis===1?[a[0]*sf,a[2]*sf]:axis===0?[a[2]*sf,a[1]*sf]:[a[0]*sf,a[1]*sf]));
+     i++;
+   }
  }
  const poly=(k,pts,c)=>{for(let i=1;i<pts.length-1;i++)tri(k,pts[0],pts[i],pts[i+1],c);};
  function box(k,x,y,z,w,h,d,c){const X=x+w,Y=y+h,Z=z+d,a=[x,y,z],b=[X,y,z],e=[x,Y,z],f=[X,Y,z],g=[X,Y,Z],v=[X,y,Z],u=[x,y,Z],s=[x,Y,Z];for(const face of [[a,e,f,b],[u,v,g,s],[a,u,s,e],[b,f,g,v],[e,s,g,f],[a,b,v,u]])poly(k,face,c);}

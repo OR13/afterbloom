@@ -1152,3 +1152,41 @@ host Chrome 3-second frame callback p95 was 16.7ms at 1200/390/320 on
 both builds; fresh synchronous rebuilds 0.96–1.24s on candidate versus
 0.96–1.24s baseline in this session, not physical phone performance.
 No paid calls.
+
+### V1: weathered, bevelled coastal rock
+
+The irregular coastal outcrops retain their anchored four-rim structure
+but each radial corner is chamfered, outward normals are blended across
+nearby faces (not across severe fracture edges), and pigment/UVs are
+continuous at shared vertices. Geometry, not a painted decal, softens
+the visible outline. Muted geological bands, damp intertidal stains,
+mineral grains, lichen, salt traces and fine cracks replace flat angular
+faces with disjoint texture axes. A sparse independent seed places
+rooted scrub and tiny exhausted scrap fragments among the dry rock
+crevices without reserving new logical lots or changing inventory.
+Existing procedural outcrop placement, coast and terrain seed, roads,
+shore heights, water model and finite resource mechanics remain intact.
+Every revised outcrop facet is indexed for physical apron support.
+
+Four mixed layout seeds: 17,654–24,892 actual emitted bevel facets,
+44.2–44.6% of emitted vertex normals differ measurably from their face
+normal (cosine <.995); minimum face/vertex-normal dot .9417, no
+disagreement in pigments or UVs at shared vertices. The actual apron
+support was at or above every sampled facet centroid, exact for
+9,899–12,461 per seed with others overlapped by rock/terrain. Intertidal
+vertex color mean 65–67 versus dry rock 89–93 (8-bit RGB average).
+The actual four fresh island renders retained the previous dense
+landfill projection (84.8–88.0% summed projected/open nominal lot area,
+not unique coverage) with ~3–4% additional total triangles. Actual
+matched captures of shore/overview and sensor/chase in day/rain/night
+retain the low light, weather and recognizable salvage. No paid calls.
+Matched host Chrome 3-second frame callbacks: p95 16.7–16.8ms at
+1200/390/320 on both versions; synchronous fresh builds 1.09–1.34s
+versus .98–1.21s baseline in this session. Physical handsets untested.
+All local terrain, 240 closed coast contours, shore distance,
+landfill seam/water/coverage, track clearing, surf exposure, grown coast,
+seven physical haul seeds, 18-role geometry, sea-day and local fog,
+wildlife shelters, desktop/touch play and work, AUTO zoom, WebGL
+context restoration, and 30-minute seeded evolution passed.
+
+V0 smoke and root versioning checks also passed, unchanged v0 files.

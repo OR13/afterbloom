@@ -531,8 +531,8 @@ function indexApron(cells,seed,tri){
 // for off-grid cargo/rope support. No detached decorative boulders hover.
 function crag(B,x,z,rx,rz,rise,angle,r,cells,seed){
  const n=10+Math.floor(r()*4),phase=r()*TAU,A=[],M=[],U=[],T=[],tones=['#716c60','#747368','#62675f','#69645a','#7b7262','#595e57'];
- const center=hexSample(x,z,cells,seed)??-2.65,co=Math.cos(angle),si=Math.sin(angle);
- const pos=(u,v,lift)=>{const X=x+co*u-si*v,Z=z+si*u+co*v;return [X,(hexSample(X,Z,cells,seed)??-2.65)+lift,Z];};
+ const center=hexSample(x,z,cells,seed)??-2.65,co=Math.cos(angle),si=Math.sin(angle),lifts=new Map();
+ const pos=(u,v,lift)=>{const X=x+co*u-si*v,Z=z+si*u+co*v,p=[X,(hexSample(X,Z,cells,seed)??-2.65)+lift,Z];lifts.set(p,lift);return p;};
  for(let k=0;k<n;k++){
   const a=phase+k*TAU/n,f=.78+.22*r(),u=Math.cos(a)*rx*f,v=Math.sin(a)*rz*f;
   A.push(pos(u,v,-.10-rise*.12));
@@ -540,14 +540,65 @@ function crag(B,x,z,rx,rz,rise,angle,r,cells,seed){
   U.push(pos(u*(.60+.14*r())+.035*rx,v*(.58+.18*r()),rise*(.56+.19*r())));
   T.push(pos(u*(.31+.18*r())+.07*rx,v*(.30+.16*r()),rise*(.79+.15*r())));
  }
- const face=(p,q,v,tone)=>{B.tri('rock',p,q,v,tone);indexApron(cells,seed,[p,q,v]);};
- const cap=[x+.05*rx*co,center+rise*.96,z+.05*rx*si],base=choice(r,tones);
- for(let k=0;k<n;k++){
-  const j=(k+1)%n,side=k%3===0?choice(r,tones):base,tone=k%4===1?'#595e55':side;
-  face(A[k],A[j],M[j],side);face(A[k],M[j],M[k],side);
-  face(M[k],M[j],U[j],tone);face(M[k],U[j],U[k],side);
-  face(U[k],U[j],T[j],side);face(U[k],T[j],T[k],side);
-  face(T[k],T[j],cap,k%4===0?choice(r,tones):base);
+ // Chamfer the irregular radial corners; the four nested rims remain
+ // separate strata, but no longer have identical hard vertical edges.
+ // The foot is re-seated against the exact coast at both new points.
+ const chamfer=(ring,foot=false)=>ring.flatMap((p,k)=>[ring[(k+n-1)%n],ring[(k+1)%n]].map(q=>{
+   const t=.19,point=p.map((v,i)=>mix(v,q[i],t));
+   if(foot)point[1]=(hexSample(point[0],point[2],cells,seed)??-2.65)-.10-rise*.12;
+   lifts.set(point,foot?-.10-rise*.12:mix(lifts.get(p),lifts.get(q),t));
+   return point;
+ }));
+ const rings=[chamfer(A,true),chamfer(M),chamfer(U),chamfer(T)],count=n*2;
+ const cap=[x+.05*rx*co,center+rise*.96,z+.05*rx*si],base=choice(r,tones);lifts.set(cap,rise*.96);
+ // Retain the preceding generator's palette draws so adjacent outcrop and
+ // shingle placement remain deterministic, independent of vertex detail.
+ const hues=Array.from({length:n},(_,k)=>{const side=k%3===0?choice(r,tones):base;return k%4===0?choice(r,tones):side;});
+ const baseRGB=[1,3,5].map(i=>parseInt(base.slice(i,i+2),16)),hueRGB=hues.map(c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16))),faces=[];
+ const add=(p,q,v)=>faces.push([p,v,q]); // outward winding (Y-up)
+ for(let k=0;k<count;k++){
+  const j=(k+1)%count;
+  for(let l=0;l<3;l++){const L=rings[l],H=rings[l+1];add(L[k],L[j],H[j]);add(L[k],H[j],H[k]);}
+  add(rings[3][k],rings[3][j],cap);
+ }
+ const norm=(p,q,v)=>{const a=q.map((n,i)=>n-p[i]),b=v.map((n,i)=>n-p[i]);return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];};
+ const unit=v=>{const l=Math.hypot(...v)||1;return v.map(n=>n/l);};
+ const accum=new Map(),facets=[];
+ for(const f of faces){const raw=norm(...f);if(Math.hypot(...raw)<1e-9)continue;const normal=unit(raw);facets.push({f,normal});
+   for(const p of f){const old=accum.get(p)||[0,0,0];for(let i=0;i<3;i++)old[i]+=raw[i];accum.set(p,old);}
+ }
+ const appearance=new Map();
+ function look(p){
+  let a=appearance.get(p);if(a)return a;
+  const normal=unit(accum.get(p)||[0,1,0]),X=p[0],Y=p[1],Z=p[2];
+  const lift=lifts.get(p)??0;
+  // The same geological inclination across nearby rocks; salt, damp
+  // intertidal stains and lichen continue across chamfered faces.
+  const rockNoise=noise(X*.54+Y*.22,Z*.54-Y*.09,seed+6917),grain=noise(X*2.2+Y*.48,Z*2.2-Y*.67,seed+8621);
+  const warp=noise(X*.18,Z*.20,seed+7521)*.67;
+  const layer=Math.sin((Y+X*.16-Z*.105+warp)*7.6),vein=Math.pow(Math.max(0,layer),5);
+  const wet=1-smooth((Y+1.36+(rockNoise-.5)*.32)/1.12);
+  const moss=smooth((rockNoise*.68+grain*.32-.46)/.29)*smooth((Y+1.24)/.46)*(.24+.60*Math.max(0,normal[1]));
+  const salt=smooth((Y+1.59)/.46)*(1-smooth((Y+.42)/.74))*smooth((rockNoise-.50)/.34);
+  const yNorm=clamp(lift/Math.max(.20,rise)),variant=(rockNoise-.5)*18+(grain-.5)*7-vein*13+yNorm*7;
+  const dx=X-x,dz=Z-z,f=(((Math.atan2((-si*dx+co*dz)/rz,(co*dx+si*dz)/rx)-phase)/TAU*n)%n+n)%n,k=Math.floor(f);
+  const toneRGB=baseRGB.map((v,i)=>mix(v,mix(hueRGB[k][i],hueRGB[(k+1)%n][i],f-k),.26));
+  const dye=toneRGB.map((v,i)=>mix((v*.89+variant)*(1-wet*.29),[65,79,54][i],moss*.65)+salt*[7,9,6][i]);
+  // UVs project through one common tilted geological plane, instead of
+  // jumping between world axes at each individual triangle.
+  const uv=[(X*.86+Z*.51)*1.07,(Y*.88-X*.29+Z*.49)*1.07];
+  a={normal,tone:rgb(...dye),uv};appearance.set(p,a);return a;
+ }
+ for(const {f,normal} of facets){
+   const a=f.map(look),ns=a.map(o=>{
+     const d=o.normal.reduce((s,v,i)=>s+v*normal[i],0);
+     // Keep the sharper fracture edge rather than averaging a normal
+     // across a concave or nearly perpendicular step.
+     const w=.43*smooth((d-.04)/.72);
+     return unit(normal.map((v,i)=>mix(v,o.normal[i],w)));
+   });
+   B.tri('rock',...f,base,a.map(o=>o.uv),{normals:ns,tones:a.map(o=>o.tone)});
+   indexApron(cells,seed,f);
  }
 }
 export function sampleApronHeight(x,z,cells,seed){
@@ -1113,6 +1164,44 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     const u=X+(rr()-.5)*1.07,v=Z+(rr()-.5)*.97,y=hexSample(u,v,cells,seed),m=.045+Math.pow(rr(),1.75)*.19;
     if(y===null||y< -1.54||nearestLot(cells,u,v).dist<.8)continue;
     stone(B,u,y-.008,v,m*(1.08+rr()*.43),m*(.27+rr()*.32),m*(.70+rr()*.38),rr,choice(rr,['#77786b','#696e67','#828173','#626e69','#776d5d']),'rock');
+   }
+  }
+  // Scrub colonizes damp crevices between boulders and exhausted
+  // debris, well outside the reserved crawler lanes. Root on actual
+  // apron geometry (not a decorative layer above the water).
+  if(h.ring<=1&&Y>-.72&&gap>1.28){
+   const vegetation=rand(h.q,h.r,seed+882731),lichen=noise(X*.28+2,Z*.25,seed+7719);
+   if(lichen>.48&&vegetation()<.24+lichen*.36){
+    for(let k=0;k<3;k++){
+     const u=X+(vegetation()-.5)*.48,v=Z+(vegetation()-.5)*.51;
+     if(nearestLot(cells,u,v).dist<1.10)continue;
+     const y=sampleApronHeight(u,v,cells,seed);
+     if(y===null||y<-.53||y>Y+.62)continue;
+     tuft(B,u,y+.006,v,vegetation,.23+lichen*.18,true,false);
+    }
+   }
+  }
+  // Salt-washed pockets of small exhausted fragments gather in the
+  // crevices above the breaking wave line. Drape every fragment onto
+  // the emitted stone/soil support; skip steep faces and submerged
+  // points. They are surface litter, not new pickable resources.
+  if(h.ring<=2&&Y>-.45&&gap>1.12){
+   const strand=rand(h.q,h.r,seed+788931),patch=noise(X*.47+2,Z*.39,seed+9033);
+   const cluster=smooth((patch-.31)/.52);
+   if(strand()<.36+cluster*.51){
+    const count=2+Math.floor(cluster*7);
+    for(let k=0;k<count;k++){
+     const u=X+(strand()-.5)*.92,v=Z+(strand()-.5)*.83;
+     if(nearestLot(cells,u,v).dist<1.02)continue;
+     const m=.036+Math.pow(strand(),1.5)*.105,ang=strand()*TAU,cs=Math.cos(ang),sn=Math.sin(ang);
+     const pts=[[-1,-.42],[.42,-.66],[.91,.19],[-.35,.68]].map(([dx,dz])=>{
+      const x=u+(dx*cs-dz*sn)*m,z=v+(dx*sn+dz*cs)*m,y=sampleApronHeight(x,z,cells,seed);
+      return y===null?null:[x,y+.012+.005*strand(),z];
+     });
+     if(pts.some(p=>p===null||p[1]<-.48)||Math.max(...pts.map(p=>p[1]))-Math.min(...pts.map(p=>p[1]))>m*.98)continue;
+     const col=choice(strand,['#706951','#8b775c','#78796d','#54676b','#9c9b88','#675d50','#525851']);
+     B.poly('detail',pts,col);
+    }
    }
   }
   if(h.ring<=2&&Y>-.92&&gap>1.10&&rr()<.41){
