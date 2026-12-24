@@ -1,3 +1,4 @@
+import {coastlineSegments} from "./terrain.js?v=organic1";
 // The salvage bot's weather station. All space-dependent effects use metres (4 m / tile).
 // Film grain, optics and water on the lens are applied AFTER the lit 3-D world is drawn.
 const noise = `
@@ -24,7 +25,7 @@ float swell(vec2 p, float t) {
 
 // A filtered distance field to the union of generated land TILE FOOTPRINTS, not the
 // island centre. This keeps wash attached to inlets and to land the robots add later.
-function distanceField(THREE, land, world) {
+function distanceField(THREE, land, world, seed) {
   const places = land.map(c=>[c.x*4,c.y*4]);
   const minX=Math.min(0,...places.map(p=>p[0]))-12, minZ=Math.min(0,...places.map(p=>p[1]))-12;
   const spanX=Math.max(0,...places.map(p=>p[0]))+12-minX, spanZ=Math.max(0,...places.map(p=>p[1]))+12-minZ;
@@ -41,6 +42,36 @@ function distanceField(THREE, land, world) {
       const dx=Math.max(0,Math.abs(minX+(i+.5)*spanX/w-cx)-2);
       const dz=Math.max(0,Math.abs(minZ+(j+.5)*spanZ/h-cz)-2);
       const k=j*w+i, q=Math.min(255,Math.round(Math.sqrt(dx*dx+dz*dz)*255/8)); if(q<bytes[k])bytes[k]=q;
+    }
+  }
+  // The terrain's closed, seeded waterline curves replace the old
+  // union of square footprints. Scanline winding resolves concave coves
+  // and narrow peninsulas; finite-segment distances define the outer mask.
+  // The terrain and atmosphere are built from the same coordinates.
+  const contour=coastlineSegments(land,seed);
+  if(contour.length){
+    bytes.fill(255);
+    const px=spanX/w,pz=spanZ/h,reach=5.;
+    for(const {a,b} of contour){
+      const [ax,az]=a,[bx,bz]=b,vx=bx-ax,vz=bz-az,len=vx*vx+vz*vz;
+      if(len<1e-9)continue;
+      const x0=Math.max(0,Math.floor((Math.min(ax,bx)-reach-minX)/px)),x1=Math.min(w-1,Math.ceil((Math.max(ax,bx)+reach-minX)/px));
+      const z0=Math.max(0,Math.floor((Math.min(az,bz)-reach-minZ)/pz)),z1=Math.min(h-1,Math.ceil((Math.max(az,bz)+reach-minZ)/pz));
+      for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
+        const x=minX+(i+.5)*px-ax,z=minZ+(j+.5)*pz-az;
+        const f=Math.max(0,Math.min(1,(x*vx+z*vz)/len)),dx=x-f*vx,dz=z-f*vz;
+        const k=j*w+i,d2=dx*dx+dz*dz,prev=bytes[k]*8/255;
+        if(d2<prev*prev)bytes[k]=Math.round(Math.sqrt(d2)*255/8);
+      }
+    }
+    for(let j=0;j<h;j++){
+      const z=minZ+(j+.5)*pz,cross=[];
+      for(const {a,b} of contour)if((a[1]>z)!==(b[1]>z))cross.push(a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1]));
+      cross.sort((a,b)=>a-b);
+      for(let k=0;k+1<cross.length;k+=2){
+        const start=Math.max(0,Math.ceil((cross[k]-minX)/px-.5)),end=Math.min(w-1,Math.floor((cross[k+1]-minX)/px-.5));
+        for(let i=start;i<=end;i++)bytes[j*w+i]=0;
+      }
     }
   }
   // Resolve the actual intersection of rock/cliff/pile triangles at
@@ -90,7 +121,7 @@ function distanceField(THREE, land, world) {
     tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;return tex;
   };
   const box=new THREE.Vector4(minX,minZ,spanX,spanZ);
-  return {tex:texture(washBytes),islandTex:texture(bytes),heightTex:heightField(THREE,land,world,box),shoreSegments,box};
+  return {tex:texture(washBytes),islandTex:texture(bytes),heightTex:heightField(THREE,land,world,box),shoreSegments,contourSegments:contour.length,box};
 }
 // Matching terrain-height field for the optical volume: sea level outside,
 // actual support height inside each land footprint. Bilinear low-pass is
@@ -143,10 +174,14 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         float rim=max(0.,deck-clouds(q+vec2(-.21,.18)))+.3*scud;
         col+=rim*day*.052*vec3(1.,.72,.44)*(1.-storm*.50)*smoothstep(.008,.12,h);
         col+=flash*vec3(.20,.24,.31)*pow(max(dot(d,normalize(vec3(.6,.15,-.8))),0.),6.)*(.5+c);
+        // The far horizon is charcoal so the darkened water joins it
+        // without a hard black wall. The amber cloud deck is preserved.
+        vec3 marineHaze=haze*.31+vec3(.005,.007,.009);
+        col=mix(marineHaze,col,smoothstep(.005,.155,h)*.86+.14);
         gl_FragColor=vec4(col,1.);}`
   });
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat); sky.frustumCulled=false;sky.renderOrder=-100; group.add(sky);
-  let coast=distanceField(T,sim.state?.land??[],world), oldLand=sim.state?.land, oldN=oldLand?.length??0;
+  let coast=distanceField(T,sim.state?.land??[],world,sim.state?.art?.seed??sim.state?.seed??0), oldLand=sim.state?.land, oldN=oldLand?.length??0;
   const waterU={...u,shore:{value:coast.tex},island:{value:coast.islandTex},tileBox:{value:coast.box},wakes:{value:Array.from({length:6},()=>new T.Vector4(0,0,0,0))},lampDirs:{value:Array.from({length:6},()=>new T.Vector2(0,0))},lamps:{value:Array.from({length:4},()=>new T.Vector4())},lampTint:{value:Array.from({length:4},()=>new T.Color(0,0,0))}};
   const seaMat=new T.ShaderMaterial({uniforms:waterU,
     vertexShader:`varying vec3 wp; uniform float t,storm; ${wavelengths}
@@ -257,14 +292,25 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         col+=flash*vec3(.03,.042,.055)*fresnel;
         // The distant horizon dissolves in the sky but local bank fog is
         // integrated in world space below. Far water stays coherent.
+        float fromIsland=inBox?texture2D(island,su).r*8.:8.;
+        float marineDistance=smoothstep(2.8,8.,fromIsland);
         float fogFactor=1.-exp(-density*density*dist*dist);
-        vec3 outColor=mix(col,haze,fogFactor);
+        // Low maritime mist darkens and softens distant wave stripes.
+        // The first few metres of rock-adjacent water retain their detail;
+        // distant water fades into the same sooty horizon as the cloud deck.
+        vec3 marineHaze=haze*.31+vec3(.005,.007,.009);
+        float offshore=marineDistance*(1.-overview);
+        col=mix(col,col*.46+dark*.27,offshore*.76);
+        float maritime=offshore*(1.-exp(-max(0.,dist-3.)*.061));
+        vec3 outColor=mix(col,mix(haze,marineHaze,offshore),max(fogFactor,maritime*.91));
         // From the high autonomous overview, fog belongs to the
         // island and local coast. Darken water beyond its true edge
         // rather than blanketing the island with camera-distance haze.
-        float fromIsland=inBox?texture2D(island,su).r*8.:8.;
-        float localSea=1.-smoothstep(3.6,8.,fromIsland);
-        outColor=mix(outColor,outColor*(.32+.68*localSea),overview);
+        float fleck=vnoise(p*.35+vec2(seed,seed*.43))-.5;
+        float localSea=1.-smoothstep(.55,3.9,fromIsland+fleck*.56);
+        // At a high view the water itself stays almost black, with a thin,
+        // broken intertidal band reflecting only the dirty low cloud deck.
+        outColor=mix(outColor,outColor*(.045+.955*localSea)*vec3(.86,.82,.75),overview);
         gl_FragColor=vec4(outColor,1.);}`
   });
   const plane=new T.PlaneGeometry(288,288,144,144); plane.rotateX(-Math.PI/2);
@@ -350,7 +396,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
       gl_Position=projectionMatrix*pos;}`,
     fragmentShader:`varying float a,pulse;uniform float day;
       void main(){vec2 p=gl_PointCoord-.5;float r=length(p*vec2(1.,1.73));float ring=exp(-pow((r-.30)*13.,2.));
-        float shards=(.35+.65*pow(abs(sin(atan(p.y,p.x)*4.+pulse)),6.));gl_FragColor=vec4(mix(vec3(.23,.36,.40),vec3(.55,.62,.59),day),a*ring*shards*.53);}`});
+        float shards=(.35+.65*pow(abs(sin(atan(p.y,p.x)*4.+pulse)),6.));gl_FragColor=vec4(mix(vec3(.23,.36,.40),vec3(.55,.62,.59),day),a*ring*shards*.27);}`});
   const impacts=new T.Points(makeImpacts(sim.state?.land??[]),impactMat);impacts.name='Ground rain / terrain contact';impacts.frustumCulled=false;impacts.renderOrder=6;group.add(impacts);
 
   const rt=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,stencilBuffer:false});
@@ -399,27 +445,32 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           // A dense, low cloud confined to the real island footprint and
           // immediate ocean perimeter. Upper decks remain visible from
           // an overhead view; no screen-relative slab or infinite sea mist.
-          float islandLocal=1.-smoothstep(1.8,7.3,islandDist+large*.7);
+          float islandLocal=1.-smoothstep(.18,2.85,islandDist+(large-.5)*.9);
+          // The sea is barely illuminated beyond the actual shore, not
+          // a continuous broad reflection of a screen-space fog colour.
+          float seawall=smoothstep(.05,2.35,islandDist);
+          islandLocal*=1.-seawall*.34;
           float layerY=terrain+.28+large*1.09+storm*.25;
           float bank=exp(-pow((w.y-layerY)/(.58+.55*storm),2.));
           float upper=exp(-pow((w.y-terrain-2.4-large*.7)/1.12,2.));
           float ragged=smoothstep(.27,.70,large*.70+scud*.30+storm*.08);
           float fade=smoothstep(.95,3.7,along);
-          float amount=(.054+.145*storm)*islandLocal*ragged*(bank+upper*.25)*fade*stepLen*(1.-overview*.29);
+          float amount=(.061+.15*storm)*islandLocal*ragged*(bank+upper*.25)*fade*stepLen*(1.-overview*.36);
           float alpha=1.-exp(-amount);
           vec3 cool=mix(vec3(.008,.014,.021),vec3(.065,.071,.068),day);
           // Sooty droplets scatter a subdued storm light, not a
           // feature-erasing grey wall in front of the nearby water.
           vec3 shade=mix(haze*(.58+.10*scud),cool,.31+.38*storm);
+          shade*=1.-seawall*(.52+.19*overview);
           // Inspection light scatters from droplets as a small, volumetric cone.
           vec3 delta=w-torchFrom;float len=length(delta);
           float cone=smoothstep(.66,.88,dot(delta/(len+.01),torchAim));
-          shade+=vec3(.19,.30,.33)*cone*torchPower*exp(-len*.25)*smoothstep(.8,2.0,len);
+          shade+=vec3(.19,.30,.33)*cone*torchPower*exp(-len*.30)*smoothstep(.8,2.0,len)*(1.-seawall*.85);
           // Two nearest practical lamps warm the suspended water without
           // glowing through the opaque surfaces (the ray ends on the depth buffer).
           for(int l=0;l<2;l++){
             vec3 lv=lampPos[l].xyz-w;float ld=dot(lv,lv);
-            shade+=lampTint[l]*lampPos[l].w*.11/(1.+ld*.46);
+            shade+=lampTint[l]*lampPos[l].w*.09/(1.+ld*.58)*(1.-seawall*.85);
           }
           radiance+=exp(-tau)*alpha*shade;tau+=amount;
         }
@@ -459,8 +510,9 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
           vec2 coord=(w.xz-groundBox.xy)/groundBox.zw;
           bool inside=all(greaterThanEqual(coord,vec2(0.)))&&all(lessThanEqual(coord,vec2(1.)));
           float d=inside?texture2D(islandTex,coord).r*8.:8.;
-          float hide=smoothstep(3.8,7.0,d)*overview;
-          c=mix(c,vec3(.0009,.0016,.0021),hide);
+          float driftNoise=vnoise(w.xz*.27+vec2(11.,-7.))-.5;
+          float hide=smoothstep(.72,4.15,d+driftNoise*.70)*overview;
+          c=mix(c,vec3(.00035,.00050,.00058),hide);
         }
         // Use display-space grain: black stays black without crushing the bot's midtones.
         gl_FragColor=vec4(c,1.);
@@ -512,7 +564,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
       if(topologyChanged){
         oldTopology=signature;
         coast.tex.dispose();coast.islandTex.dispose();coast.heightTex.dispose();
-        coast=distanceField(T,land,world);shoreBuilds++;heightBuilds++;
+        coast=distanceField(T,land,world,visualSeed);shoreBuilds++;heightBuilds++;
         waterU.shore.value=coast.tex;waterU.island.value=coast.islandTex;waterU.tileBox.value=coast.box;
         sensorU.groundTex.value=coast.heightTex;sensorU.islandTex.value=coast.islandTex;sensorU.groundBox.value=coast.box;
         spray.geometry.dispose();spray.geometry=makeSpray(land);
@@ -539,7 +591,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
       const d=f.d.drift;vec.set(f.x,f.z,.25+((f.d.shape??0)%5)*.045,d?.speed>0?.76:.35);
       if(d)dir.set(d.du??0,d.dv??0).normalize();else dir.set(.82,.57).normalize();
     }
-    if(clock<lastLight||clock-lastLight>.7){lastLight=clock;lamps=[];scene.traverse(o=>{if(o.isPointLight&&o.visible&&o.intensity>.02)lamps.push(o);if(o.isSpotLight&&o.visible)torch=o;});
+    if(clock<lastLight||clock-lastLight>.7){lastLight=clock;lamps=[];torch=null;scene.traverse(o=>{if((o.isPointLight||o.isSpotLight&&o.userData.practicalLamp===true)&&o.name!=='Unit inspection lamp'&&o.visible&&o.intensity>.02)lamps.push(o);if(o.isSpotLight&&o.name==='Unit inspection lamp'&&o.visible)torch=o;});
       lamps.sort((a,b)=>a.getWorldPosition(new T.Vector3()).distanceToSquared(camera.position)-b.getWorldPosition(new T.Vector3()).distanceToSquared(camera.position));}
     for(let i=0;i<4;i++){const L=lamps[i], vec=waterU.lamps.value[i];if(!L){vec.w=0;continue;}
       L.getWorldPosition(loc);vec.set(loc.x,loc.y,loc.z,L.visible?Math.min(14,L.intensity)*.17:0);waterU.lampTint.value[i].copy(L.color);}
@@ -551,7 +603,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
     const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
     rt.setSize(w,h);sprayU.screenH.value=h;impactU.screenH.value=h;sensorU.px.value.set(1/w,1/h);sensorU.aspect.value=width/Math.max(1,height);
   }
-  return {update,resize,get diagnostics(){return {storm:stormAmt,rain:rainAmt,fogDensity:fog.density,depth:!!rt.depthTexture?.isDepthTexture,impacts:impacts.geometry.attributes.position.count,seed:u.seed.value,hasHeightField:!!coast.heightTex,shoreSegments:coast.shoreSegments,shoreBuilds,heightBuilds,localFog:!!coast.islandTex,overview:u.overview.value,wakes:waterU.wakes.value.filter(v=>v.w>0).length};},render(){
+  return {update,resize,get diagnostics(){return {storm:stormAmt,rain:rainAmt,fogDensity:fog.density,depth:!!rt.depthTexture?.isDepthTexture,impacts:impacts.geometry.attributes.position.count,seed:u.seed.value,hasHeightField:!!coast.heightTex,shoreSegments:coast.shoreSegments,contourSegments:coast.contourSegments,shoreBuilds,heightBuilds,localFog:!!coast.islandTex,overview:u.overview.value,wakes:waterU.wakes.value.filter(v=>v.w>0).length};},render(){
     renderer.setRenderTarget(rt);renderer.render(scene,camera);sensorU.inverseProjection.value.copy(camera.projectionMatrixInverse);sensorU.viewToWorld.value.copy(camera.matrixWorld);renderer.setRenderTarget(null);renderer.render(post,ortho);
   },dispose(){scene.remove(group);if(scene.fog===fog)scene.fog=oldFog;if(scene.background===fog.color)scene.background=oldBackground;
     for(const obj of [sky,water,rain,spray,impacts,pane]){obj.geometry.dispose();obj.material.dispose();}coast.tex.dispose();coast.islandTex.dispose();coast.heightTex.dispose();rt.dispose();}};

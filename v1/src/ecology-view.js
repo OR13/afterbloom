@@ -5,7 +5,7 @@
 import {mergeGeometries} from '../vendor/three/BufferGeometryUtils.js';
 const T=4, TAU=Math.PI*2, clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n));
 function identityHash(id){let s=2166136261;for(const c of String(id)){s=Math.imul(s^c.charCodeAt(0),16777619);}return (s>>>0)/4294967296;}
-export function createEcologyView({THREE,parent,sim,surfaceHeight}){
+export function createEcologyView({THREE,parent,sim,surfaceHeight,groundHeight=surfaceHeight}){
  const group=new THREE.Group();group.name='Persistent ecology';parent.add(group);
  const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.79,metalness:0,flatShading:true,side:THREE.DoubleSide});
  const Y=new THREE.Vector3(0,1,0),rootPose=new THREE.Object3D(),partPose=new THREE.Object3D(),matrix=new THREE.Matrix4();
@@ -67,11 +67,21 @@ export function createEcologyView({THREE,parent,sim,surfaceHeight}){
   const S=sim.state;if(!S)return;
   for(const a of S.wildlife||[]){
    if(a.consumedAt!==undefined)continue;
-   const x=a.x*T,z=a.y*T,ground=supported(x,z),yaw=Math.atan2(-(a.dx||0),-(a.dy||0)),hash=identityHash(a.id),dead=a.state==="dead",phase=a.phase||0;
+   const x=a.x*T,z=a.y*T,yaw=Math.atan2(-(a.dx||0),-(a.dy||0)),hash=identityHash(a.id),dead=a.state==="dead",phase=a.phase||0;
+   const den=a.shelterId&&S.wildlifeShelters?.find(d=>d.id===a.shelterId),entering=a.denPhase==='entry'||a.denPhase==='inside',exiting=a.denPhase==='exit'||a.denPhase==='depart',inside=a.denPhase==='hidden';
+   const tunnel=den&&(a.denPhase!=='approach'||Math.hypot(a.x-den.node.x,a.y-den.node.y)<.23);
+   // Crawler support includes the rigid sheet roof; an inhabitant uses the
+   // underlying triangulated soil, so its body actually passes beneath it.
+   const ground=tunnel?groundHeight(x,z):supported(x,z);
+   // Actual bodies remain instantiated while they use solid shelters. Duck
+   // only on approach to the low entrance; the sheet roof provides occlusion.
+   const duck=den&&a.denPhase!=='approach'?(inside||a.denPhase==='inside'||a.denPhase==='exit'?1:clamp(1-Math.hypot(a.x-den.entrance.x,a.y-den.entrance.y)/.20)):0;
+
    if(a.kind==='rat'){
-    const scale=.92+hash*.32,walking=!dead&&(a.state==='travel'||a.state==='flee')&&a.path?.length,gait=phase*TAU*13;
+    const scale=.92+hash*.32,walking=!dead&&((a.state==='travel'||a.state==='flee')&&a.path?.length||entering||exiting),gait=phase*TAU*13;
     setRoot(x,ground+(walking?.009*Math.abs(Math.sin(gait)):0),z,yaw,scale,0,dead?.99:0);
-    put(rats);state.rat++;state.rendered.push({id:a.id,kind:a.kind,x,y:rootPose.position.y,z,state:a.state});
+    if(duck){rootPose.scale.y*=1-.21*duck;rootPose.updateMatrix();}
+    put(rats);state.rat++;state.rendered.push({id:a.id,kind:a.kind,x,y:rootPose.position.y,z,state:a.state,shelterId:a.shelterId,denPhase:a.denPhase});
     for(const side of [-1,1])for(const fore of [-1,1]){
      const f=walking?Math.sin(gait+(side===fore?0:Math.PI)):0;
      put(legs,pose({x:side*.061,y:.083+(walking?.013*Math.max(0,f):0),z:fore*.102,rx:f*.57}));
@@ -93,10 +103,11 @@ export function createEcologyView({THREE,parent,sim,surfaceHeight}){
      put(m,pose({x:side*.044,y:.20,z:-.005,rz:side*(fly?flap*.73:-.35),ry:side*(fly?.06:-.88),sx:fly?1:.56,sz:fly?1:.73}));
     }
    }else if(a.kind==='insect'){
-    const resting=a.state==='shelter',flight=!dead&&!resting,altitude=dead?ground+.01+Math.max(0,1-(age-(a.deathAt??age))/.35)*(a.z||0)*.21:ground+(resting?.12:Math.max(.16,(a.z||0)*.23));
-    setRoot(x,altitude,z,yaw,1.1+hash*.42,0,dead?.8:0);put(insects);state.insect++;state.rendered.push({id:a.id,kind:a.kind,x,y:altitude,z,state:a.state});
+    const resting=a.state==='shelter'||inside,flight=!dead&&!resting&&!entering&&!exiting,denGround=entering||inside||exiting;
+    const altitude=dead?ground+.01+Math.max(0,1-(age-(a.deathAt??age))/.35)*(a.z||0)*.21:ground+(denGround?.013+(a.z||0)*.23:resting?.12:Math.max(.16,(a.z||0)*.23));
+    setRoot(x,altitude,z,yaw,1.1+hash*.42,0,dead?.8:0);put(insects);state.insect++;state.rendered.push({id:a.id,kind:a.kind,x,y:altitude,z,state:a.state,shelterId:a.shelterId,denPhase:a.denPhase});
     const flap=flight?Math.sin(age*TAU*12+hash*TAU):0;
-    for(const side of [-1,1])put(side===1?flyR:flyL,pose({x:side*.009,y:.026,z:.004,rz:side*(flight?flap*.95:.1),ry:side*(resting?.9:.05),sx:resting?.55:1}));
+    for(const side of [-1,1])put(side===1?flyR:flyL,pose({x:side*.009,y:.026,z:.004,rz:side*(flight?flap*.95:.1),ry:side*((resting||denGround)?.9:.05),sx:(resting||denGround)?.55:1}));
    }
   }
   for(const n of S.wildlifeNests||[]){

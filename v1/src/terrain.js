@@ -151,12 +151,137 @@ function point(i,j,cells,seed){
  const key=i+','+j;const cached=lattice.points.get(key);if(cached)return cached;
  const n=boundaryNormal(cells,i,j),x=i*STEP,z=j*STEP;
  // Edges at exact tile boundaries are shared by all neighbouring triangulations.
- const xx=x+(H(i,j,seed+93)-.5)*.16+n[0]*(H(i,j,seed+100)-.35)*.15;
- const zz=z+(H(j,i,seed+98)-.5)*.16+n[1]*(H(j,i,seed+103)-.35)*.15;
+ let xx=x+(H(i,j,seed+93)-.5)*.15,zz=z+(H(j,i,seed+98)-.5)*.15;
+ // The physical walking footprint always contains the nominal occupied
+ // tile. Break up its visual rim outward, never shave off walkable ground.
+ if(n[0])xx=x+n[0]*(.024+.09*H(i,j,seed+100));if(n[1])zz=z+n[1]*(.024+.09*H(j,i,seed+103));
+ if(!n[0]&&!n[1]&&riskCorner(cells,i,j)){xx=x;zz=z;}
  // Buildings/decks have a level footing; blend all four cells around a joint.
  const vals=[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]].map(([a,b])=>yAt(xx+a*STEP,zz+b*STEP,cells,seed));
  const y=vals.reduce((a,b)=>a+b,0)/4;
  const value=[xx,y,zz];lattice.points.set(key,value);return value;
+}
+// The tile simulation is deliberately discrete, but the island geology
+// isn't. A continuous, shared outer contour wraps exposed edges with irregular
+// headlands, stepped shelves, washed shingle and eroded basalt. The original
+// occupied footprint never shrinks, so this non-traversable apron cannot open
+// a hole beneath a crawler or change gameplay.
+const coastCache=new WeakMap();
+function touchingDeck(cells,i,j){
+ return [[-.25,-.25],[.25,-.25],[.25,.25],[-.25,.25]].some(([x,z])=>cellAround(cells,i+x,j+z)?.born!==undefined);
+}
+function smoothedNormal(cells,i,j){
+ const base=boundaryNormal(cells,i,j);
+ if(Math.hypot(...base)<.01)return base;
+ let a=base[0]*2.8,b=base[1]*2.8;
+ for(let k=1;k<=3;k++)for(const [di,dj] of [[k,0],[-k,0],[0,k],[0,-k]]){
+   const n=boundaryNormal(cells,i+di,j+dj),dot=n[0]*base[0]+n[1]*base[1];
+   if(dot>0){const f=(1-k/4)*.92;a+=n[0]*f;b+=n[1]*f;}
+ }
+ const l=Math.hypot(a,b)||1;return [a/l,b/l];
+}
+function riskCorner(cells,i,j){
+ const q=[[-.25,-.25],[.25,-.25],[.25,.25],[-.25,.25]].map(([x,z])=>!!cellAround(cells,i+x,j+z));
+ const count=q.filter(Boolean).length;
+ return count===3||(count===2&&q[0]===q[2]&&q[1]===q[3]);
+}
+function cornerClearance(cells,i,j){
+ let cap=Infinity;
+ const edgeI=(i+N/2)%N===0,edgeJ=(j+N/2)%N===0;
+ const lower=v=>Math.floor((v+N/2)/N)*N-N/2,upper=v=>Math.ceil((v+N/2)/N)*N-N/2;
+ // Adjacent concave bays receive tapered banks rather than crossing mitres.
+ // Two diagonally touching tiles share the same unexpanded corner.
+ if(edgeI)for(const J of [lower(j),upper(j)])if(riskCorner(cells,i,J))cap=Math.min(cap,Math.abs(j-J)*STEP*.40);
+ if(edgeJ)for(const I of [lower(i),upper(i)])if(riskCorner(cells,I,j))cap=Math.min(cap,Math.abs(i-I)*STEP*.40);
+ return cap;
+}
+function coastalRing(cells,i,j,k,seed){
+ if(k===0)return point(i,j,cells,seed);
+ let cache=coastCache.get(cells);if(!cache||cache.seed!==seed){cache={seed,rings:new Map()};coastCache.set(cells,cache);}
+ const key=i+','+j+','+k;if(cache.rings.has(key))return cache.rings.get(key);
+ const p=point(i,j,cells,seed),x=p[0],z=p[2],n=smoothedNormal(cells,i,j);
+ const head=noise(x*.105+9.7,z*.105-14.2,seed+4327),bend=noise(x*.31,z*.31,seed+33017),fine=noise(x*.83,z*.83,seed+1349);
+ const strata=noise(x*.18,z*.18,seed+4119),ledge=smooth((head-.22)/.63);
+ let width=Math.min(.53+2.69*ledge+.30*(fine-.5)+.22*(bend-.5),cornerClearance(cells,i,j));
+ // Do not bridge opposite banks or cover a newly built marine deck.
+ // Exact closest-point clearance to any outward land rectangle is continuous;
+ // checking the whole neighbourhood (not only a radial ray) prevents
+ // headlands from intersecting in the narrow oblique coves.
+ const cx=Math.round(x/TILE),cz=Math.round(z/TILE);
+ for(let j=cz-2;j<=cz+2;j++)for(let i=cx-2;i<=cx+2;i++){
+  if(!get(cells,i,j))continue;
+  const dx=i*TILE-x,dz=j*TILE-z;if(dx*n[0]+dz*n[1]<1.0)continue;
+  const gap=Math.hypot(Math.max(0,Math.abs(dx)-TILE*.5),Math.max(0,Math.abs(dz)-TILE*.5));
+  if(gap>.025)width=Math.min(width,gap*.36);
+ }
+
+ if(touchingDeck(cells,i,j))width=0;
+ else for(const [a,b] of [[i-3,j],[i+3,j],[i,j-3],[i,j+3]])if(touchingDeck(cells,a,b))width=Math.min(width,.52);
+ const advance=[0,.24,.50,.77,1.0,1.14][k],sidestep=width*(.04+.025*k)*(noise(x*.76+k*.22,z*.76,seed+9201)-.5);
+ const xx=x+n[0]*width*advance-n[1]*sidestep,zz=z+n[1]*width*advance+n[0]*sidestep;
+ // Abrupt upper scarps alternate with sloped natural headlands. Low
+ // tidal platforms are genuinely near sea level, with a submerged toe.
+ const broadShore=smooth((width-.45)/1.6);
+ const drop=[0,mix(.10+.14*strata,.035+.075*strata,broadShore),mix(.22+.18*strata,.14+.14*strata,broadShore),mix(.51+.15*strata,.39+.2*strata,broadShore),1,1][k];
+ const y=k===4?-1.49+(fine-.5)*.16:k===5?-2.58+(fine-.5)*.31:mix(p[1],-1.49,drop)+(noise(x*.61+k*.2,z*.61-k*.1,seed+437)-.5)*(.12+.045*k);
+ const result=[xx,y,zz];cache.rings.set(key,result);return result;
+}
+// Exact emitted off-grid apron and talus surfaces, indexed by 2 m spatial
+// cells. Cargo/rope rendering may consult these solids; the nominal tile
+// passability and crawler-height API are deliberately unchanged.
+const apronCache=new WeakMap(),APRON_BIN=2;
+function apronIndex(cells,seed){
+ let a=apronCache.get(cells);if(!a||a.seed!==seed){a={seed,bins:new Map()};apronCache.set(cells,a);}return a.bins;
+}
+function indexApron(cells,seed,tri){
+ const bins=apronIndex(cells,seed),xs=tri.map(p=>p[0]),zs=tri.map(p=>p[2]),x0=Math.floor(Math.min(...xs)/APRON_BIN),x1=Math.floor(Math.max(...xs)/APRON_BIN),z0=Math.floor(Math.min(...zs)/APRON_BIN),z1=Math.floor(Math.max(...zs)/APRON_BIN);
+ for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){const key=i+','+j,list=bins.get(key);if(list)list.push(tri);else bins.set(key,[tri]);}
+}
+/** Highest exact coastal solid surface at a world position, or null if no
+ * emitted apron/talus triangle contains the point. Use only after terrain
+ * has been batched with the same cells Map and seed. */
+export function sampleApronHeight(x,z,cells,seed){
+ if(!cells||!Number.isFinite(x+z))return null;
+ const cache=apronCache.get(cells);if(!cache||cache.seed!==seed)return null;
+ const list=cache.bins.get(Math.floor(x/APRON_BIN)+','+Math.floor(z/APRON_BIN));if(!list)return null;
+ let h=null;
+ for(const [p,q,r] of list){
+  const dx=q[0]-p[0],dz=q[2]-p[2],ux=r[0]-p[0],uz=r[2]-p[2],den=dx*uz-dz*ux;
+  if(Math.abs(den)<1e-9)continue;
+  const X=x-p[0],Z=z-p[2],v=(X*uz-Z*ux)/den,u=(dx*Z-dz*X)/den;
+  if(v>=-1e-6&&u>=-1e-6&&u+v<=1.000001){const y=p[1]+v*(q[1]-p[1])+u*(r[1]-p[1]);h=h===null?y:Math.max(h,y);}
+ }
+ return h;
+}
+function edgeNodes(c,side,k,N0=N){
+ const ix=c.x*N-N/2,iz=c.y*N-N/2,t=k*N/N0;
+ return side===0?[ix+t,iz]:side===1?[ix+N,iz+t]:side===2?[ix+N-t,iz+N]:[ix,iz+N-t];
+}
+// Barycentric sample of the exact rendered apron triangle, useful for
+// stranded waste resting on it. This is intentionally NOT crawler support:
+// the sim still treats land beyond the nominal tile as inaccessible water.
+function apronPoint(c,side,t,v,cells,seed){
+ const i=Math.min(N-1,Math.max(0,Math.floor(t*N))),u=clamp(t*N-i),h=Math.min(4,Math.max(0,Math.floor(v))),f=clamp(v-h);
+ const a=edgeNodes(c,side,i),b=edgeNodes(c,side,i+1),p=coastalRing(cells,...a,h,seed),q=coastalRing(cells,...b,h,seed),r=coastalRing(cells,...a,h+1,seed),s=coastalRing(cells,...b,h+1,seed);
+ const blend=(A,B,C,aa,bb,cc)=>A.map((x,k)=>x*aa+B[k]*bb+C[k]*cc);
+ if(H(a[0],a[1],seed+414+h)>.5)return u>=f?blend(p,q,s,1-u,u-f,f):blend(p,r,s,1-f,f-u,u);
+ return u+f<=1?blend(p,q,r,1-u-f,u,f):blend(q,s,r,1-f,u+f-1,1-u);
+}
+/** Actual outer shoreline at water height, in metres, for fog/wave masks.
+ * Closed directed segments, including deck edges and shared natural corners.
+ * No external state mutation or dependency on renderer/materials. */
+export function coastlineSegments(land,seed){
+ const cells=new Map(land.map(c=>[c.x+','+c.y,c])),segments=[];
+ for(const c of land)for(let side=0;side<4;side++){
+  const [dx,dz]=DIR[side];if(get(cells,c.x+dx,c.y+dz))continue;
+  for(let k=0;k<N;k++){
+   const p=edgeNodes(c,side,k),q=edgeNodes(c,side,k+1);
+   const a=c.born!==undefined?point(...p,cells,seed):coastalRing(cells,...p,4,seed);
+   const b=c.born!==undefined?point(...q,cells,seed):coastalRing(cells,...q,4,seed);
+   if(Math.hypot(a[0]-b[0],a[2]-b[2])>1e-5)segments.push({a:[a[0],a[2]],b:[b[0],b[2]]});
+  }
+ }
+ return segments;
 }
 // Triangulated support-height query. The 3x3 search includes neighbouring
 // jittered edges. Interior samples are barycentric on the very triangles sent
@@ -275,8 +400,8 @@ function drawTracks(B,ground,roads,seed,c,deck){
 // is transformed around a measured base so support comes from sampled terrain.
 // Never creates a stock entry: pile mass/readable models are views of the
 // simulation's existing load records and any purely decorative edge litter.
-export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0){
- const a=r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(tilt),st=Math.sin(tilt);
+export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
+ const a=Number.isFinite(yaw)?yaw:r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(tilt),st=Math.sin(tilt);
  const P=([u,h,v])=>{const Y=h*ct-v*st,V=h*st+v*ct;return [x+size*(u*co-V*si),y+size*Y,z+size*(u*si+V*co)];};
  const oxide=burn>.45?'#493d33':choice(r,['#815c41','#806751','#72786a','#62645a','#667376']);
  const trim=burn>.45?'#35332c':'#77766a',dark='#333c39',rubber='#242b29',black='#202623';
@@ -459,6 +584,113 @@ function drawHeap(B,c,cells,seed){
   const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11]),burn,(rr()-.5)*.16);
  }
 }
+function shelterDistance(x,z,s){
+ const ax=s.entrance.x*TILE,az=s.entrance.y*TILE,bx=s.inside.x*TILE,bz=s.inside.y*TILE,dx=bx-ax,dz=bz-az;
+ const t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),-.27,1.47);
+ return Math.hypot(x-ax-t*dx,z-az-t*dz);
+}
+// Burrow-like openings beneath collapsed junk against real foundations.
+// The same persisted record directs the animal and this physical tunnel.
+function drawShelter(B,s,cells,seed,support){
+ const ex=s.entrance.x*TILE,ez=s.entrance.y*TILE,ix=s.inside.x*TILE,iz=s.inside.y*TILE,dx=ix-ex,dz=iz-ez,L=Math.hypot(dx,dz);
+ if(L<.2||!Number.isFinite(L))return;
+ const ux=dx/L,uz=dz/L,vx=-uz,vz=ux,w=.208,depth=L+.35;
+ const P=(t,o,h)=>{const x=ex+ux*t+vx*o,z=ez+uz*t+vz*o;return [x,sampleTerrainHeight(x,z,cells,seed)+h,z];};
+ const r=rand(s.buildingX,s.buildingY,seed+551277+Math.round(ex*23+ez*41)),black='#242a26';
+ // The entrance-to-inside corridor stays genuinely open. The grate-black
+ // floor, side pockets and hood provide occlusion without a painted hole.
+ B.poly('detail',[P(-.065,-w,.006),P(depth,-w,.006),P(depth,w,.006),P(-.065,w,.006)],'#252b27');
+ B.poly('detail',[P(depth,-w,0),P(depth,w,0),P(depth,w,.315),P(depth,-w,.315)],black);
+ const roofs=[];
+ for(const sign of [-1,1]){
+  const I=sign*w,O=sign*(w+.105);
+  const a=P(-.07,I,0),b=P(depth,I,0),d=P(depth,O,0),e=P(-.07,O,0);
+  B.poly('metal',[a,b,P(depth,I,.30),P(-.07,I,.30)],'#463f32');
+  B.poly('metal',[e,d,P(depth,O,.32),P(-.07,O,.32)],'#706052');
+  B.poly('metal',[a,e,P(-.07,O,.32),P(-.07,I,.30)],'#4b4f44');
+  B.poly('metal',[b,d,P(depth,O,.32),P(depth,I,.30)],'#585344');
+  B.poly('metal',[P(-.07,I,.30),P(depth,I,.30),P(depth,O,.32),P(-.07,O,.32)],'#777063');
+ }
+ // A fractured corrugated lid rests across both walls; bent front edge and
+ // broken ribs remain identifiable as junk instead of an artificial animal hut.
+ const l=P(-.11,-w-.115,.335),m=P(-.07,0,.35),n=P(-.095,w+.112,.338),a=P(depth+.05,-w-.095,.33),b=P(depth+.07,0,.37),d=P(depth+.025,w+.11,.333);
+ for(const f of [[l,a,b],[l,b,m],[m,b,d],[m,d,n]]){B.tri('metal',...f,'#635d4f');roofs.push(f);}
+ for(let j=0;j<6;j++){const off=-.26+j*.104;B.rod('detail',P(-.08,off,.363),P(depth+.02,off,.363),.013,choice(r,['#786d5b','#5b5448','#84715a']),3);}
+ for(const side of [-1,1]){
+  for(let k=0;k<2;k++){
+   const along=.12+k*.34,o=side*(w+.20+r()*.08),p=P(along,o,-.013);
+   scrapObject(B,...p,r,.49+r()*.24,choice(r,[4,7,8,10]),.22,(r()-.5)*.19);
+  }
+ }
+ // Register actual hood triangles as low contact support. The crawler's
+ // height query sees the surface if it drives into the shoulder, not a hole.
+ const vertices=roofs.flat();support.push({xmin:Math.min(...vertices.map(v=>v[0])),xmax:Math.max(...vertices.map(v=>v[0])),zmin:Math.min(...vertices.map(v=>v[2])),zmax:Math.max(...vertices.map(v=>v[2])),tris:roofs});
+}
+function drawBuildingBanks(B,c,cells,seed,shelters,support){
+ const x=c.x*TILE,z=c.y*TILE,corners=rand(c.x,c.y,seed+719527);
+ // At least one substantial linked refuse bank against every available
+ // building corner. Larger cases sit on an occupied footing, not a new
+ // playable/salvage tile. Small debris tapers out toward the service lane.
+ const choices=[];
+ for(let side=0;side<4;side++){
+  const [nx,nz]=DIR[side],n=get(cells,c.x+nx,c.y+nz);
+  if(n&&(n.t>=0||n.pile||n.site))continue;
+  for(const sideSign of [-1,1]){
+   const along=sideSign*1.13,X=x+nx*1.52+nz*along,Z=z+nz*1.52-nx*along;
+   if(shelters.some(s=>shelterDistance(X,Z,s)<.68))continue;
+   choices.push({side,sideSign,nx,nz,n,rank:corners()+(n?.24:0)});
+  }
+ }
+ const chosen=choices.sort((a,b)=>b.rank-a.rank).slice(0,3);
+ for(const [j,{side,sideSign,nx,nz,n}] of chosen.entries()){
+  const rr=rand(c.x,c.y,seed+372883+side*1731+j*1279),sign=sideSign,face=Math.atan2(-nx,nz);
+  const P=(along,normal,level=0)=>{const X=x+nx*normal+nz*sign*along,Z=z+nz*normal-nx*sign*along;return [X,sampleTerrainHeight(X,Z,cells,seed)+level,Z];};
+  const safe=p=>shelters.every(s=>shelterDistance(p[0],p[2],s)>.58);
+  // Actual lower support objects, deliberately intersecting one another only
+  // where blocks are densely compressed against the wall. Visible CRT face
+  // points outward, dented drums and broken panels nest at different levels.
+  const group=[
+    [1.17,1.63,-.020,1.24,9,.03],[.83,1.70,-.01,1.18,8,.09],
+    [1.58,1.62,-.012,1.20,6,.04],[1.19,1.65,.25,1.62,0,.10],
+    [1.56,1.63,.28,1.38,1,.06],[.79,1.66,.25,1.37,4,.93],
+    [1.24,1.82,-.01,1.07,2,.08],[1.67,1.71,-.01,.98,7,.15],
+    [1.10,1.58,.52,.96,8,.09],[1.48,1.53,.48,1.05,4,.48]
+  ];
+  for(const [along,normal,h,sz,type,tilt] of group){const p=P(along,normal,h);if(!safe(p))continue;
+    scrapObject(B,...p,rr,sz*(.86+rr()*.17),type,.26+rr()*.12,tilt*(rr()<.5?-1:1),face+(rr()-.5)*.50);
+  }
+  // Layered lower aprons at the foot of the junk bank, with snapped wire,
+  // crushed canisters and flattened sheets across the actual terrain.
+  for(let k=0;k<(liteVisual?8:12);k++){
+   const along=.78+rr()*.92,normal=1.69+rr()*(n?.43:.13),p=P(along,normal,-.009);
+   if(!safe(p)||normal>1.83&&route(p[0],p[2],n?roadsFor(n,cells,seed):[])[0]>.16)continue;
+   scrapObject(B,...p,rr,.40+rr()*.40,choice(rr,[4,5,7,10,11]),.24+rr()*.14,(rr()-.5)*.16);
+  }
+ }
+ for(let side=0;side<4;side++){
+  const [nx,nz]=DIR[side],n=get(cells,c.x+nx,c.y+nz);
+  // Leave other occupied lots, new construction and the centre of every
+  // service approach unobstructed. Side corners become compact junk banks.
+  if(n&&(n.t>=0||n.pile||n.site))continue;
+  const nr=n?roadsFor(n,cells,seed):[];
+  for(const sign of [-1,1]){
+   const density=noise((x+nx*2+nz*sign)*.31,(z+nz*2-nx*sign)*.31,seed+19343);
+   if(corners()>.50+density*.43)continue;
+   const count=(liteVisual?4:6)+Math.floor(density*3);
+   for(let k=0;k<count;k++){
+    const rr=rand(c.x,c.y,seed+90511+side*1913+(sign+1)*819+k*159),along=sign*(1.05+rr()*.63),dist=k<2?1.57+rr()*.23:1.75+rr()*(n?.49:.10);
+    const X=x+nx*dist+nz*along,Z=z+nz*dist-nx*along;
+    if(shelters.some(s=>shelterDistance(X,Z,s)<.55)||route(X,Z,nr)[0]>.19)continue;
+    const Y=sampleTerrainHeight(X,Z,cells,seed),sz=k<2?.76+rr()*.31:.45+rr()*.39;
+    // Bulky drum/case sits on the occupied foundation; any loose piece on
+    // a traversable adjoining tile is thin and cannot impede a crawler.
+    const type=dist<1.81&&k<2?choice(rr,[0,1,2,6,8,9]):choice(rr,[4,5,7,10,11]);
+    scrapObject(B,X,Y-.012,Z,rr,sz,type,.22+rr()*.15,(rr()-.5)*.20);
+   }
+  }
+ }
+ for(const s of shelters)drawShelter(B,s,cells,seed,support);
+}
 function damageTone(x,z,seed,c){
  const hurt=clamp(1-(c.integrity??1)),fire=clamp(Math.max(c.fire||0,c.fireCollapsedAt!==undefined?.75:0,c.coolUntil>0?hurt*.65:0,c.pile?1-(c.pile.fuel??1):0));
  const dx=x-c.x*TILE,dz=z-c.y*TILE,patch=noise(x*.91,z*.91,seed+940);
@@ -480,6 +712,10 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  const x=c.x*TILE,z=c.y*TILE,ix=c.x*N-N/2,iz=c.y*N-N/2,R=rand(c.x,c.y,seed+913),deck=c.born!==undefined,ns=DIR.map(([dx,dz])=>get(cells,c.x+dx,c.y+dz));
  let support=supportCache.get(cells);if(!support||support.seed!==seed){support={seed,tiles:new Map()};supportCache.set(cells,support);}const shoulderSupport=[];support.tiles.set(c.x+','+c.y,shoulderSupport);
  const roads=roadsFor(c,cells,seed),b=getBasin(c,cells,seed),level=foundationHeight(c,cells,seed);
+ const allShelters=(state?.wildlifeShelters??[]).filter(s=>s.entrance&&s.inside);
+ const localShelters=allShelters.filter(s=>Math.abs(s.entrance.x*TILE-x)<3.2&&Math.abs(s.entrance.y*TILE-z)<3.2);
+ const clearShelter=(u,v,margin=.47)=>localShelters.every(s=>shelterDistance(u,v,s)>margin);
+
  const groundTris=[];
  const pv=Array.from({length:N+1},(_,j)=>Array.from({length:N+1},(_,i)=>point(ix+i,iz+j,cells,seed)));
  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
@@ -530,13 +766,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
  }
  // Exposed sides are connected faceted escarpments, with fractured bedrock
  // layers. Every ring vertex is generated from its shared global coordinates.
- function cliff(i,j,k){
-  const p=point(i,j,cells,seed),n=boundaryNormal(cells,i,j);
-  if(k===0)return p;
-  const drop=[0,.13,.31,.53,.76,1][k],level=mix(p[1],-2.66,drop),bench=[0,.09,.25,.46,.68,1.10][k];
-  const nudge=(H(i,j,seed+343+k)-.5)*(.14+.10*k);
-  return [p[0]+n[0]*(bench+nudge),level+(H(i,j,seed+270+k)-.5)*(.11+.07*k),p[2]+n[1]*(bench+nudge)];
- }
+ function cliff(i,j,k){return coastalRing(cells,i,j,k,seed);}
  for(let side=0;side<4;side++){
   if(ns[side])continue;
   const [nx,nz]=DIR[side],getEdge=k=>side===0?[ix+k,iz]:side===1?[ix+N,iz+k]:side===2?[ix+N-k,iz+N]:[ix,iz+N-k];
@@ -545,9 +775,18 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    if(deck){
     const p=point(...a,cells,seed),q=point(...d,cells,seed);B.poly('metal',[p,q,[q[0],q[1]-.28,q[2]],[p[0],p[1]-.28,p[2]]],k%3===0?'#635141':'#4b4c43');
    }else for(let h=0;h<5;h++){
-    const p=cliff(...a,h),q=cliff(...d,h),u=cliff(...a,h+1),v=cliff(...d,h+1),r=H(a[0],a[1],seed+497+h);
-    const C=h===0?'#554e41':h===3?'#2c3938':ROCK[Math.floor(r*ROCK.length)];
-    B.tri('rock',p,q,v,C);B.tri('rock',p,v,u,r>.8&&h>0?'#3a4443':C);
+    const p=cliff(...a,h),q=cliff(...d,h),u=cliff(...a,h+1),v=cliff(...d,h+1);
+    const X=(p[0]+q[0]+u[0]+v[0])*.25,Z=(p[2]+q[2]+u[2]+v[2])*.25;
+    const layer=noise(X*.29,Z*.29,seed+1299+h*11),oxide=noise(X*.12,Z*.12,seed+793),weathered=.78+.28*layer;
+    let value=(h===0?80:h===1?67:h===2?57:h===3?44:38)*weathered;
+    const rust=h<2?Math.max(0,oxide-.42)*31:0,wet=h>=3?5:0;
+    let C=rgb(value+rust,value+2-wet,value-wet-rust*.37),E=rgb(value+rust*.85+3,value+3-wet,value-wet-rust*.48+2),kind='rock';
+    const i0=cliff(...a,0),i4=cliff(...a,4),width=Math.hypot(i0[0]-i4[0],i0[2]-i4[2]);
+    // At broad natural shoulders the soil mantle extends across the upper
+    // shelf with underlying basalt only exposed lower down. This makes
+    // the top silhouette organic, not a rectangular plateau above a trim.
+    if(h===0&&width>.44||h===1&&width>1.32&&layer>.32){kind='soil';C=terrainTone(X,Z,seed,c,roads,b);E=C;}
+    if(H(a[0],a[1],seed+414+h)>.5){B.tri(kind,p,q,v,C);B.tri(kind,p,v,u,E);indexApron(cells,seed,[p,q,v]);indexApron(cells,seed,[p,v,u]);}else{B.tri(kind,p,q,u,C);B.tri(kind,q,v,u,E);indexApron(cells,seed,[p,q,u]);indexApron(cells,seed,[q,v,u]);}
    }
   }
   if(deck){
@@ -562,10 +801,15 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    B.rod('metal',P(-1.45,-1.70),P(1.45,-.42),.077,'#6b4b39',4);
    B.rod('metal',P(1.45,-1.70),P(-1.45,-.42),.077,'#53473e',4);
   }else{
-   for(let k=0;k<8;k++){
-    const along=(R()-.5)*3.95,out=.30+R()*1.22,px=x+nx*(2+out)+nz*along,pz=z+nz*(2+out)-nx*along;
-    const h=.24+R()*.70,base=-2.13+R()*.51;
-    stone(B,px,base,pz,.18+R()*.69,h,.18+R()*.61,R,choice(R,ROCK));
+   // Talus really sits on the outer ledges. Cluster uneven angular
+   // slabs at the high scarp and wave-cut toe, with coves left open.
+   for(let k=0;k<12;k++){
+    const rr=rand(c.x,c.y,seed+77101+side*941+k*271),idx=1+Math.floor(rr()*(N-2)),node=edgeNodes(c,side,idx);
+    const band=k<4?1:k<9?3:4,p=cliff(...node,band),q=cliff(...edgeNodes(c,side,idx+1),band),f=rr(),X=mix(p[0],q[0],f),Y=mix(p[1],q[1],f),Z=mix(p[2],q[2],f);
+    const inner=cliff(...node,0),outer=cliff(...node,4),shelfWidth=Math.hypot(outer[0]-inner[0],outer[2]-inner[2]);if(shelfWidth<.30)continue;
+    const rocky=noise(X*.26,Z*.26,seed+42071);if(rr()>.45+rocky*.50)continue;
+    const m=Math.min(.21+Math.pow(rr(),1.3)*.49,shelfWidth*.42),rx=m*(1.12+rr()*.63),rz=m*(.69+rr()*.44),ry=m*(band===4?.72+rr()*.75:.56+rr()*.52);
+    const solid=[];stone(B,X,Y-ry*.42-.058,Z,rx,ry,rz,rr,choice(rr,ROCK),'rock',solid);for(const o of solid)for(const tri of o.tris)indexApron(cells,seed,tri);
    }
    if(R()<.35){const X=x+nx*1.77,Z=z+nz*1.77,Y=sampleTerrainHeight(X,Z,cells,seed),p=[X,Y,Z];B.rod('metal',p,[X,Y+.36,Z],.075,'#5d5b4f',7);B.rod('metal',[X,Y+.29,Z],[X,Y+.36,Z],.14,'#777067',7);}
   }
@@ -583,7 +827,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
   // Gravel forms deposits and tide lines; leave compressed travel paths clear.
   for(let j=0;j<82;j++){
    const R=rand(c.x,c.y,seed+70001+j*211),u=x+(R()-.5)*3.76,v=z+(R()-.5)*3.76,[track]=route(u,v,roads),density=noise(u*1.38,v*1.38,seed+212);
-   if(R()<track*.83||R()>density*.92||basinDist(u,v,b)<.85)continue;
+   if(R()<track*.83||R()>density*.92||basinDist(u,v,b)<.85||!clearShelter(u,v,.27))continue;
    const size=.023+Math.pow(R(),2.4)*.095,y=sampleTerrainHeight(u,v,cells,seed);
    stone(B,u,y-.009,v,size*(1+R()*.75),size*(.23+R()*.32),size*(.73+R()*.54),R,choice(R,PEBBLE),'detail');
   }
@@ -610,7 +854,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     if(!fringe&&noise(u*.25,v*.25,seed+389)<.39)continue;
     for(let k=0;k<(fringe?8:6);k++){
       const pu=u+(R()-.5)*.67,pv=v+(R()-.5)*.61,py=sampleTerrainHeight(pu,pv,cells,seed);
-      if(route(pu,pv,roads)[0]>.25||Math.abs(pu-x)>1.91||Math.abs(pv-z)>1.91||Math.min(Math.abs(pu-x),Math.abs(pv-z))<.66)continue;
+      if(!clearShelter(pu,pv,.66)||route(pu,pv,roads)[0]>.25||Math.abs(pu-x)>1.91||Math.abs(pv-z)>1.91||Math.min(Math.abs(pu-x),Math.abs(pv-z))<.66)continue;
       const m=.13+Math.pow(R(),1.5)*.37;
       stone(B,pu,py-.018,pv,m*(1.35+R()*.67),m*(.31+R()*.27),m*(.73+R()*.57),R,choice(R,ROCK),'rock',shoulderSupport);
     }
@@ -626,7 +870,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const growth=clamp(.18+hazard*.83+area*.16+(damp?.11:0))*(1-.52*burn),bushy=hazard>.34||((coast||damp)&&hazard>.12)||R()<(.20+.44*hazard)*area;
    for(let k=0;k<(bushy?3:1);k++){
     const U=u+(R()-.5)*(.14+growth*.20),V=v+(R()-.5)*(.14+growth*.20);
-    if(dist<1.08||Math.abs(U-x)>1.84||Math.abs(V-z)>1.84||route(U,V,roads)[0]>.39||basinDist(U,V,b)<1.04)continue;
+    if(!clearShelter(U,V,.31)||dist<1.08||Math.abs(U-x)>1.84||Math.abs(V-z)>1.84||route(U,V,roads)[0]>.39||basinDist(U,V,b)<1.04)continue;
     tuft(B,U,sampleTerrainHeight(U,V,cells,seed)+.003,V,R,growth,damp,bushy,burn);
    }
   }
@@ -641,7 +885,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const n=3+Math.floor(R()*5),growth=clamp(.28+area*.17+hazard*.44+(damp?.08:0));
    for(let k=0;k<n;k++){
     const X=U+(R()-.5)*.58,Z=V+(R()-.5)*.48;
-    if(Math.max(Math.abs(X-x),Math.abs(Z-z))>1.77||Math.min(Math.abs(X-x),Math.abs(Z-z))<.65||route(X,Z,roads)[0]>.25||basinDist(X,Z,b)<1.09)continue;
+    if(!clearShelter(X,Z,.31)||Math.max(Math.abs(X-x),Math.abs(Z-z))>1.77||Math.min(Math.abs(X-x),Math.abs(Z-z))<.65||route(X,Z,roads)[0]>.25||basinDist(X,Z,b)<1.09)continue;
     const Y=sampleTerrainHeight(X,Z,cells,seed);
     tuft(B,X,Y+.004,Z,R,growth*(.63+.35*R()),damp,k%3!==1,burned);
    }
@@ -655,7 +899,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const n=Math.floor((4+patch*6)*(liteVisual?.76:1));
    for(let k=0;k<n;k++){
     const U=u+(R()-.5)*.88,V=v+(R()-.5)*.74;
-    if(Math.min(Math.abs(U-x),Math.abs(V-z))<.64||Math.max(Math.abs(U-x),Math.abs(V-z))>1.78||route(U,V,roads)[0]>.30||basinDist(U,V,b)<1.10)continue;
+    if(!clearShelter(U,V,.41)||Math.min(Math.abs(U-x),Math.abs(V-z))<.64||Math.max(Math.abs(U-x),Math.abs(V-z))>1.78||route(U,V,roads)[0]>.30||basinDist(U,V,b)<1.10)continue;
     const Y=sampleTerrainHeight(U,V,cells,seed),size=k<2?.56+R()*.25:.26+R()*.37;
     const type=k<2?choice(R,[4,5,10]):choice(R,[4,10,10,11]);
     scrapObject(B,U,Y-.007,V,R,size,type,Math.max(.16,damageTone(U,V,seed,c).char),(R()-.5)*.09);
@@ -666,12 +910,12 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const [nx,nz]=DIR[facing],P=(u,t,h)=>{const X=x+nx*t+nz*u,Z=z+nz*t-nx*u;return [X,sampleTerrainHeight(X,Z,cells,seed)+h,Z];};
    const p=[P(-1.1,1.43,.014),P(1.1,1.43,.014),P(1.1,1.79,.014),P(-1.1,1.79,.014)];
    B.poly('metal',p,'#333c38');for(let i=0;i<19;i++){const u=-1.05+i*.116;B.rod('metal',P(u,1.43,.031),P(u,1.79,.031),.014,'#646c62',4);}
-   for(let j=0;j<5;j++){const R=rand(c.x,c.y,seed+75101+j*583),p=P((j%2?1:-1)*(1.00+R()*.48),1.24+R()*.41,.005);if(basinDist(p[0],p[2],b)<1.05)continue;scrapObject(B,...p,R,.39+R()*.43,choice(R,[4,5,7,10,11]),damageTone(p[0],p[2],seed,c).char);}
+   for(let j=0;j<5;j++){const R=rand(c.x,c.y,seed+75101+j*583),p=P((j%2?1:-1)*(1.00+R()*.48),1.24+R()*.41,.005);if(!clearShelter(p[0],p[2],.55)||basinDist(p[0],p[2],b)<1.05)continue;scrapObject(B,...p,R,.39+R()*.43,choice(R,[4,5,7,10,11]),damageTone(p[0],p[2],seed,c).char);}
   }else if(H(c.x,c.y,seed+55007)<.80){
    for(let j=0;j<5;j++){const R=rand(c.x,c.y,seed+98071+j*163),u=x+(R()<.5?-1:1)*(1.04+R()*.46),v=z+(R()<.5?-1:1)*(1.04+R()*.46);
     // Fixed quadrant props never pop back onto a road when its visual wear
     // erodes: only weeds/grit and the actual stored loads respond to traffic.
-    if(basinDist(u,v,b)>1.13){const type=j%3===0?choice(R,[4,7,10,11]):[4,5,7][Math.floor(R()*3)],size=.28+R()*.38;scrapObject(B,u,sampleTerrainHeight(u,v,cells,seed)-.007,v,R,size,type,damageTone(u,v,seed,c).char);}
+    if(clearShelter(u,v,.42)&&basinDist(u,v,b)>1.13){const type=j%3===0?choice(R,[4,7,10,11]):[4,5,7][Math.floor(R()*3)],size=.28+R()*.38;scrapObject(B,u,sampleTerrainHeight(u,v,cells,seed)-.007,v,R,size,type,damageTone(u,v,seed,c).char);}
    }
   }
  }
@@ -699,6 +943,9 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    scrapObject(B,U,sampleTerrainHeight(U,V,cells,seed)-.006,V,pr,.76,q.source==='robot'?3:6,c.fire||0);
   }
  }
+ const attachedShelters=allShelters.filter(s=>s.buildingX===c.x&&s.buildingY===c.y);
+ if(c.t>=0&&!c.site&&(c.health??1)>0)drawBuildingBanks(B,c,cells,seed,attachedShelters,shoulderSupport);
+ else for(const s of attachedShelters)drawShelter(B,s,cells,seed,shoulderSupport);
  // Keep the simulation's network edges, including repairs/loss.
  for(const [dx,dz] of [[1,0],[0,1]]){
   const n=get(cells,c.x+dx,c.y+dz);if(!n)continue;

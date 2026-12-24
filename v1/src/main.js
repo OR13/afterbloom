@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=scrapyard1";
-import {createAtmosphere} from "./weather.js?v=scrapyard1";
+import {createWorld} from "./world.js?v=organic1";
+import {createAtmosphere} from "./weather.js?v=organic1";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -12,7 +12,26 @@ const showNotice=(text)=>{$("noticeText").textContent=text;$("notice").hidden=fa
 const isAuto=()=>!!(sim.state?.v1Auto||sim.manual.pending==="auto");
 let restartUntil=0,armed=false,deadline=0,holdTimer=0,lastTap=null;
 const zoomTouches=new Map();
-let pinchSpan=0,pinchGesture=false,overviewHeading=null;
+let pinchSpan=0,pinchGesture=false,overviewHeading=null,overviewYard=null,overviewBounds=null;
+function islandBounds(land){
+  const yard=world?.root.children.find(g=>g.name.startsWith("Yard /"));
+  if(overviewYard!==yard||!overviewBounds){
+    overviewYard=yard;
+    const box=new THREE.Box3();
+    // Frame the generated coast, not just logical grid centers. Static mesh
+    // positions are in world metres; cached until the yard is regenerated.
+    for(const g of yard?.children||[]){
+      if(!/ (soil|rock|metal)$/.test(g.name)||!g.geometry)continue;
+      if(!g.geometry.boundingBox)g.geometry.computeBoundingBox();
+      box.union(g.geometry.boundingBox);
+    }
+    if(box.isEmpty()){
+      for(const c of land){box.expandByPoint(new THREE.Vector3(c.x*T-T/2,0,c.y*T-T/2));box.expandByPoint(new THREE.Vector3(c.x*T+T/2,4,c.y*T+T/2));}
+    }
+    overviewBounds=box;
+  }
+  return overviewBounds;
+}
 const autoZoom=()=>Math.max(0,Math.min(1,Number(sim.state?.v1AutoZoom)||0));
 function zoomBy(delta){
   if(!isAuto()||!sim.state||!Number.isFinite(delta))return false;
@@ -157,8 +176,7 @@ function viewCamera(dt){
     // Camera-only zoom: from the active chassis to a real bird's-eye view.
     // Use a stable heading so the island does not spin with every robot turn.
     overviewHeading??=yaw;const heading=overviewHeading,land=sim.state.land;
-    const minX=Math.min(...land.map(c=>c.x*T))-T/2,maxX=Math.max(...land.map(c=>c.x*T))+T/2;
-    const minZ=Math.min(...land.map(c=>c.y*T))-T/2,maxZ=Math.max(...land.map(c=>c.y*T))+T/2;
+    const bounds=islandBounds(land),minX=bounds.min.x,maxX=bounds.max.x,minZ=bounds.min.z,maxZ=bounds.max.z;
     const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,wx=maxX-minX,wz=maxZ-minZ;
     const target=new THREE.Vector3(cx,world.surfaceHeight(cx,cz)+.6,cz);
     const horizontal=Math.abs(Math.cos(heading))*wx+Math.abs(Math.sin(heading))*wz;

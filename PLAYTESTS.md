@@ -827,3 +827,60 @@ leave the island legible and distant periphery black. Actual host Chrome
 p95 approximately 16.7–16.8 ms in sampled desktop/mobile-view runs, not a
 physical-device benchmark. Matched before/after actual renders were checked
 at sensor/chase, with no new paid calls or external assets.
+
+## Organic reclaimed coast, anchored lighting and actual animal refuges (2026-12-23)
+
+The nominal simulation cells and economic manifest are unchanged. Continuous
+shared seeded coastal rings extend into irregular natural shelves, headlands,
+strata and talus, with recognizable stranded trash deposits on inaccessible
+edges and layered mixed rubbish collected at the base and corners of real
+structures. Service approach lanes remain clear. Physical headland widths
+vary from zero at tight concave corners or newly built decks to about 3m;
+the original occupied footprint is never eroded away beneath the crawler.
+Ground terrain and supports still use the exact emitted triangles. 120 seeded and explicit coast topology cases are closed, deterministic and non-crossing; 16,667 fixture triangles produced 15 exactly shared edge vertices. Off-grid apron/talus support is spatially indexed from the emitted triangles, so floating salvage rests on rock shelves when stranded and the actual rope and payload do not pass through them. Extended physical haul tests passed 3 seeds, including sampled mesh and rope clearance, save/reload, bounded transfer and no teleportation. AUTO
+camera framing uses actual generated static mesh extents, not only the
+logical tile rectangle. The maximum outward framing includes the actual
+coastal and industrial geometry at 320/390/1200 viewport widths.
+
+The close fog mask uses the organic outer contour instead of the grid; the
+sea and distant geometry disappear by 4.15 m beyond its actual edge in
+overview, previously 7 m beyond the grid. Under storm conditions, identical
+bright test fixtures at the island edge remain visible and far geometry
+5.2–5.4m beyond the actual contour becomes black. Real nearby waves and
+surf remain visible. Coast texture cache persists across visual-only terrain
+rebuilds, and ground-height and rain contact fields refresh separately.
+Matched actual shore/day/night/storm and overview views inspected.
+
+Fixed three light defects: island directional shadow projection previously
+moved with the robot and had a fixed limited footprint; practical lamp
+positions previously switched with player proximity; inspection lamp
+previously aimed from a displaced origin with distracting near-field
+hotspots. Now stable directional coverage encompasses the colony, real
+downlight mounts retain positions and fade on operation/health changes,
+and the current heading and physical lamp origin determine a shorter,
+softly focused shadow-casting beam. Puddle direct reflection is restrained.
+Six actual 19/777/25 seed/viewport pairs passed stable lamp/frustum under
+robot movement, current AUTO heading, forward mounting, true shadows and
+failed fixture fading to zero. Maximum normalized shadow coverage
+.558–.650 (within the actual atlas); 36 matched light renderings inspected,
+no shader/page errors.
+
+Real rat and insect shelters derive from deterministic persistent descriptors
+beside completed buildings, including open entrance and interior points.
+The corrugated roof and sidewalls have actual geometry; crawler support is
+the roof, while an entering animal follows the bare triangulated ground
+underneath. Rats and insects approach, crawl in, rest, back out and leave
+the same entrance. No visibility toggle or invented animal. Roof raycast
+hits opaque metal before the hidden actual mesh, preserving continuous
+body position and identity. In 150s natural trials: seed19 completed 7 rat
+and 25 insect cycles, seed73 11/21 (mobile-sized), seed777 11/23. Maximum
+occupancy one per narrow refuge, no teleportation, actual body beneath
+the roof sampled 58/61/68 times respectively. Same resting rat persisted
+exactly across reload and walked out; old-save animal coordinates/IDs
+preserved. Existing ecology 300s browser tests for seeds19 and777 passed
+birth/death/predation/continuity/restore; biological changes consume no
+colony materials. Two independent 90-minute seeded colony lifecycle
+runs retain previous economic outcomes: 8 births each, 6/5 actual failures,
+3/4 alive, 5 recovered wrecks each. 30-minute deterministic evolution,
+physical salvage, actual fires, wear, collisions and save/reload all passed.
+No additional paid model calls or external art assets.

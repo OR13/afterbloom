@@ -15,13 +15,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  for(let i=0;i<4800;i++){s.update(.025);
   if(d.hooked&&b.phase==='work'){w.update(.025,s.state.age);const h=w.haulPhysics.find(h=>h.uid===d.uid);if(h){
    // Solid-ground points along actual rope stay outside the terrain.
-   h.ropeClear=h.cable.slice(0,-1).every(([x,y,z])=>!s.deck(Math.round(x/4),Math.round(z/4))||y>=w.surfaceHeight(x,z)-.015);
+   h.ropeClear=h.cable.slice(0,-1).every(([x,y,z])=>y>=w.coastalSupport(x,z)-.015);
    h.meshClear=Infinity;
    if(list.length%10===0&&h.pull>.25){const m=w.root.children[0].children.find(q=>q.name==='cargo'&&q.position.distanceToSquared({x:h.cargo[0],y:h.cargo[1],z:h.cargo[2]})<1e-5);
    if(m){const v=m.position.clone();m.traverse(o=>{const a=o.geometry?.attributes.position;if(!a)return;
-      for(let j=0;j<a.count;j+=7){v.fromBufferAttribute(a,j).applyMatrix4(o.matrixWorld);if(s.deck(Math.round(v.x/4),Math.round(v.z/4)))h.meshClear=Math.min(h.meshClear,v.y-w.surfaceHeight(v.x,v.z));}
+      for(let j=0;j<a.count;j+=7){v.fromBufferAttribute(a,j).applyMatrix4(o.matrixWorld);if(Number.isFinite(w.coastalSupport(v.x,v.z)))h.meshClear=Math.min(h.meshClear,v.y-w.coastalSupport(v.x,v.z));}
    });}}
-   h.cargoSupport=s.deck(Math.round(h.cargo[0]/4),Math.round(h.cargo[2]/4))?w.surfaceHeight(h.cargo[0],h.cargo[2]):null;
+   const sh=w.coastalSupport(h.cargo[0],h.cargo[2]);h.cargoSupport=Number.isFinite(sh)?sh:null;
    list.push(h);
   }}
   if(b.phase==='return'&&b.load?.uid===d.uid){w.update(.025,s.state.age);const root=w.root;

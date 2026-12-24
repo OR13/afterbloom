@@ -10,7 +10,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const state=()=>p.evaluate(()=>{const a=afterbloomV1,s=a.sim.state,b=a.sim.player;const g=a.world.root.children[0].children.find(o=>o.name==='bot'&&o.userData.unitId===b.unitId);
     const camera=a.camera;camera.updateMatrixWorld();let maxX=0,maxY=0;
     for(const c of s.land){for(const dx of [-1.95,1.95])for(const dz of [-1.95,1.95]){const x=c.x*4+dx,z=c.y*4+dz,v=camera.position.clone().set(x,a.world.surfaceHeight(x,z),z).project(camera);if(Number.isFinite(v.x+v.y)){maxX=Math.max(maxX,Math.abs(v.x));maxY=Math.max(maxY,Math.abs(v.y));}}}
-    return {maxX,maxY,zoom:s.v1AutoZoom||0,auto:s.v1Auto,cam:camera.position.toArray(),player:[b.x,b.y],inputs:[a.sim.manual.x,a.sim.manual.z],first:a.sim.firstPerson,visible:g?.visible,age:s.age,reset:!document.getElementById('reset').hidden,gl:a.renderer.getContext().getError()}});
+    let coastX=0,coastY=0;
+    if((s.v1AutoZoom||0)>.99){const yard=a.world.root.children.find(g=>g.name.startsWith("Yard /")),v=camera.position.clone();
+      for(const g of yard.children){if(!/ (soil|rock|metal)$/.test(g.name))continue;const positions=g.geometry.attributes.position;
+        for(let i=0;i<positions.count;i++){if(positions.getY(i)<-1.5)continue;v.fromBufferAttribute(positions,i).project(camera);coastX=Math.max(coastX,Math.abs(v.x));coastY=Math.max(coastY,Math.abs(v.y));}}}
+    return {maxX,maxY,coastX,coastY,zoom:s.v1AutoZoom||0,auto:s.v1Auto,cam:camera.position.toArray(),player:[b.x,b.y],inputs:[a.sim.manual.x,a.sim.manual.z],first:a.sim.firstPerson,visible:g?.visible,age:s.age,reset:!document.getElementById('reset').hidden,gl:a.renderer.getContext().getError()}});
   const before=await state();assert.equal(before.zoom,0);assert.ok(before.auto);
   if(mobile){
     const c=await p.context().newCDPSession(p),x=width/2,y=430;
@@ -19,7 +23,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
     await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await c.detach();
   }else{await p.mouse.move(width/2,430);for(let j=0;j<5;j++)await p.mouse.wheel(0,200);}
   await p.evaluate(()=>afterbloomV1.step(.025));
-  const out=await state();assert.ok(out.zoom>.8&&out.cam[1]>before.cam[1]+10,"pulls up over whole island");assert.ok(out.visible&&out.first&&out.auto&&!out.reset);assert.ok(out.maxX<1&&out.maxY<1,"whole land footprint fits at maximum zoom");
+  const out=await state();assert.ok(out.zoom>.8&&out.cam[1]>before.cam[1]+10,"pulls up over whole island");assert.ok(out.visible&&out.first&&out.auto&&!out.reset);assert.ok(out.maxX<1&&out.maxY<1,"whole land footprint fits at maximum zoom");assert.ok(out.coastX<1&&out.coastY<1,"actual coastal and industrial mesh fits at maximum zoom");
   assert.deepEqual(out.inputs,[0,0]);assert.equal(out.gl,0);assert.deepEqual(await p.locator("button:visible").evaluateAll(a=>a.map(n=>n.id)),["auto"]);
   await p.screenshot({path:'/tmp/ab-zoom-'+width+'.png'});
   // Returning to manual keeps the robot, but restores its sensor view.

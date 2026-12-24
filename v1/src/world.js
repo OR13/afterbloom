@@ -1,5 +1,5 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject} from './terrain.js?v=scrapyard1';
-import {createEcologyView} from './ecology-view.js?v=relief3';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=organic1';
+import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
 // All positions derive from the running colony: one simulation tile is four metres.
 // No baked backdrop or art-board sprites. Batches retain actual depth in every direction.
@@ -245,7 +245,7 @@ export function architecture(B,c,sim,seed,fixtures,stacks,rotors,level=0){
   if(type!==0&&!sim.buildingFixtureOn?.(c))return;
   box(u-.11,v-.075,w-.041,.22,.15,.096,[dark,steel,light]);beam([u,v,w+.047],[u,v,w+.29],.036,dark);box(u-.152,v-.069,w+.16,.304,.088,.245,[steel,light,dark]);
   const lit=(c.health??1)>.18&&(!sim.operational||sim.operational(c));box(u-.117,v-.099,w+.195,.234,.035,.167,lit?'#e5c493':'#847e65',lit?'bulb':'metal');for(let j of [-1,0,1])beam([u+j*.078,v-.102,w+.173],[u+j*.078,v-.102,w+.370],.009,steel);
-  fixtures.push({c,pos:P([u,v-.17,w+.36]),color:0xffc08f});
+  fixtures.push({c,pos:P([u,v-.125,w+.30]),aim:P([u,Math.max(.10,v-1.17),w+.12]),color:0xffc594});
  }
  function insulator(u,y,w){
   box(u-.1,y,w-.10,.2,.09,.20,[dark,steel]);post(u,y+.09,w,.43,.036,steel);
@@ -517,15 +517,33 @@ export function createWorld({scene,THREE,sim}){
  const root=new THREE.Group(),moving=new THREE.Group();root.name='Afterbloom / live salvage colony';root.add(moving);scene.add(root);
  // A real sky fill, a raking sun, and the unit's own forward inspection lamp.
  // The same day curve drives the atmosphere; blackout never means black geometry.
- const ambient=new THREE.HemisphereLight(0xffe5c6,0x69746b,1.40),sun=new THREE.DirectionalLight(0xffd4a2,2.55);
- sun.castShadow=true;const size=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches?512:1024;sun.shadow.mapSize.set(size,size);
- Object.assign(sun.shadow.camera,{left:-21,right:21,top:21,bottom:-21,near:1,far:96});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00028;sun.shadow.normalBias=.035;
- const torch=new THREE.SpotLight(0xc8f1eb,30,18,.57,.64,2);torch.castShadow=false;
- root.add(ambient,sun,sun.target,torch,torch.target);const nightTint=new THREE.Color(0x93b9c7),dayTint=new THREE.Color(0xf6deb4),skyNight=new THREE.Color(0x8caebe),skyDay=new THREE.Color(0xf2ddbd);
+ const ambient=new THREE.HemisphereLight(0xffe5c6,0x6f756d,1.40),sun=new THREE.DirectionalLight(0xffd4a2,2.55);
+ sun.name='Island sky key';sun.castShadow=true;const coarse=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches,size=coarse?768:1536;sun.shadow.mapSize.set(size,size);
+ sun.shadow.bias=-.00010;sun.shadow.normalBias=.058;sun.shadow.radius=2;
+ // Keep the entire colony in one stable, island-anchored shadow atlas. It
+ // never slides after the player or drops the far end in an overview.
+ let shadowBounds='';
+ function fitSun(land,buildingMeta){
+   const loX=Math.min(...land.map(c=>c.x*T))-3.8,hiX=Math.max(...land.map(c=>c.x*T))+3.8,loZ=Math.min(...land.map(c=>c.y*T))-3.8,hiZ=Math.max(...land.map(c=>c.y*T))+3.8;
+   const top=Math.max(8,...buildingMeta.map(b=>(b.level||0)+(b.top||0)))+2,cx=(loX+hiX)*.5,cz=(loZ+hiZ)*.5;
+   const radius=Math.ceil((Math.hypot(hiX-loX,hiZ-loZ)*.5+top*.55+4)/2)*2;
+   const key=[loX,hiX,loZ,hiZ,Math.ceil(top/2)].join(':');if(key===shadowBounds)return;shadowBounds=key;
+   const center=new THREE.Vector3(cx,top*.27,cz),dir=new THREE.Vector3(.59,.76,.29).normalize(),distance=radius+39;
+   sun.target.position.copy(center);sun.position.copy(center).addScaledVector(dir,distance);
+   Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:1,far:distance+radius+top+8});
+   sun.shadow.camera.updateProjectionMatrix();sun.shadow.needsUpdate=true;
+ }
+ // A single physical, softly focused inspection lamp in front of the
+ // robot's sensor housing. The beam is not a camera-space halo, cannot
+ // shine through a wall or the chassis, and doesn't illuminate a far
+ // water sample as if it were the aiming target.
+ const torch=new THREE.SpotLight(0xe1e7df,10,11,.52,.82,2);torch.name='Unit inspection lamp';torch.castShadow=true;
+ torch.shadow.mapSize.set(coarse?256:512,coarse?256:512);torch.shadow.camera.near=.18;torch.shadow.camera.far=11;torch.shadow.bias=-.00016;torch.shadow.normalBias=.026;torch.shadow.radius=2;
+ root.add(ambient,sun,sun.target,torch,torch.target);const nightTint=new THREE.Color(0x9eafb5),dayTint=new THREE.Color(0xf2d9b7),skyNight=new THREE.Color(0x9eafb2),skyDay=new THREE.Color(0xe9d9bc);
  const cache=new Map(),mats={},details={};
  for(const [kind,src] of [['metal','metal'],['rock','stone'],['soil','soil']]){const m=materialDetail(THREE,src);details[kind]=m;mats[kind]=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,...m,roughness:1,metalness:kind==='metal'?.31:.04,normalScale:new THREE.Vector2(kind==='soil'?.34:.65,kind==='soil'?.34:.65)});}
  mats.detail=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.74,metalness:.23});
- mats.wet=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.16,metalness:.18});
+ mats.wet=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.32,metalness:.035});
  const wetClock={value:0},wetSky={value:new THREE.Color(0x674e3c)},wetStorm={value:0},wetDay={value:.5};
  mats.wet.onBeforeCompile=s=>{
   s.uniforms.wetClock=wetClock;s.uniforms.wetSky=wetSky;s.uniforms.wetStorm=wetStorm;s.uniforms.wetDay=wetDay;
@@ -559,10 +577,10 @@ export function createWorld({scene,THREE,sim}){
     // rain glints emerge from the liquid surface, not from the mud around it.
     float shimmer=pow(clamp(.5+.5*sin(scud.x*7.1+scud.y*3.8+wetClock*.43),0.,1.),10.)*cloudBand;
     vec3 glint=vec3(.095,.11,.105)*(ripple*(.22+1.15*wetDay)+shimmer*(.03+.15*wetDay)*f);
-    outgoingLight=mix(outgoingLight*.60,reflected,f)+glint;
+    outgoingLight=mix(outgoingLight*.31,reflected,f)+glint*.58;
     #include <opaque_fragment>`);};
 
- mats.bulb=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,color:0xfff6d8,toneMapped:false});
+ mats.bulb=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,color:0xffe6b6,toneMapped:true});
  mats.optic=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
  const chart=signAtlas(THREE);mats.sign=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,map:chart,roughness:.79,metalness:.18});
  let terrainCells=new Map(),terrainSeed=0;const surfaceHeight=(x,z)=>sampleCrawlerHeight(x,z,terrainCells,terrainSeed);
@@ -570,9 +588,16 @@ export function createWorld({scene,THREE,sim}){
  const cacheMesh=new Map(),actors=new Map(),cargo=new Map(),carried=new Map(),assembly=new Map(),beacons=[];
  // Anatomical, articulated animals render persistent simulation IDs, independent
  // of resource production and using batched Three.js instancing.
- const ecology=createEcologyView({THREE,parent:moving,sim,surfaceHeight});
+ const ecology=createEcologyView({THREE,parent:moving,sim,surfaceHeight,groundHeight:(x,z)=>sampleTerrainHeight(x,z,terrainCells,terrainSeed)});
  function prefab(k,seed=0){const key=k+':'+seed;if(!cacheMesh.has(key))cacheMesh.set(key,smallMachines(THREE,mats,cache,k,seed));return cacheMesh.get(key).clone();}
- for(let i=0;i<2;i++){const l=new THREE.PointLight(0xffbe87,0,8,2);beacons.push(l);moving.add(l);}
+ // A bounded slot pool. Physical fixtures keep their identity across player
+ // motion, day/night, and static mesh refreshes. Failed lamps fade in place;
+ // a new fixture receives a free slot instead of teleporting a pool of light.
+ let lightingState=null;
+ for(let i=0;i<6;i++){
+   const l=new THREE.SpotLight(0xffc594,0,4.8,.82,.72,2);l.name='Practical maintenance lamp '+i;l.userData.practicalLamp=true;
+   beacons.push(l);moving.add(l,l.target);
+ }
  const fireView=createFireView({THREE,parent:moving,sim,surfaceHeight,terrainHeight:(x,z)=>sampleTerrainHeight(x,z,terrainCells,terrainSeed),getCargoPosition:d=>cargo.get(d.uid??d)?.position});
  const maxHaze=95,particles=new Float32Array(maxHaze*3),psize=new Float32Array(maxHaze),tint=new Float32Array(maxHaze*3),aOpacity=new Float32Array(maxHaze);
  const pgeo=new THREE.BufferGeometry();for(const [k,b,n] of [['position',particles,3],['radius',psize,1],['shade',tint,3],['strength',aOpacity,1]])pgeo.setAttribute(k,new THREE.BufferAttribute(b,n).setUsage(THREE.DynamicDrawUsage));
@@ -590,10 +615,12 @@ export function createWorld({scene,THREE,sim}){
  const eyeLocal=new THREE.Vector3(.018,.161,0),gripLocal=new THREE.Vector3(.265,.163,-.671),up=new THREE.Vector3(0,1,0);
  const hauls=[],haulSupportCache=new WeakMap();
  function gripping(g){g.updateMatrixWorld(true);return g.localToWorld(gripLocal.clone());}
- function groundAt(x,z){ // do not mistake sampleTerrainHeight's outside-map 0 for dry land
-   const cx=Math.round(x/T),cz=Math.round(z/T);
-   if(terrainCells.has(cx+','+cz))return surfaceHeight(x,z);
-   return -Infinity;
+ function groundAt(x,z){
+   // Off-grid shelves are real collision surfaces for cargo/cables, but
+   // not new robot-traversable tiles. Avoid treating outside-map 0 as land.
+   const cx=Math.round(x/T),cz=Math.round(z/T),shelf=sampleApronHeight(x,z,terrainCells,terrainSeed);
+   const nominal=terrainCells.has(cx+','+cz)?surfaceHeight(x,z):-Infinity;
+   return Math.max(nominal,shelf??-Infinity);
  }
  function supportAt(x,z,t,storm){return Math.max(groundAt(x,z)+.014,seaAt(x,z,t,storm)+.035);}
  function carryPose(model,robot){
@@ -606,7 +633,7 @@ export function createWorld({scene,THREE,sim}){
  lineGeo.setAttribute('position',new THREE.BufferAttribute(lineCoords,3).setUsage(THREE.DynamicDrawUsage));const ropes=new THREE.LineSegments(lineGeo,lineMat);ropes.frustumCulled=false;moving.add(ropes);
  const disposeGeo=g=>g?.traverse(o=>{if(o.geometry)o.geometry.dispose();});
  const pileCount=c=>c.pile?1+(c.pile.more?.length||0):0;
- const signature=S=>[(S.art?.seed??0),...S.land.map(c=>[c.x,c.y,c.t,c.look?.seed??0,!!c.site,!!c.wrecked,!!c.salvaged,pileCount(c),c.pile?[c.pile,...(c.pile.more||[])].map(q=>q.uid??q.shape??0).join(':'):'',!!c.road,!!(c.integrity<=0),wearStage(c.health??1),!!(c.powerLine>.02),!!(c.pipeLine>.02)].join(',')),...(S.scrap||[]).map(q=>[q.uid,q.x,q.y,q.sourceId].join(',')),...S.bots.filter(b=>(b.health??1)<=0).map(b=>[b.unitId,!!b.salvaged].join(','))].join(';');
+ const signature=S=>[(S.art?.seed??0),...S.land.map(c=>[c.x,c.y,c.t,c.look?.seed??0,!!c.site,!!c.wrecked,!!c.salvaged,pileCount(c),c.pile?[c.pile,...(c.pile.more||[])].map(q=>q.uid??q.shape??0).join(':'):'',!!c.road,!!(c.integrity<=0),wearStage(c.health??1),!!(c.powerLine>.02),!!(c.pipeLine>.02)].join(',')),...(S.scrap||[]).map(q=>[q.uid,q.x,q.y,q.sourceId].join(',')),...(S.wildlifeShelters||[]).map(q=>q.id).sort(),...S.bots.filter(b=>(b.health??1)<=0).map(b=>[b.unitId,!!b.salvaged].join(','))].join(';');
  const visualSignature=S=>S.land.map(c=>[Math.floor((c.weeds||0)*5),Math.floor((c.contamination||0)*4),Math.floor((c.integrity??1)*5),Math.floor((c.fire||0)*5),!!c.fireCollapsedAt,Math.floor((c.health??1)*5),c.pile?[c.pile,...(c.pile.more||[])].map(q=>Math.floor((q.fuel??1)*4)).join(':'):'',Math.floor((c.powerLine||0)*5),Math.floor((c.pipeLine||0)*5),...(c.trail||[]).map(v=>Math.floor(v*7))].join(',')).join(';');
  function rebuild(S){
   const B=makeBatches(THREE,mats,cache),cells=new Map(S.land.map(c=>[c.x+','+c.y,c])),seed=S.art?.seed??0,masts=[];
@@ -622,7 +649,7 @@ export function createWorld({scene,THREE,sim}){
    let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if((tile?.t>=0&&tile!==b.c&&tile!==near.c)||mix(a[1],e[1],f)-.38*4*f*(1-f)<sampleTerrainHeight(xx,zz,cells,seed)+1.25){clear=false;break;}}
    if(!clear)continue;
    B.cord('detail',a,e,.38,.021,'#303936');ends.set(near,(ends.get(near)||0)+1);}
-  const newFixed=B.finish('Yard / steel, soil and basalt');terrainCells=cells;terrainSeed=seed;root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
+  const newFixed=B.finish('Yard / steel, soil and basalt');terrainCells=cells;terrainSeed=seed;fitSun(S.land,buildingMeta);root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
   for(const g of rotorMeshes)moving.remove(g);rotorMeshes=rotors.map(loc=>{const g=prefab('rotor');g.position.set(...loc);moving.add(g);return g;});
  }
  function update(dt,time){
@@ -633,13 +660,21 @@ export function createWorld({scene,THREE,sim}){
    if(structure||visualRecheck<=clock){const vk=visualSignature(S);if(structure||vk!==visualKey){rebuild(S);staticKey=sk;visualKey=vk;}visualRecheck=clock+7.5;}
    worldState=S;recheck=clock+.75;
   }
-  const b0=sim.player,px=(b0?.x||0)*T,pz=(b0?.y||0)*T,fs=fixtures.filter(f=>(f.c.health??1)>.18&&(!sim.operational||sim.operational(f.c))).sort((a,b)=>(a.pos[0]-px)**2+(a.pos[2]-pz)**2-((b.pos[0]-px)**2+(b.pos[2]-pz)**2));
+  const b0=sim.player,px=(b0?.x||0)*T,pz=(b0?.y||0)*T;
   const daylight=clamp(((.5+.5*Math.sin((S.age||0)/240*TAU))-.13)/.74),day=daylight*daylight*(3-2*daylight),storm=clamp(S.weather?.severity||0);
-  ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(.88+day*.95)*(1-.16*storm);sun.color.copy(nightTint).lerp(dayTint,day);
-  sun.intensity=(.62+2.3*day)*(1-.55*storm);sun.position.set(px+20,surfaceHeight(px,pz)+10+day*13,pz+15);sun.target.position.set(px,surfaceHeight(px,pz),pz);
-  wetClock.value=clock;wetStorm.value=storm;wetDay.value=day;if(scene.fog)wetSky.value.copy(scene.fog.color);const yaw=sim.manual?.yaw??b0?.v1Yaw??0;
-  torch.visible=!!b0&&(b0.health??1)>0;torch.intensity=(12+28*(1-day))*(.44+.56*(b0?.health??1));torch.position.set(px-.17*Math.cos(yaw),surfaceHeight(px,pz)+.78,pz+.17*Math.sin(yaw));const tx=px-7*Math.sin(yaw),tz=pz-7*Math.cos(yaw);torch.target.position.set(tx,surfaceHeight(tx,tz)+.30,tz);
-  beacons.forEach((l,i)=>{const f=fs[i];l.visible=!!f;if(f){l.position.set(...f.pos);l.color.setHex(f.color);l.intensity=8.5;}});
+  ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(1.36+day*.41)*(1-.17*storm);sun.color.copy(nightTint).lerp(dayTint,day);
+  sun.intensity=(.68+2.05*day)*(1-.56*storm);
+  wetClock.value=clock;wetStorm.value=storm;wetDay.value=day;if(scene.fog)wetSky.value.copy(scene.fog.color);
+  const desired=fixtures.filter(f=>(f.c.health??1)>.18&&(!sim.operational||sim.operational(f.c))).map(f=>({f,key:f.c.x+','+f.c.y+','+f.c.t+','+(f.c.born??0)}));
+  desired.sort((a,b)=>(a.f.c.t===0?-1:0)-(b.f.c.t===0?-1:0)||hash(a.f.c.x,a.f.c.y,S.art?.seed??0)-hash(b.f.c.x,b.f.c.y,S.art?.seed??0));
+  const selected=new Map(desired.slice(0,beacons.length).map(q=>[q.key,q.f])),reset=lightingState!==S;lightingState=S;
+  if(reset)for(const l of beacons){l.userData.fixtureKey=null;l.intensity=0;}
+  const fade=1-Math.exp(-8*clamp(dt||0,0,.12));
+  function applyFixture(l,f,key){l.userData.fixtureKey=key;l.position.set(...f.pos);l.target.position.set(...f.aim);l.color.setHex(f.color);l.visible=true;
+    const intensity=(6.3-1.7*day)*(.54+.46*(f.c.health??1));l.intensity=reset?intensity:mix(l.intensity,intensity,fade);}
+  for(const l of beacons){const f=selected.get(l.userData.fixtureKey);if(f){applyFixture(l,f,l.userData.fixtureKey);selected.delete(l.userData.fixtureKey);}
+    else{l.intensity=reset?0:mix(l.intensity,0,fade);if(l.intensity<.015){l.userData.fixtureKey=null;l.intensity=0;l.visible=false;}}}
+  for(const [key,f] of selected){const l=beacons.find(q=>q.userData.fixtureKey===null);if(!l)break;applyFixture(l,f,key);}
   for(const o of rotorMeshes)o.rotation.x=clock*.72;
   const bots=S.bots||[],units=new Set(),loadIds=new Set(),assemblyIds=new Set();
   const retire=g=>{if(!g)return;moving.remove(g);const ck=g.userData.prefab;if(ck&&![...actors.values()].some(o=>o.userData.prefab===ck)){disposeGeo(cacheMesh.get(ck));cacheMesh.delete(ck);}};
@@ -686,6 +721,15 @@ export function createWorld({scene,THREE,sim}){
     }
    }
   }
+  const actor=b0?actors.get(b0.unitId??b0):null,manualYaw=sim.manual?.yaw??b0?.v1Yaw??0;
+  const yaw=(b0?.job||S.v1Auto)?actor?.rotation.y??manualYaw:manualYaw,dx=-Math.sin(yaw),dz=-Math.cos(yaw);
+  const ground=surfaceHeight(px,pz),nearX=px+dx*2.5,nearZ=pz+dz*2.5,nearCell=sim.deck(Math.round(nearX/T),Math.round(nearZ/T));
+  const slope=nearCell&&nearCell.t<0?clamp((surfaceHeight(nearX,nearZ)-ground)*.47,-.48,.53):0;
+  const gimbal=sim.firstPerson?clamp(sim.manual?.pitch??0,-.19,.11):-.04;
+  const lampY=ground+.85;torch.visible=!!b0&&(b0.health??1)>0;
+  torch.intensity=(3.5+11.2*(1-day)+.8*storm)*(.37+.63*(b0?.health??1));
+  torch.position.set(px+dx*.48,lampY,pz+dz*.48);
+  torch.target.position.set(px+dx*5.2,lampY-.56+slope+gimbal*2.0,pz+dz*5.2);
   for(const [k,g] of actors)if(!units.has(k)){actors.delete(k);retire(g);}
   for(const [k,o] of carried)if(!loadIds.has(k)){moving.remove(o.g);carried.delete(k);}
   for(const [k,o] of assembly)if(!assemblyIds.has(k)){moving.remove(o.g);assembly.delete(k);}
@@ -703,7 +747,10 @@ export function createWorld({scene,THREE,sim}){
    const origin=debrisXZ(d);if(!origin){g.visible=false;continue;}
    const [sx,sz]=origin,phase=clock+.23*(d.uid||0),rot=.49*(d.shape??1);
    g.scale.setScalar(cargoScale);g.rotation.set(.055*Math.sin(phase*.74),rot,.068*Math.sin(phase*.64));
-   g.position.set(sx,seaAt(sx,sz,clock,storm)-.025,sz);g.visible=true;
+   // Stranded floating salvage rests on the real irregular outer shelf
+   // instead of sinking into a rock. Offshore cargo remains buoyant.
+   let shelf=-Infinity;for(const [ox,oz] of [[0,0],[.18,0],[-.18,0],[0,.18],[0,-.18]])shelf=Math.max(shelf,groundAt(sx+ox,sz+oz));
+   g.position.set(sx,Math.max(seaAt(sx,sz,clock,storm)-.025,shelf+.035),sz);g.visible=true;
    const b=d.hooked?bots.find(b=>b.job?.kind==='haul'&&b.job.uid===d.uid&&b.phase==='work'&&(b.health??1)>0):null;
    const robot=b&&actors.get(b.unitId??b);
    if(!robot||hookCount>=maxHauls)continue;
@@ -763,5 +810,5 @@ export function createWorld({scene,THREE,sim}){
   lineGeo.setDrawRange(0,ropeCount);lineGeo.attributes.position.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,ecology,fireView,get haulPhysics(){return hauls.map(h=>({...h}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();hookGeo.dispose();eyeGeo.dispose();hookMat.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,get haulPhysics(){return hauls.map(h=>({...h}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();hookGeo.dispose();eyeGeo.dispose();hookMat.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
 }
