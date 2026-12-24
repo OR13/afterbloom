@@ -9,7 +9,7 @@ Serve the repository root over HTTP (`python3 -m http.server 8127 --bind 127.0.0
 - Touch: left drive pad, drag on the scene to look, ACT/AUTO buttons; double-tap the view to switch cameras.
 - AUTO hides all manual controls and follows the selected robot. As in v0, R, right-click empty background or hold empty background for 700ms reveals the restart icon. Press twice within 3.5s to confirm; it is always visible after extinction or stranding.
 
-Every run creates seeded terrain, genuine layered coastal relief, actual raised rubble, and closed 3D structures for all 18 building roles. Robots have seeded equipment, paint and unit markings, and their chassis and sensor camera follow the same sampled terrain. Other robots continue autonomous work. Walls and water constrain the selected robot. The colony still evolves, builds, decays and can become stranded or extinct. V1 uses its own browser-local save; context restoration reloads it. There is no external model or runtime network dependency.
+Every run creates seeded terrain with metre-scale layered relief, individually level building pads, physically settled rubble, and closed 3D structures for all 18 building roles. Actual puddle geometry follows depressions; near fog samples terrain and scene depth, wind drives precipitation and surface splashes. Persistent rats, birds and insects are articulated 3D animals with actual movement, nests, reproduction and predation; new worlds seed 5 rats, 4 birds and 9 insects (existing saved ecosystems are preserved). Robots have seeded equipment, paint and unit markings, and their chassis and sensor camera follow the same sampled terrain. Other robots continue autonomous work. Walls and water constrain the selected robot. The colony still evolves, builds, decays and can become stranded or extinct. V1 uses its own browser-local save; context restoration reloads it. There is no external model or runtime network dependency.
 
 With Chrome and Playwright available, from repository root:
 ```sh
@@ -22,4 +22,10 @@ node tests/v1-evolution.cjs http://127.0.0.1:8127/v1/
 node tests/v1-context.cjs http://127.0.0.1:8127/v1/
 node tests/v1-controls.cjs http://127.0.0.1:8127/v1/
 node tests/v1-geometry.cjs http://127.0.0.1:8127/v1/
+node tests/v1-ecology.cjs http://127.0.0.1:8127/v1/
+node tests/v1-weather.cjs http://127.0.0.1:8127/v1/
 ```
+
+### Three.js references
+
+The vendored MIT Three.js 0.183.2 addon BufferGeometryUtils.js is used to merge original low-poly animal components before GPU instancing. The sole source change to the addon is the relative import of the vendored renderer. See [Optimize Lots of Objects](https://threejs.org/manual/pages/optimize-lots-of-objects.html), [InstancedMesh](https://threejs.org/docs/pages/InstancedMesh.html), and [DepthTexture](https://threejs.org/docs/pages/DepthTexture.html) for the underlying official techniques. No remote assets or runtime dependencies.

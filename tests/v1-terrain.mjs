@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight} from '../v1/src/terrain.js';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight} from '../v1/src/terrain.js';
 function capture(c,cells,seed){
  const a=[];const B={tri(k,...v){a.push([k,...v]);},poly(k,pts,col){for(let i=1;i<pts.length-1;i++)B.tri(k,pts[0],pts[i],pts[i+1],col);},box(){},rod(){},cord(){}};
  terrainTile(B,c,cells,seed,{});return a;
@@ -29,3 +29,15 @@ for(let x=-1.9;x<5.9;x+=.06)for(let z=-1.9;z<1.9;z+=.06){
 }
 assert.ok(raised>0&&maxRise<.45,"real low slate supports travel");
 console.log("PASS real slate-facet support",{raised,maxRise});
+
+// Full foundation footprints must meet the raised basement level; retained
+// puddle polygons lie on or above actual triangulated depressed ground.
+let foundationError=0,poolArea=0,belowGround=0;
+const level=foundationHeight(cs[2],cells,19);
+for(let x=-1.70;x<=1.70;x+=.10)for(let z=2.30;z<=5.70;z+=.10)foundationError=Math.max(foundationError,Math.abs(sampleTerrainHeight(x,z,cells,19)-level));
+for(const row of all.filter(a=>a[0]==='wet')){
+ const [a,b,c]=row.slice(1,4);poolArea+=Math.abs((b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]))*.5;
+ for(const [x,y,z] of [a,b,c])if(y<sampleTerrainHeight(x,z,cells,19)-.005)belowGround++;
+}
+assert.ok(foundationError<.035,"level building pad");assert.equal(belowGround,0);assert.ok(poolArea>0);
+console.log("PASS raised foundation and clipped puddle water",{foundationError,poolArea,belowGround});

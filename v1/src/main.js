@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=geometry2";
-import {createAtmosphere} from "./weather.js";
+import {createWorld} from "./world.js?v=relief3";
+import {createAtmosphere} from "./weather.js?v=relief3";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -129,7 +129,7 @@ function viewCamera(dt){
     let fraction=1;
     for(let f=.18;f<=1;f+=.13){const p=center.clone().addScaledVector(offset,f);
       const cell=sim.deck(Math.round(p.x/T),Math.round(p.z/T));
-      if(cell&&cell.t>=0){fraction=Math.max(.15,f-.15);break;}}
+      if((cell&&cell.t>=0)||p.y<world.surfaceHeight(p.x,p.z)+.25){fraction=Math.max(.15,f-.15);break;}}
     camera.position.copy(center).addScaledVector(offset,fraction);
     camera.lookAt(center.clone().add(new THREE.Vector3(-Math.sin(yaw)*1.4,Math.sin(pitch)*1.3,-Math.cos(yaw)*1.4)));
   }
@@ -190,7 +190,7 @@ try{
   viewport.append(renderer.domElement);
   installControls(renderer.domElement);
   world=createWorld({scene,THREE,sim});
-  atmosphere=createAtmosphere({THREE,scene,renderer,camera,sim});
+  atmosphere=createAtmosphere({THREE,scene,renderer,camera,sim,world});
   resize();
   addEventListener("resize",resize);
   addEventListener("pagehide",()=>sim.save());

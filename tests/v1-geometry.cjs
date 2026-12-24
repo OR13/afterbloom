@@ -26,10 +26,10 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
      }
     }
     a.view();a.step(.025);
-    const bot=a.world.root.children[0].children.find(x=>x.name==="bot");
-    return {seed,hash:hash>>>0,triangles,invalid,botVariant:bot.userData.prefab,ground:h,camError:Math.abs(camera[1]-h-1.03),botError:Math.abs(bot.position.y-h+.031),gl:a.renderer.getContext().getError()};
+    const bot=a.world.root.children[0].children.find(x=>x.name==="bot"),heights=a.sim.state.land.map(c=>a.world.surfaceHeight(c.x*4,c.y*4)),relief=Math.max(...heights)-Math.min(...heights);
+    return {seed,hash:hash>>>0,triangles,invalid,botVariant:bot.userData.prefab,relief,ground:h,camError:Math.abs(camera[1]-h-1.03),botError:Math.abs(bot.position.y-h+.031),gl:a.renderer.getContext().getError()};
    },seed);
-   assert.equal(result.invalid,0);assert.equal(result.gl,0);assert.ok(result.camError<.04&&result.botError<.03);assert.ok(result.triangles>30000);seeds.push(result);
+   assert.equal(result.invalid,0);assert.equal(result.gl,0);assert.ok(result.camError<.04&&result.botError<.03);assert.ok(result.triangles>30000);assert.ok(result.relief>1.5,"metre-scale terrain relief");seeds.push(result);
   }
   assert.equal(new Set(seeds.slice(0,4).map(x=>x.hash)).size,4);
   assert.equal(new Set(seeds.slice(0,4).map(x=>x.botVariant)).size,4);
@@ -41,7 +41,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    const out=[];
    for(let i=0;i<18;i++){
     c.t=i;c.look={seed:100+i};a.world.update(0,3+i*1.5);
-    a.camera.position.set(c.x*4+4.75,2.35,c.y*4+5.45);a.camera.lookAt(c.x*4,1.88,c.y*4);
+    const h=a.world.surfaceHeight(c.x*4,c.y*4);a.camera.position.set(c.x*4+4.75,h+2.35,c.y*4+5.45);a.camera.lookAt(c.x*4,h+1.88,c.y*4);
     a.atmosphere.render();const fixed=a.world.root.children.find(g=>g.name.startsWith("Yard /"));
     out.push({i,tri:fixed.children.reduce((s,o)=>s+o.geometry.attributes.position.count/3,0),rotor:a.world.root.children[0].children.filter(g=>g.name==="rotor").length,gl:a.renderer.getContext().getError()});
    }

@@ -3088,8 +3088,10 @@ function initializeWildlife() {
   }
   S.wildlife = [];
   const nodes = [...ratGraph().values()];
-  for (let i = 0; i < 3 && nodes.length; i++) {
-    const node = nodes[Math.floor(wildlifeRoll() * nodes.length)];
+  // A visible resident ecosystem starts on actual route nodes; saved animals
+  // are preserved verbatim and still follow the existing life cycle.
+  for (let i = 0; i < 5 && nodes.length; i++) {
+    const node = nodes.splice(Math.floor(wildlifeRoll() * nodes.length),1)[0];
     S.wildlife.push({
       id: "rat-" + i,
       kind: "rat",
@@ -3106,25 +3108,29 @@ function initializeWildlife() {
     });
   }
   const bounds = driftBounds();
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 4; i++) {
     const a = {
       id: "bird-" + i,
       kind: "bird",
-      x: i ? bounds.maxX + 6 : bounds.minX - 6,
-      y: (bounds.minY + bounds.maxY) / 2 + (i ? 3 : -3),
+      x: i % 2 ? bounds.maxX + 6 : bounds.minX - 6,
+      y: (bounds.minY + bounds.maxY) / 2 + (i % 2 ? 3 : -3) + Math.floor(i/2)*1.7,
       z: 30,
-      dx: i ? -1 : 1,
+      dx: i % 2 ? -1 : 1,
       dy: 0,
       phase: 0,
       speed: 0.65 + wildlifeRoll() * 0.32,
       state: "approach",
       until: S.age,
     };
-    birdApproach(a);
+    // Two coastal residents are present at birth of the sector; others
+    // approach continuously from offshore. No render-only teleporting birds.
+    if(i<2){const home=birdFace(a);if(home){a.home=home;a.x=home.x;a.y=home.y;a.z=2.5;a.state="perch";a.until=S.age+5+wildlifeRoll()*8;}else birdApproach(a);}
+    else birdApproach(a);
     S.wildlife.push(a);
   }
-  for (let i = 0; i < 3; i++) {
-    const c = S.land[Math.floor(wildlifeRoll() * S.land.length)];
+  const insectGround=S.land.filter(groundHabitat);
+  for (let i = 0; i < 9 && insectGround.length; i++) {
+    const c = insectGround.splice(Math.floor(wildlifeRoll() * insectGround.length),1)[0];
     S.wildlife.push({
       id: "insect-" + i,
       kind: "insect",

@@ -1,4 +1,5 @@
-import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight} from './terrain.js?v=geometry2';
+import {terrainTile,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight} from './terrain.js?v=relief3';
+import {createEcologyView} from './ecology-view.js?v=relief3';
 // All positions derive from the running colony: one simulation tile is four metres.
 // No baked backdrop or art-board sprites. Batches retain actual depth in every direction.
 const T=4, PI=Math.PI, TAU=PI*2, DIR=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -72,14 +73,14 @@ function trash(B,x,y,z,r,size=1){
 // Geometry, detailing, and fixture positions come from the same local frames.
 // No re-use of the painter's fractional depth offsets, hidden-face guesses,
 // or hardcoded world-space sign positions.
-export function architecture(B,c,sim,seed,fixtures,stacks,rotors){
+export function architecture(B,c,sim,seed,fixtures,stacks,rotors,level=0){
  if(c.t<0||c.wrecked||c.site)return;
  const type=c.t,x=c.x*T,z=c.y*T,r=random(c.x+221,c.y+301,c.look?.seed??seed);
  const hood=choice(r,[['#57594c','#737568','#394441','#826047'],['#52605b','#7b8274','#394748','#7e5842'],['#5f5950','#83766a','#424847','#875b3c'],['#576068','#737a79','#3a474a','#745c4c']]);
  const [steel,light,dark,rust]=hood, trim='#a1987e',seal='#26312f',glass='#405c5d',black='#262b29';
  const ways=[[0,1],[1,0],[0,-1],[-1,0]],aisles=ways.filter(([dx,dz])=>{const d=sim.deck(c.x+dx,c.y+dz);return d&&d.t<0&&!d.pile&&!d.site});
  const path=choice(r,aisles.length?aisles:ways),idx=type===14?0:ways.indexOf(path),a=idx*PI/2,cos=Math.round(Math.cos(a)),sin=Math.round(Math.sin(a));
- const P=([u,v,w])=>[x+u*cos+w*sin,v,z-u*sin+w*cos];
+ const P=([u,v,w])=>[x+u*cos+w*sin,v+level,z-u*sin+w*cos];
  let topH=0, anchor=null;
  function face(k,pts,col,cen){let points=pts.map(P);if(cen){const n=cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])),mid=pts.reduce((a,v)=>add(a,mul(v,1/pts.length)),[0,0,0]);if(n.reduce((n,v,i)=>n+v*(mid[i]-cen[i]),0)<0)points.reverse();}B.poly(k,points,col);}
  function solid(k,low,high,palette){
@@ -323,7 +324,7 @@ export function architecture(B,c,sim,seed,fixtures,stacks,rotors){
   const H3=.44+r()*.21;box(-.36,U,.22,.72,H3,.66,[steel,dark,light]);sign(-.31,U+.16,.88,.62,.17);lamp(.32,U+H3-.05,.88);
   for(const u of [-.88,.88]){pipe([[u,U-.08,.96],[u,U-.08,1.31],[u,base-.20,1.31]],.103,rust);beam([u,base-.20,1.31],[u,base-.34,1.31],.132,steel,'metal',9);}
  }
- return {x,z,h:topH,c,anchor};
+ return {x,z,h:topH+level,c,anchor};
 }
 function smallMachines(THREE,mats,cache,kind,seed=0){
  const B=makeBatches(THREE,mats,cache),r=random(seed,73,91);
@@ -452,31 +453,43 @@ export function createWorld({scene,THREE,sim}){
  for(const [kind,src] of [['metal','metal'],['rock','stone'],['soil','soil']]){const m=materialDetail(THREE,src);details[kind]=m;mats[kind]=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,...m,roughness:1,metalness:kind==='metal'?.31:.04,normalScale:new THREE.Vector2(kind==='soil'?.34:.65,kind==='soil'?.34:.65)});}
  mats.detail=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.74,metalness:.23});
  mats.wet=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.16,metalness:.18});
- const wetClock={value:0},wetSky={value:new THREE.Color(0x674e3c)};mats.wet.onBeforeCompile=s=>{
-  s.uniforms.wetClock=wetClock;s.uniforms.wetSky=wetSky;
-  s.vertexShader='varying vec2 basin;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbasin=position.xz;');
-  s.fragmentShader='uniform float wetClock;uniform vec3 wetSky;varying vec2 basin;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`float v=abs(dot(normalize(normal),normalize(vViewPosition)));float ripple=sin(dot(basin,vec2(4.6,8.4))+wetClock*.31+sin(basin.y*3.0+wetClock*.5))*.048;
-    float f=.045+.87*pow(1.-v,3.6);float skyBand=.72+.19*sin(basin.x*.47+basin.y*.63)+ripple;
-    outgoingLight=mix(outgoingLight*.60,wetSky*skyBand,f);
+ const wetClock={value:0},wetSky={value:new THREE.Color(0x674e3c)},wetStorm={value:0},wetDay={value:.5};
+ mats.wet.onBeforeCompile=s=>{
+  s.uniforms.wetClock=wetClock;s.uniforms.wetSky=wetSky;s.uniforms.wetStorm=wetStorm;s.uniforms.wetDay=wetDay;
+  s.vertexShader='varying vec3 basinPoint;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbasinPoint=(modelMatrix*vec4(position,1.)).xyz;');
+  s.fragmentShader=`uniform float wetClock;uniform vec3 wetSky;uniform float wetStorm;uniform float wetDay;varying vec3 basinPoint;
+  float waterHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float waterNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(waterHash(i),waterHash(i+vec2(1.,0.)),f.x),mix(waterHash(i+vec2(0.,1.)),waterHash(i+1.),f.x),f.y);}
+  float rainRing(vec2 p,float off){
+   vec2 q=p+vec2(off,off*.37),cell=floor(q*2.0),uv=fract(q*2.0);
+   float h=waterHash(cell),t=fract(wetClock*(1.2+h*.5)+h*5.3);
+   vec2 center=.24+.52*vec2(h,waterHash(cell+2.4));
+   float d=length(uv-center)-t*.52;
+   return (1.-smoothstep(.018,.052,abs(d)))*(1.-t)*smoothstep(.05,.16,t);
+  }
+  `+s.fragmentShader.replace('#include <opaque_fragment>',`
+    // Dark water in the normal direction, a strong reflected sky at grazing
+    // angles, world-locked thin response rings in actual rain only.
+    float v=abs(dot(normalize(normal),normalize(vViewPosition)));
+    vec2 basin=basinPoint.xz;
+    float ripple=(rainRing(basin,0.)+rainRing(basin,2.66))*.5*wetStorm;
+    vec3 R=reflect(normalize(basinPoint-cameraPosition),normalize(vec3(.022*sin(basin.x*7.2+wetClock*.7),1.,.019*cos(basin.y*6.4-wetClock*.55))));
+    vec2 scud=R.xz/max(.22,R.y+.18)*2.8+basin*.044+vec2(wetClock*.012,wetClock*.003);
+    float cloud=waterNoise(scud)*.64+waterNoise(scud*2.7)*.26+waterNoise(scud*6.0)*.10;
+    float f=.07+.85*pow(1.-v,3.2);
+    vec3 reflected=mix(wetSky*vec3(.49,.61,.72),wetSky*vec3(.99,1.02,1.05),smoothstep(.26,.80,cloud))*(.69+wetDay*.25)+vec3(.008,.021,.033)*wetDay;
+    outgoingLight=mix(outgoingLight*.50,reflected,f)+vec3(.055,.076,.084)*ripple*(.20+.80*wetDay);
     #include <opaque_fragment>`);};
+
  mats.bulb=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,color:0xfff6d8,toneMapped:false});
  mats.optic=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
  const chart=signAtlas(THREE);mats.sign=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,map:chart,roughness:.79,metalness:.18});
  let terrainCells=new Map(),terrainSeed=0;const surfaceHeight=(x,z)=>sampleCrawlerHeight(x,z,terrainCells,terrainSeed);
  let fixed=null,staticKey=null,visualKey=null,visualRecheck=-1,worldState=null,recheck=-1,clock=0,fixtures=[],stacks=[],rotors=[],rotorMeshes=[];
  const cacheMesh=new Map(),actors=new Map(),cargo=new Map(),beacons=[],fireLamps=[];
- // Actual persistent wildlife records, not randomly spawning screen particles.
- // Each species (and each wing pair) costs one draw, even as the ecology grows.
- const wildlife={};for(const kind of ['rat','bird','wing','insect']){const B=makeBatches(THREE,mats,cache);
-   if(kind==='rat'){const r=random(23,8,2);shard(B,0,.018,.05,.11,.18,.21,r,'#504c40','detail');B.rod('detail',[0,.14,-.08],[0,.10,-.26],.092,'#5e574b',6,.021);
-    for(const x of [-.063,.063])B.rod('detail',[x,.174,-.105],[x*1.15,.232,-.095],.032,'#79675a',5,.013);
-    B.rod('detail',[0,.10,.18],[.021,.034,.34],.018,'#715d50',4,.012);B.rod('detail',[.021,.034,.34],[.10,.013,.53],.011,'#715d50',4,.004);}
-   else if(kind==='bird'){B.rod('detail',[0,.04,-.22],[0,0,.20],.07,'#9b9c8a',6,.034);B.rod('detail',[0,.052,-.23],[0,.047,-.31],.032,'#b59e6e',4,.008);B.poly('detail',[[-.07,0,.12],[.07,0,.12],[.06,.025,.29],[-.06,.025,.31]],'#454e47');}
-   else if(kind==='wing'){B.poly('detail',[[0,0,-.13],[.24,.045,-.11],[.58,.004,.07],[.31,.027,.036],[.16,.034,.13],[0,0,.11]],'#757e74');B.poly('detail',[[.31,.027,.036],[.58,.004,.07],[.49,.001,.115],[.30,.02,.103]],'#424c48');}
-   else {B.rod('detail',[0,0,-.024],[0,0,.023],.012,'#544c39',4);B.tri('detail',[0,0,0],[.039,.021,.021],[.021,.007,-.016],'#a6a28b');B.tri('detail',[0,0,0],[-.035,.016,.018],[-.019,.004,-.017],'#aaa58e');}
-   const temp=B.finish(kind);const g=temp.children[0].geometry,inst=new THREE.InstancedMesh(g,mats.detail,48);inst.count=0;inst.frustumCulled=false;inst.name='Persistent ecology / '+kind;moving.add(inst);wildlife[kind]=inst;
-  }
- const pose=new THREE.Object3D(),wingPose=new THREE.Object3D();
+ // Anatomical, articulated animals render persistent simulation IDs, independent
+ // of resource production and using batched Three.js instancing.
+ const ecology=createEcologyView({THREE,parent:moving,sim,surfaceHeight});
  function prefab(k,seed=0){const key=k+':'+seed;if(!cacheMesh.has(key))cacheMesh.set(key,smallMachines(THREE,mats,cache,k,seed));return cacheMesh.get(key).clone();}
  for(let i=0;i<2;i++){const l=new THREE.PointLight(0xffbe87,0,8,2);beacons.push(l);moving.add(l);}
  const fl=new THREE.PointLight(0xff6422,0,9,2);moving.add(fl);fireLamps.push(fl);
@@ -495,12 +508,12 @@ export function createWorld({scene,THREE,sim}){
  function rebuild(S){
   const B=makeBatches(THREE,mats,cache),cells=new Map(S.land.map(c=>[c.x+','+c.y,c])),seed=S.art?.seed??0,masts=[];
   fixtures=[];stacks=[];rotors=[];
-  for(const c of S.land){terrainTile(B,c,cells,seed,{trash,weeds});const b=architecture(B,c,sim,seed,fixtures,stacks,rotors);if(b?.anchor)masts.push(b);}
+  for(const c of S.land){terrainTile(B,c,cells,seed,{trash,weeds});const b=architecture(B,c,sim,seed,fixtures,stacks,rotors,foundationHeight(c,cells,seed));if(b?.anchor)masts.push(b);}
   // Each span terminates at a real building bracket. Limit span and degree to preserve routes and readable sky.
   const ends=new Map();for(const b of masts.slice(1)){const near=masts.filter(e=>e!==b&&Math.hypot(e.x-b.x,e.z-b.z)<11&&Math.hypot(e.x-b.x,e.z-b.z)>3&&(ends.get(e)||0)<2&&masts.indexOf(e)<masts.indexOf(b)).sort((e,f)=>Math.hypot(e.x-b.x,e.z-b.z)-Math.hypot(f.x-b.x,f.z-b.z))[0];if(!near)continue;
    const a=b.anchor,e=near.anchor;if(Math.min(a[1],e[1])<2.3)continue;
    // A free span never passes through a third building or reaches the yard.
-   let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if(tile?.t>=0&&tile!==b.c&&tile!==near.c){clear=false;break;}}
+   let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if((tile?.t>=0&&tile!==b.c&&tile!==near.c)||mix(a[1],e[1],f)-.38*4*f*(1-f)<sampleTerrainHeight(xx,zz,cells,seed)+1.25){clear=false;break;}}
    if(!clear)continue;
    B.cord('detail',a,e,.38,.021,'#303936');ends.set(near,(ends.get(near)||0)+1);}
   const newFixed=B.finish('Yard / steel, soil and basalt');terrainCells=cells;terrainSeed=seed;root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
@@ -517,8 +530,8 @@ export function createWorld({scene,THREE,sim}){
   const b0=sim.player,px=(b0?.x||0)*T,pz=(b0?.y||0)*T,fs=fixtures.filter(f=>(f.c.health??1)>.12&&(!sim.networkStatus||(()=>{const n=sim.networkStatus(f.c);return !((n?.needsPower&&!n.powered)||(n?.needsPipe&&!n.piped));})())).sort((a,b)=>(a.pos[0]-px)**2+(a.pos[2]-pz)**2-((b.pos[0]-px)**2+(b.pos[2]-pz)**2));
   const daylight=clamp(((.5+.5*Math.sin((S.age||0)/240*TAU))-.13)/.74),day=daylight*daylight*(3-2*daylight),storm=clamp(S.weather?.severity||0);
   ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(.88+day*.95)*(1-.16*storm);sun.color.copy(nightTint).lerp(dayTint,day);
-  sun.intensity=(.62+2.3*day)*(1-.55*storm);sun.position.set(px+20,10+day*13,pz+15);sun.target.position.set(px,0,pz);
-  wetClock.value=clock;if(scene.fog)wetSky.value.copy(scene.fog.color);const yaw=sim.manual?.yaw??b0?.v1Yaw??0;
+  sun.intensity=(.62+2.3*day)*(1-.55*storm);sun.position.set(px+20,surfaceHeight(px,pz)+10+day*13,pz+15);sun.target.position.set(px,surfaceHeight(px,pz),pz);
+  wetClock.value=clock;wetStorm.value=storm;wetDay.value=day;if(scene.fog)wetSky.value.copy(scene.fog.color);const yaw=sim.manual?.yaw??b0?.v1Yaw??0;
   torch.visible=!!b0&&(b0.health??1)>0;torch.intensity=12+28*(1-day);torch.position.set(px-.17*Math.cos(yaw),surfaceHeight(px,pz)+.78,pz+.17*Math.sin(yaw));const tx=px-7*Math.sin(yaw),tz=pz-7*Math.cos(yaw);torch.target.position.set(tx,surfaceHeight(tx,tz)+.30,tz);
   beacons.forEach((l,i)=>{const f=fs[i];l.visible=!!f;if(f){l.position.set(...f.pos);l.color.setHex(f.color);l.intensity=8.5;}});
   for(const o of rotorMeshes)o.rotation.x=clock*.72;
@@ -535,12 +548,7 @@ export function createWorld({scene,THREE,sim}){
   let fireCell=null;for(const c of S.land)if(c.fire>.04){const f=c.fire,x=c.x*T+.60,z=c.y*T+.29,y=sampleTerrainHeight(x,z,terrainCells,terrainSeed)+(c.t>=0?.43:.13);for(let j=0;j<7;j++){const u=(clock*(.36+.23*f)+j/7)%1;put([x+Math.sin(j*3.3)*.18+u*.23,y+u*(.86+f),z+Math.cos(j*4.7)*.22],(.27+.50*f)*(1-u*.59),[1,.18+u*.18,.018],.83*(1-u));}if(!fireCell||f>fireCell.f)fireCell={x,z,y,f};}
   fl.visible=!!fireCell;if(fireCell){fl.position.set(fireCell.x,fireCell.y+.38,fireCell.z);fl.intensity=(5+14*fireCell.f)*(.92+.08*Math.sin(clock*16));}
   for(const b of bots)if(b.phase==='work'&&['build','repair','pave','powerline','pipeline','fabricate'].includes(b.job?.kind)&&(Math.sin(clock*4.1+b.unitId)>0)){const ex=b.x*T,ez=b.y*T,ey=surfaceHeight(ex,ez);for(let j=0;j<4;j++){const u=(clock*1.8+j*.23)%1;put([ex+.28+u*.70*Math.cos(j*2.27),ey+.50+u*.5-u*u*.86,ez+.32+u*.49*Math.sin(j*2.27)],.04*(1-u*.6),[1,.57,.11],.85*(1-u));}}
-  for(const i of Object.values(wildlife))i.count=0;
-  for(const a of S.wildlife||[]){const i=wildlife[a.kind];if(!i||i.count>=48||a.consumedAt!==undefined)continue;
-    const dead=a.state==='dead',ang=Math.atan2(-(a.dx||0),-(a.dy||0));pose.position.set(a.x*T,surfaceHeight(a.x*T,a.y*T)+Math.max(.012,(a.z||0)*.235),a.y*T);pose.rotation.set(0,ang,dead?.76:0);pose.scale.set(1,1,1);pose.updateMatrix();
-    i.setMatrixAt(i.count++,pose.matrix);if(a.kind==='bird'){const wings=wildlife.wing;for(const sg of [-1,1]){wingPose.position.set(0,.027,0);const flight=!dead&&a.state!=='perch',flap=flight?(.12+.43*Math.sin(clock*7.8+(a.phase||0))):-.28;
-      wingPose.rotation.set(0,0,sg*flap);wingPose.scale.set(sg*(flight?1:.35),1,flight?1:.64);wingPose.updateMatrix();const m=wingPose.matrix.premultiply(pose.matrix);wings.setMatrixAt(wings.count++,m);}}
-  }for(const i of Object.values(wildlife))i.instanceMatrix.needsUpdate=true;
+  ecology.update(clock);
   const goods=new Set();for(const d of S.debris||[]){const id=d.uid??d;goods.add(id);let g=cargo.get(id);if(!g){g=prefab('cargo',(d.shape??d.uid??0)%9);cargo.set(id,g);moving.add(g);}
    let x=0,z=0;const drift=d.drift;if(drift){x=drift.u*T;z=drift.v*T;}else if(Number.isFinite(d.x)&&Number.isFinite(d.y)){x=(d.x/32+d.y/16)*T;z=(d.y/16-d.x/32)*T;}else if(Number.isFinite(d.shoreX)){const vec=DIR[d.shoreSide||0];x=(d.shoreX+.65*vec[0])*T;z=(d.shoreY+.65*vec[1])*T;}else{g.visible=false;continue;}
    const phase=clock+.23*(d.uid||0),w=-1.46+Math.sin(x*.22+z*.13-clock*1.17+.55*Math.sin((-x*.12+z*.33)*.39+clock*.14))*.24+.10*Math.sin(-x*.12+z*.33-clock*1.48);
@@ -552,5 +560,5 @@ export function createWorld({scene,THREE,sim}){
   lineGeo.setDrawRange(0,ropeCount);lineGeo.attributes.position.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);for(const o of Object.values(wildlife)){o.geometry.dispose();o.dispose();}for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,fl,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,ecology,get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();lineGeo.dispose();smokeMat.dispose();lineMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,fl,torch,sun,ambient])l.dispose();}};
 }
