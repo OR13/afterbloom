@@ -1039,3 +1039,30 @@ one repeat) pass; two 90-minute lifecycle runs survive with real robot
 births, failures and wreck recovery (seed 19: three living, eight births,
 six failures; seed 25: one living, five births, five failures). No paid
 model calls. V0 is unchanged.
+
+### V1: a continuous mixed rubbish landscape
+
+More dense, weathered, asymmetric landfill now reaches the dry rocky
+slope and wraps the edges of foundations and heaps, rather than stopping
+at the rectangular logical cells. Physical foundations remain level under
+the objects, with rounded soil transition; reclaimed slab edges blend
+into dirt and rock. Sprouts and mossy clusters are rooted in actual
+landfill relief, with embedded rubble and damp puddle rims. The coastal
+profile gains seed-dependent headlands and inlets. Worn tracks continue
+to clear the same surface. Low slate is embedded against actual hillside
+height rather than perched above the downslope side.
+
+Four fresh seed comparisons (19, 25, 777, 101, including coarse touch):
+the summed horizontal projection of visible landfill on traversable
+unoccupied nominal lots divided by the lot area rises from 0.52–0.78 to
+0.85–0.89. Across the whole dry island, the summed landfill projection
+rises from 299–420m² to 880–910m², including 359–382m² beyond nominal
+lots (previously 3–8m²). These are projected triangle sums, not unique
+covered area or recoverable stock. Five actual finite heaps remain
+unchanged. In the exact-support fixture, low-rubble rise max .234m,
+foundation error max .00445m, no water below ground, 19 identical shared
+edge vertices. No paid model calls; frozen v0 preserved.
+
+Matched Chrome host callback cadence across 1200/390/320 viewports
+remained p95 16.7–16.8ms over three seconds, with no WebGL errors;
+this is not a physical handset performance claim.

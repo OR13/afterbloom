@@ -1,4 +1,4 @@
-import {coastlineSegments} from "./terrain.js?v=natural1";
+import {coastlineSegments} from "./terrain.js?v=clutter1";
 // The salvage bot's weather station. All space-dependent effects use metres (4 m / tile).
 // Film grain, optics and water on the lens are applied AFTER the lit 3-D world is drawn.
 const noise = `
