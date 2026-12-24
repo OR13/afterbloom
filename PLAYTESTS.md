@@ -1190,3 +1190,44 @@ wildlife shelters, desktop/touch play and work, AUTO zoom, WebGL
 context restoration, and 30-minute seeded evolution passed.
 
 V0 smoke and root versioning checks also passed, unchanged v0 files.
+
+### V1: crumpled rubbish and torn weathered fabric
+
+Small and wide refuse sacks now have irregular compressed lobes,
+continuous creases, off-centre pinched necks, folded shoulders and
+thin seam/tie geometry. The torn sheet has an irregular notched outline,
+a lower textured hem and two rings of creased material, draped at every
+vertex against actual terrain/heap support when placed there. A seeded
+dirty polymer/fabric map, normal map and variable roughness replace the
+old smooth uniform-colour plastic; discarded fragments are mixed with
+corroded metal and ragged dull paper rather than solid angular
+confetti. The extra surface faces represent existing exhausted waste,
+not additional collectable material. Existing real load sizes, seed
+positions, clearing, finite inventory and actual raised landfill
+geometry are preserved.
+
+Twelve seeded soft object topology fixtures (four seeds x three types):
+1,112 emitted faces; sack edges pair into closed geometry, tarps retain
+open torn edges and stand .006–.12m above the sampled sloping support
+in the fixture. Shared vertices have matching pigment/UV; unit normals
+with minimum face dot .9195 and ~78.8% measurably blended. Burned
+variants remain finite. Four actual WebGL seed/view tests (19,25,777,101,
+desktop and touch): 116,010–204,097 fabric triangles, zero invalid/
+degenerate faces, textured nonmetallic shadow-casting material,
+~1,888–1,969 distinct quantized vertex tones, five finite starter heaps,
+zero initial stock, unchanged saved state, no GL errors. The projected
+landfill area remains 84.8–88.0% of open nominal lots (triangle sums,
+not unique coverage); actual total rendered geometry rises ~8–11%.
+Matched sensor, chase and overview views in day/rain/night show less
+uniform blue plastic, softer crumpled masses, grime and broken edges
+while retaining dense refuse and dark industrial lighting. Host Chrome
+callback p95 16.7–16.8ms at 1200/390/320 for both; synchronous seed
+rebuilds 1.26–1.54s vs 1.12–1.37s baseline in the matched session.
+Physical handset performance not tested. No paid model calls.
+All local terrain/coast/distance/crag/landfill seam/physical water and
+fabric fixtures, real landfill/traffic/scrapyard (23 seeds, 20–24 finite
+loads, old saves), eighteen building roles, seven physical hauling
+seeds, actual wet hollows, grown-edge, surf, sea-day, shelters,
+desktop/touch play, work, AUTO zoom, WebGL restoration, 30-minute
+seeded evolution, root versioning and v0 smoke checks passed. V0
+files unchanged.

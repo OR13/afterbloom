@@ -705,7 +705,7 @@ function drawTracks(B,ground,roads,seed,c,deck){
 // is transformed around a measured base so support comes from sampled terrain.
 // Never creates a stock entry: pile mass/readable models are views of the
 // simulation's existing load records and any purely decorative edge litter.
-export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
+export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfaceAt=null){
  const a=Number.isFinite(yaw)?yaw:r()*TAU,co=Math.cos(a),si=Math.sin(a),ct=Math.cos(tilt),st=Math.sin(tilt);
  const P=([u,h,v])=>{const Y=h*ct-v*st,V=h*st+v*ct;return [x+size*(u*co-V*si),y+size*Y,z+size*(u*si+V*co)];};
  const oxide=burn>.45?'#493d33':choice(r,['#82604b','#846b53','#7c8076','#6f7776','#667e87','#495f6c','#7e9090','#a19e8c','#7e776e']);
@@ -717,6 +717,91 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
  function box(u,h,v,W,H,D,col,k='metal'){const A=[[u,h,v],[u+W,h,v],[u+W,h,v+D],[u,h,v+D]],C=A.map(p=>[p[0],p[1]+H,p[2]]);solid(k,A,C,col);}
  function rod(a,b,w,col,n=7,k='metal'){B.rod(k,P(a),P(b),w*size,col,n);}
  const torus=(R,w,h)=>{const n=12,ring=(R,H)=>Array.from({length:n},(_,i)=>[Math.cos(TAU*i/n)*R,H,Math.sin(TAU*i/n)*R]);const A=ring(R,h),B0=ring(R*.91,h+w),C=ring(R*.53,h+w),D=ring(R*.46,h);for(let i=0;i<n;i++){let j=(i+1)%n;for(const f of [[A[i],A[j],B0[j],B0[i]],[B0[i],B0[j],C[j],C[i]],[C[i],C[j],D[j],D[i]],[D[i],D[j],A[j],A[i]]])B.poly('detail',f.map(P),rubber);if(i%2===0)rod(A[i],B0[i],.012,'#46504a',4,'detail');}};
+ // Shared weathered-plastic family. Its outline, crease depth, welded
+ // folds and neck differ per seed, but stay inside the old prop envelope.
+ // Per-vertex pigment and limited normal blending preserve the crumples
+ // without turning saturated flat triangles into smooth featureless blobs.
+ function clothMesh(faces,base,transform=P){
+  const rows=[],points=new Map(),norms=new Map();
+  const toWorld=p=>{if(!points.has(p))points.set(p,transform(p));return points.get(p);};
+  const norm=(a,b,c)=>{const u=b.map((v,i)=>v-a[i]),v=c.map((q,i)=>q-a[i]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];};
+  const unit=p=>{const n=Math.hypot(...p)||1;return p.map(v=>v/n);};
+  for(const f of faces){
+   const out=f.map(toWorld),N=norm(...out);
+   if(Math.hypot(...N)<1e-10)continue;
+   rows.push({f,out,n:unit(N)});
+   for(const p of f){const sum=norms.get(p)||[0,0,0];for(let i=0;i<3;i++)sum[i]+=N[i];norms.set(p,sum);}
+  }
+  const shade=new Map(),hue=[1,3,5].map(i=>parseInt(base.slice(i,i+2),16)),ox= Math.round(x*137),oz=Math.round(z*137),seed=(ox^oz^Math.round(size*139))|0;
+  function look(p){
+   if(shade.has(p))return shade.get(p);
+   const [u,h,v]=p,grain=noise(u*5.1+h*1.7,v*5.1-h*.8,seed+2881),soil=noise(u*2.8+3,v*3.1-2,seed+9011);
+   const dirt=clamp((soil-.30)*.58+(1-smooth((h+.02)/.18))*.24),m=burn>.45?.76:.94;
+   const color=hue.map((q,i)=>mix(q*m+(grain-.5)*13,[66,59,47][i],dirt*.63));
+   const a={n:unit(norms.get(p)),uv:[u*1.55+h*.58+x*.13,v*1.55+h*1.09+z*.13],tone:rgb(...color)};
+   shade.set(p,a);return a;
+  }
+  for(const {f,out,n} of rows){
+   const a=f.map(look),ns=a.map(v=>{const d=v.n.reduce((s,q,i)=>s+q*n[i],0);const w=.57*smooth((d-.2)/.63);return unit(n.map((q,i)=>mix(q,v.n[i],w)));});
+   B.tri('fabric',...out,base,a.map(q=>q.uv),{normals:ns,tones:a.map(q=>q.tone)});
+  }
+ }
+ function bag(wide){
+  const R=wide?.43:.285,Q=wide?.31:.225,H=wide?.255:.245,n=12,phase=r()*TAU,
+   sx=(r()-.5)*R*.44,sz=(r()-.5)*Q*.45,asym=.64+r()*.26,
+   base=burn>.45?'#39352e':choice(r,['#42463c','#4e5045','#3b4545','#48595b','#525956','#625f55','#79786a','#696259']),
+   ribs=Array.from({length:n},()=>.80+r()*.20),folds=Array.from({length:n},()=>r()),rings=[];
+  const levels=[.02,.075,.128,.196,H],radius=[.72,.99,1,.68,.12];
+  for(let j=0;j<levels.length;j++){
+   const f=radius[j],s=j/(levels.length-1),ring=[];
+   for(let k=0;k<n;k++){
+    const a=phase+k*TAU/n,crease=(k%3===0?.76:.99)+(folds[k]-.5)*.14,
+     distortion=j===0?1:1+(crease-1)*(j===1?.48:j===2?1:.82),
+     u=sx*s+Math.cos(a)*R*f*ribs[k]*distortion,
+     v=sz*s+Math.sin(a)*Q*f*ribs[k]*(.90+.10*asym)*distortion,
+     h=levels[j]+(j===0?0:(folds[k]-.5)*(.020+j*.009))+(j===3?.025*Math.sin(a*2+.6):0);
+    ring.push([u,Math.max(.014,h),v]);
+   }
+   rings.push(ring);
+  }
+  // The neck pinches off centre. A short fold is caught under a tied
+  // strip rather than a cylindrical cork or upright rod.
+  const neck=rings.at(-1),lid=[sx+.008,H+.046,sz-.007],faces=[];
+  for(let i=0;i<n;i++){
+   const k=(i+1)%n;
+   for(let j=0;j<rings.length-1;j++){
+    const A=rings[j],C=rings[j+1];faces.push([A[i],C[i],C[k]],[A[i],C[k],A[k]]);
+   }
+   faces.push([neck[i],lid,neck[k]]);
+   if(i>0&&i<n-1)faces.push([rings[0][0],rings[0][i],rings[0][k]]);
+  }
+  clothMesh(faces,base);
+  // Low welded band on one irregular seam and split tie ends. They
+  // follow the seam's actual points, including the folded shoulder.
+  const seam=Math.floor(r()*n),s0=rings[1][seam],s1=rings[2][seam],s2=rings[3][(seam+1)%n];
+  const seamTone=burn>.45?'#39362f':'#514f43';
+  rod(s0,s1,.0045,seamTone,3,'detail');rod(s1,s2,.0045,seamTone,3,'detail');
+  const tie='#5f5947';
+  rod([sx-.035,H+.007,sz],[sx+.035,H+.009,sz-.008],.008,tie,4,'detail');
+  rod([sx+.025,H+.009,sz-.008],[sx+.061,H+.002,sz+.019],.006,tie,3,'detail');
+  rod([sx+.061,H+.002,sz+.019],[sx+.084,H-.008,sz+.029],.005,tie,3,'detail');
+ }
+ function tarp(){
+  const base=burn>.45?'#423a30':choice(r,['#585b4e','#64675a','#49585a','#4e6065','#757469','#827b65','#77786e']),
+   edge=[[-.39,-.19],[-.24,-.24],[-.13,-.18],[.04,-.26],[.28,-.20],[.39,-.05],[.31,.02],[.40,.10],[.22,.24],[.06,.18],[-.09,.28],[-.31,.18],[-.36,.05],[-.26,-.01]],
+   warp=(r()-.5)*.19,cx=(r()-.5)*.12,cz=(r()-.5)*.09,
+   A=edge.map(([u,v],i)=>[u*(.82+.16*r()),.012+.022*r()+(i%5===0?.021:0),v*(.82+.16*r())]),
+   M=A.map(([u,h,v],i)=>[mix(cx,u,.58),.041+.042*r()+.021*Math.sin(i*1.65+warp),mix(cz,v,.54)]),
+   center=[cx,.072+r()*.025,cz],faces=[];
+  // Drape low fabric over the exact landfill/heap height when available.
+  const drape=p=>{const q=P(p),bed=surfaceAt?.(q[0],q[2]);if(Number.isFinite(bed))q[1]=bed+Math.max(.006,p[1]*size*.70);return q;};
+  for(let k=0;k<A.length;k++){
+   const j=(k+1)%A.length;faces.push([A[k],M[k],M[j]],[A[k],M[j],A[j]],[M[k],center,M[j]]);
+  }
+  clothMesh(faces,base,drape);
+  // Stitched, torn hem survives on a few discontinuous outer segments.
+  for(const i of [0,4,8,11]){const j=(i+1)%A.length,p0=drape(A[i]),p1=drape(A[j]);p0[1]+=.005*size;p1[1]+=.005*size;B.rod('detail',p0,p1,.0045*size,'#5c5546',3);}
+ }
  if(type===0){ // discarded CRT — recognizable glass/bezel, vented tapered case and snapped power lead
   const h=.23,lo=[[-.28,.018,-.23],[.28,.018,-.23],[.28,.018,.22],[-.28,.018,.22]],hi=[[-.23,h,-.19],[.23,h,-.19],[.23,h,.14],[-.23,h,.14]];solid('metal',lo,hi,oxide);
   box(-.25,.08,.215,.50,.145,.045,trim);box(-.213,.101,.26,.33,.106,.022,'#293b3d');
@@ -745,24 +830,15 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
   box(-.29,.018,-.23,.58,.28,.46,oxide);box(-.23,.298,-.18,.46,.022,.36,trim);
   for(let j=0;j<3;j++)box(-.24,.067+j*.074,.229,.48,.023,.025,dark);
   for(const u of [-.171,.171])rod([u,.015,.22],[u,.321,.23],.017,dark,4);
- }else if(type===8){ // torn synthetic refuse sack, folded seam and knotted neck
-  const tone=burn>.45?'#34312b':choice(r,['#41473d','#4d5147','#5e6761','#48656e','#586a81','#898e85','#b3b0a3']),n=8;
-  const A=[],M=[],C=[];for(let j=0;j<n;j++){const a=j*TAU/n,k=.79+r()*.18;
-    A.push([Math.cos(a)*.25*k,.018,Math.sin(a)*.20*k]);M.push([Math.cos(a)*.30*k,.14+r()*.045,Math.sin(a)*.24*k]);
-    C.push([Math.cos(a)*.17*k+.023,.24+r()*.052,Math.sin(a)*.12*k-.024]);}
-  solid('detail',A,M,tone);solid('detail',M,C,tone);
-  for(let j=0;j<4;j++)rod(M[j*2],C[j*2],.009,burn>.45?'#554e40':'#65665a',3,'detail');
-  rod([.023,.26,-.024],[.052,.34,-.041],.052,tone,5,'detail');
-  rod([.027,.303,-.041],[.078,.308,-.036],.018,'#74705b',3,'detail');
+ }else if(type===8){ // collapsed small synthetic bag
+  bag(false);
  }else if(type===9){ // crushed appliance carcass — broken enamel side plates and grille
   const lo=[[-.40,.025,-.25],[.33,.018,-.22],[.39,.026,.20],[-.29,.015,.24]],hi=[[-.30,.25,-.19],[.23,.17,-.23],[.29,.20,.13],[-.26,.29,.17]];
   solid('metal',lo,hi,oxide);box(-.27,.08,.20,.48,.13,.026,dark);
   for(let i=0;i<6;i++)rod([-.24+i*.07,.10,.227],[-.24+i*.07,.19,.224],.012,trim,3,'detail');
   const p0=[-.36,.05,-.22],p1=[-.22,.33,-.22],p2=[.21,.28,-.23],p3=[.37,.09,-.21];B.poly('metal',[p0,p1,p2,p3].map(P),choice(r,['#77796d','#706b59','#626a61']));
- }else if(type===10){ // torn tarpaulin and sheet fragments, low noninteractive litter
-  const A=[[-.39,.012,-.18],[-.16,.034,-.27],[.16,.025,-.17],[.40,.014,.02],[.22,.06,.22],[-.16,.045,.28],[-.37,.011,.12]],center=[-.02,.087,.015],tone=burn>.45?'#4a4034':choice(r,['#65736c','#7a807e','#8f9a8e','#525f6d','#557885','#45636f','#9d9b88','#c1beb0']);
-  for(let j=0;j<A.length;j++)B.tri('detail',P(center),P(A[j]),P(A[(j+1)%A.length]),j%3===0?'#5e5a49':tone);
-  rod(A[2],center,.008,'#78715f',3,'detail');rod(A[5],center,.008,'#343b35',3,'detail');
+ }else if(type===10){ // ragged sheet, creased and rooted on waste
+  tarp();
  }else if(type===11){ // crushed short cans, snapped cable and industrial bottle
   rod([-.23,.042,-.08],[-.09,.055,-.04],.050,oxide,6);rod([-.10,.055,-.04],[-.084,.055,-.04],.045,trim,6);
   rod([.08,.039,.13],[.27,.048,.13],.039,'#545b51',5);rod([.27,.048,.13],[.317,.043,.13],.019,'#7e826d',5);
@@ -776,19 +852,8 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null){
   const coil=Array.from({length:14},(_,i)=>{const a=i*TAU/10.5,R=.29-i*.009;return [Math.cos(a)*R,.032+i*.005,Math.sin(a)*R];});
   for(let i=0;i<coil.length-1;i++)rod(coil[i],coil[i+1],.024,i%4===0?'#55534a':'#262e2c',4,'detail');
   rod(coil.at(-1),[.29,.028,.30],.025,'#2e3430',4,'detail');rod([.29,.028,.30],[.32,.028,.34],.047,'#786753',5);
- }else if(type===14){ // torn, waterlogged refuse sacks, collapsed ties and folds
-  const n=9,phase=r()*TAU,A=[],M=[],C=[],shift=(r()-.5)*.18,top=.20+r()*.13;
-  const cloth=burn>.45?'#3e3630':choice(r,['#303730','#46483c','#343c3b','#535849','#4a4d45','#625c4b']);
-  for(let i=0;i<n;i++){
-   const q=phase+i*TAU/n,k=.74+.26*r();
-   A.push([Math.cos(q)*.39*k,.016,Math.sin(q)*.29*k]);
-   M.push([Math.cos(q)*.46*k,.10+r()*.065,Math.sin(q)*.34*k]);
-   C.push([shift+Math.cos(q)*.22*k,top*(.80+.18*r()),Math.sin(q)*.20*k]);
-  }
-  solid('detail',A,M,cloth);solid('detail',M,C,cloth);
-  for(let i=0;i<n;i+=2)rod(M[i],C[(i+1)%n],.008,'#64685a',3,'detail');
-  rod([shift,top-.01,0],[shift+.047,top+.062,.018],.036,cloth,5,'detail');
-  rod([shift+.016,top+.026,.015],[shift+.073,top+.028,.03],.010,'#77705a',4,'detail');
+ }else if(type===14){ // waterlogged wide collapsed rubbish sack
+  bag(true);
  }else { // snapped tubular frame, flanges & loose cabling
   for(let j=0;j<3;j++){const z=-.23+j*.21;rod([-.37,.10,z],[.29,.13,z+.04],.047,oxide,7);rod([.29,.13,z+.04],[.315,.13,z+.04],.061,trim,8);}
   rod([-.28,.08,-.26],[-.23,.18,.23],.035,trim,5);rod([.14,.06,-.23],[.21,.115,.27],.027,dark,5);
@@ -890,7 +955,7 @@ function drawHeap(B,c,cells,seed){
    if(!best||(k>1&&best.score<-.34))continue;
    const {u,v,h}=best,tilt=(rr()-.5)*(k===1?.55:.36);
    placed.push({u,v,h,radius:objRad});
-   scrapObject(B,u,h-.055,v,rr,size,type,heat,tilt);
+   scrapObject(B,u,h-.055,v,rr,size,type,heat,tilt,null,heapY);
   }
  }
  // A low ground-level apron of fragments visibly tapers away from the
@@ -902,13 +967,13 @@ function drawHeap(B,c,cells,seed){
    const rr=rand(c.x,c.y,seed+55213+i*801),a=angle+i*2.399963,R=radius*(.47+.36*rr()),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
    if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.46)continue;
    const Y=heapY(U,V),sz=.67+rr()*.44;
-   scrapObject(B,U,Y-.045,V,rr,sz,choice(rr,[4,7,9,10,10,12,13]),burn,(rr()-.5)*.62);
+   scrapObject(B,U,Y-.045,V,rr,sz,choice(rr,[4,7,9,10,10,12,13]),burn,(rr()-.5)*.62,null,heapY);
  }
  const fringe=Math.min(liteVisual?22:28,Math.ceil(mass*(liteVisual?4.4:5.6)));
  for(let i=0;i<fringe;i++){
   const rr=rand(c.x,c.y,seed+33859+i*1823),a=angle+i*2.399963,R=radius*(1.02+rr()*.16),U=CX+Math.cos(a)*R,V=CZ+Math.sin(a)*R;
   if(Math.max(Math.abs(U-x),Math.abs(V-z))>1.71)continue;
-  const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11,12,13]),burn,(rr()-.5)*.16);
+  const Y=heapY(U,V);scrapObject(B,U,Y-.016,V,rr,.32+rr()*.47,choice(rr,[4,7,10,11,12,13]),burn,(rr()-.5)*.16,null,heapY);
  }
 }
 function shelterDistance(x,z,s){
@@ -1350,11 +1415,18 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
       let s=RR(),t=RR();if(s+t>1){s=1-s;t=1-t;}const F=f[0]*(1-s-t)+f[1]*s+f[2]*t;if(F<.18)continue;
       const sz=.105+RR()*.235,ang=RR()*TAU,l=Math.cos(ang)*sz,m=Math.sin(ang)*sz;
       const at=(a,b,h=.007)=>{a=clamp(a,.015,.96);b=clamp(b,.015,.97-a);return [p[0][0]+(p[1][0]-p[0][0])*a+(p[2][0]-p[0][0])*b,p[0][1]+(p[1][1]-p[0][1])*a+(p[2][1]-p[0][1])*b+h,p[0][2]+(p[1][2]-p[0][2])*a+(p[2][2]-p[0][2])*b];};
-      const a=at(s-l,t-m,.005),b=at(s+m*.68,t-l*.76,.012),d=at(s+l*.82,t+m*.95,.008),e=at(s-m*.48,t+l*.68,.005),shade=shadeAt(RR,u,v),
-        fold=at(s+l*.16,t+m*.12,.015+RR()*.025),parts=[1,3,5].map(i=>parseInt(shade.slice(i,i+2),16)),tone=k=>rgb(...parts.map(v=>v*k));
-      // Creased chips sit flush at their perimeter, with one small raised
-      // fold catching grazing light; no large uniform saturated triangles.
-      B.tri('detail',a,b,fold,tone(.90));B.tri('detail',b,d,fold,tone(1.10));B.tri('detail',d,e,fold,tone(.82));B.tri('detail',e,a,fold,shade);
+      const a=at(s-l,t-m,.005),b=at(s+m*.68,t-l*.76,.009),d=at(s+l*.82,t+m*.95,.007),e=at(s-m*.48,t+l*.68,.005),shade=shadeAt(RR,u,v),
+        fold=at(s+l*.16,t+m*.12,.012+RR()*.017),parts=[1,3,5].map(i=>parseInt(shade.slice(i,i+2),16));
+      // Mixed polymer/paper and metal fragments have dirty, torn edges.
+      // Break the repetitive diamond silhouette without changing the
+      // actual raised landfill mesh, support or number of fragment sites.
+      const kind=H(Math.round(u*128)+j*13,Math.round(v*128),seed+77191),soft=kind<.55,
+        mat=soft?'fabric':kind<.86?'metal':'detail',
+        inward=(p,q,t,k)=>p.map((x,i)=>mix(mix(x,q[i],t),fold[i],k)),
+        ring=soft?[a,inward(a,b,.56,.23),b,d,inward(d,e,.37,.18),e]:[a,b,d,e];
+      const tone=k=>rgb(...parts.map((v,i)=>mix(v,[91,83,69][i],soft?.22:.11)*k));
+      for(let q=0;q<ring.length;q++)B.tri(mat,ring[q],ring[(q+1)%ring.length],fold,tone([.87,1.0,1.06,.82,.95,.91][q]));
+
     }
     }
   }
@@ -1393,7 +1465,7 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
     const y=heightAt(u,v),angle=R()*TAU;
     // Half-buried bodies, tyres and broken appliances are deliberately
     // nested on the actual raised support instead of free-floating meshes.
-    scrapObject(B,u,y-(big?.084:.023),v,R,sz,type,Math.max(heat,.12), (R()-.5)*(big?.18:.29),angle);
+    scrapObject(B,u,y-(big?.084:.023),v,R,sz,type,Math.max(heat,.12), (R()-.5)*(big?.18:.29),angle,heightAt);
   }
   // Dense scattered plate, ceramic, paper and polymer chips around the
   // landfill faces. Keep them almost flush with the dirt on traffic lanes.
@@ -1401,7 +1473,13 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state}={}){
    const R=rand(c.x,c.y,seed+193503+k*519),u=x+(R()-.5)*3.83,v=z+(R()-.5)*3.83,field=localMask(u,v,0,true),distance=accessDistance(u,v,c,roads);
    if(field<.08||!clearShelter(u,v,.35)||basinDist(u,v,b)<1.01||R()>.12+field*.80||distance<.48&&R()<.90)continue;
    const sz=.035+Math.pow(R(),.90)*.19,a=R()*TAU,co=Math.cos(a),si=Math.sin(a),P=(dx,dz,h)=>{const X=u+dx*co-dz*si,Z=v+dx*si+dz*co;return [X,heightAt(X,Z)+h,Z];};
-   const A=P(-sz,-sz*.35,.012),D=P(sz*.74,-sz*.60,.014),E=P(sz*.83,sz*.46,.019),F=P(-sz*.47,sz*.59,.008),shade=shadeAt(R,u,v);B.tri('detail',A,D,E,shade);B.tri('detail',A,E,F,shade);
+   const A=P(-sz,-sz*.35,.012),D=P(sz*.74,-sz*.60,.014),E=P(sz*.83,sz*.46,.019),F=P(-sz*.47,sz*.59,.008),shade=shadeAt(R,u,v);
+   // Flat worn paper and torn plastic have a missing corner, follow the
+   // real mound at each vertex, and share the weathered material.
+   if(H(Math.round(u*73),Math.round(v*73),seed+703)<.55){
+    const N=P(sz*.25,sz*.21,.009),G=P(-sz*.15,-sz*.04,.013);
+    B.tri('fabric',A,D,G,shade);B.tri('fabric',D,E,N,shade);B.tri('fabric',D,N,G,shade);B.tri('fabric',A,G,F,shade);
+   }else {B.tri('metal',A,D,E,shade);B.tri('metal',A,E,F,shade);}
   }
  }
  if(c.t<0&&!c.pile){
