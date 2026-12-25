@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const row=await p.evaluate(async seed=>{
    const a=afterbloomV1;a.reset(seed);a.step(.025);
    const s=a.sim.state,cells=new Map(s.land.map(c=>[c.x+','+c.y,c])),art=s.art?.seed??0,
-    {terrainTile,createLandfillSeating}=await import(new URL('src/terrain.js?v=performance1',location.href)),
+    {terrainTile,createLandfillSeating}=await import(new URL('src/terrain.js?v=performance2',location.href)),
     seat=createLandfillSeating(cells,art),before=JSON.stringify(s),count={};
    const noOp={tri(){},poly(){},rod(){}};
    for(const c of s.land)terrainTile(noOp,c,cells,art,{state:s,seating:seat,trash(){},weeds(){}});

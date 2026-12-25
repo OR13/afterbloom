@@ -39,14 +39,25 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    if(a.world.performance.workerDiscarded!==churnCount+round+1)throw Error('obsolete worker not discarded');
    if(round<2)a.world.update(0,s.state.age,true);
   }
-  const churnCaughtUp=yard()!==churnYard&&!a.world.performance.pending;
+  const barrierUsed=a.world.performance.criticalPending;const churnSettled=await settle();const churnCaughtUp=barrierUsed&&churnSettled&&yard()!==churnYard&&!a.world.performance.pending;
+  // Reset after one or more actual staged GL uploads. Every registered
+  // staged geometry is disposed through the normal Three owner, including
+  // those not yet visible. The replacement colony cannot see stale buffers.
+  start();buildAge();a.world.update(0,s.state.age,true);
+  const warmBefore=a.world.performance.warmFrames,gl=a.renderer.getContext(),origDelete=gl.deleteBuffer.bind(gl);let deleted=0;
+  gl.deleteBuffer=(...args)=>{deleted++;return origDelete(...args);};
+  let uploadBegan=false;
+  for(let i=0;i<150&&a.world.performance.pending;i++){await wait(100);a.world.update(0,s.state.age,true);if(a.world.performance.uploadPending&&a.world.performance.warmFrames>warmBefore){uploadBegan=true;break;}}
+  a.reset(25);a.step(0);
+  const uploadCancelled=uploadBegan&&!a.world.performance.pending&&!a.world.performance.uploadPending&&deleted>0;
+  gl.deleteBuffer=origDelete;
   // Start a worker then supersede the snapshot with a different colony.
   start();buildAge();a.world.update(0,s.state.age,true);const beforeReset=a.world.performance.pending;
   a.reset(25);a.step(0);const replacement=yard();await wait(2200);a.world.update(0,s.state.age,true);
-  return {fail,preserved,sent,settled,changed,stats,sameSupport,discarded,staleInstalled,freshSettled,newerInstalled,churnCaughtUp,beforeReset,resetSurvives:yard()===replacement&&yard()!==workerYard&&!a.world.performance.pending,gl:a.renderer.getContext().getError()};
+  return {fail,preserved,sent,settled,changed,stats,sameSupport,discarded,staleInstalled,freshSettled,newerInstalled,barrierUsed,churnCaughtUp,uploadCancelled,beforeReset,resetSurvives:yard()===replacement&&yard()!==workerYard&&!a.world.performance.pending,gl:a.renderer.getContext().getError()};
  },fail);
  console.log(data);assert.ok(data.preserved&&data.sent&&data.settled&&data.changed&&data.gl===0);
- if(fail)assert.ok(data.stats.workerDisabled&&data.stats.workerSwaps===0);else assert.ok(data.stats.workerSwaps>=1&&!data.stats.workerDisabled&&data.sameSupport&&data.discarded&&!data.staleInstalled&&data.freshSettled&&data.newerInstalled&&data.churnCaughtUp&&data.beforeReset&&data.resetSurvives);
+ if(fail)assert.ok(data.stats.workerDisabled&&data.stats.workerSwaps===0);else assert.ok(data.stats.workerSwaps>=1&&!data.stats.workerDisabled&&data.sameSupport&&data.discarded&&!data.staleInstalled&&data.freshSettled&&data.newerInstalled&&data.churnCaughtUp&&data.uploadCancelled&&data.beforeReset&&data.resetSurvives);
  assert.deepEqual(errors,[]);await p.close();
  }
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

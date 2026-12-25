@@ -1,4 +1,4 @@
-import {coastlineSegments} from "./terrain.js?v=performance1";
+import {coastlineSegments} from "./terrain.js?v=performance2";
 // The salvage bot's weather station. All space-dependent effects use metres (4 m / tile).
 // Film grain, optics and water on the lens are applied AFTER the lit 3-D world is drawn.
 const noise = `
@@ -59,11 +59,15 @@ export function contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h,reach=8
 // Distance and weather volumes follow the real mean-waterline hex
 // geometry, never the old square simulation footprint. Extend the domain
 // by the full sixteen-metre distance reach plus a margin for drift and rain.
-function distanceField(THREE, land, world, seed) {
-  const contour=coastlineSegments(land,seed);
+function contourBox(contour){
   const places=contour.flatMap(({a,b})=>[a,b]);
   const minX=Math.min(0,...places.map(p=>p[0]))-18,minZ=Math.min(0,...places.map(p=>p[1]))-18;
   const spanX=Math.max(0,...places.map(p=>p[0]))+18-minX,spanZ=Math.max(0,...places.map(p=>p[1]))+18-minZ;
+  return {minX,minZ,spanX,spanZ};
+}
+function distanceField(THREE, land, world, seed) {
+  const contour=coastlineSegments(land,seed);
+  const {minX,minZ,spanX,spanZ}=contourBox(contour);
   const w=Math.min(256,Math.max(2,Math.ceil(spanX*2.6))),h=Math.min(256,Math.max(2,Math.ceil(spanZ*2.6)));
   const bytes=contourDistanceRaster(contour,{minX,minZ,spanX,spanZ,w,h,reach:16});
 
@@ -135,6 +139,39 @@ function heightField(THREE,land,world,box){
   return heightTex;
 }
 const shorelineKey=land=>(land??[]).map(c=>c.x+':'+c.y+':'+c.t+':'+(+!!c.site)+':'+(+Number.isFinite(c.born))).join(';');
+
+// The same raster and impact algorithm is used by both the renderer and
+// the geometry worker. Worker data is associated with one installed yard.
+export function impactArrays(land,seed,reduced,coarse,surfaceHeight){
+    const a=[],k=[];seed=seed>>>0;
+    const count=Math.max(1,Math.min(reduced?4:coarse?10:16,Math.floor((coarse?850:1400)/Math.max(1,land.length))));
+    for(const c of land){
+      if(c.t>=0&&!c.site)continue;
+      let n=(Math.imul(c.x+371,1597334677)^Math.imul(c.y+192,3812015801)^seed)>>>0;
+      const r=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+      for(let i=0;i<count&&a.length<(coarse?850:1400)*3;i++){
+        const x=(c.x+(r()-.5)*.94)*4,z=(c.y+(r()-.5)*.94)*4;
+        const y=surfaceHeight?.(x,z)??0;
+        a.push(x,y+.021,z);k.push(r(),r(),r());
+      }
+    }
+    return {positions:new Float32Array(a),sampleIds:new Float32Array(k)};
+}
+function textureData(tex){return {data:tex.image.data,width:tex.image.width,height:tex.image.height};}
+function textureFromData(T,entry){const tex=new T.DataTexture(entry.data,entry.width,entry.height,T.RedFormat);tex.magFilter=tex.minFilter=T.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;return tex;}
+export function prepareWeatherGuide(T,land,seed,reduced,coarse,world,fullCoast){
+  let coast=null,height;
+  if(fullCoast){
+    const f=distanceField(T,land,world,seed);
+    coast={shore:textureData(f.tex),island:textureData(f.islandTex),box:f.box.toArray(),shoreSegments:f.shoreSegments,contourSegments:f.contourSegments};
+    height=textureData(f.heightTex);
+  }else{
+    const {minX,minZ,spanX,spanZ}=contourBox(coastlineSegments(land,seed));
+    height=textureData(heightField(T,land,world,new T.Vector4(minX,minZ,spanX,spanZ)));
+  }
+  return {key:shorelineKey(land),seed,coast,height,impacts:impactArrays(land,seed,reduced,coarse,world?.surfaceHeight)};
+}
+function impactGeometry(T,data){const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(data.positions,3));g.setAttribute('sampleId',new T.BufferAttribute(data.sampleIds,3));return g;}
 
 export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
   const reduced=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -441,21 +478,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
   // Rain striking open terrain, anchored to the colony's actual sampled surface.
   // Each world location has a deterministic phase and fades in/out. Sparse GPU
   // micro-splashes are depth tested, so buildings occlude their surroundings.
-  function makeImpacts(land){
-    const a=[],k=[];const seed=(sim.state?.art?.seed??sim.state?.seed??0)>>>0;
-    const count=Math.max(1,Math.min(reduced?4:coarse?10:16,Math.floor((coarse?850:1400)/Math.max(1,land.length))));
-    for(const c of land){
-      if(c.t>=0&&!c.site)continue;
-      let n=(Math.imul(c.x+371,1597334677)^Math.imul(c.y+192,3812015801)^seed)>>>0;
-      const r=()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
-      for(let i=0;i<count&&a.length<(coarse?850:1400)*3;i++){
-        const x=(c.x+(r()-.5)*.94)*4,z=(c.y+(r()-.5)*.94)*4;
-        const y=world?.surfaceHeight?.(x,z)??0;
-        a.push(x,y+.021,z);k.push(r(),r(),r());
-      }
-    }
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3));g.setAttribute('sampleId',new T.Float32BufferAttribute(k,3));return g;
-  }
+  function makeImpacts(land){return impactGeometry(T,impactArrays(land,sim.state?.art?.seed??sim.state?.seed??0,reduced,coarse,world?.surfaceHeight));}
   const impactU={...u,screenH:{value:500}};
   const impactMat=new T.ShaderMaterial({uniforms:impactU,transparent:true,depthWrite:false,
     vertexShader:`attribute vec3 sampleId;uniform float t,wet,storm,screenH;varying float a;varying float pulse;
@@ -636,15 +659,17 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
     fog.density=(.0080+severity*.0100)*(1+.12*(1-light))*(1-.80*u.overview.value);
     u.density.value=fog.density;
     const land=S.land??[],terrainMesh=world?.root?.children.find(o=>o.name.startsWith('Yard /'));
-    if(clock>=nextShore || oldLand!==land || oldN!==land.length || worldStamp!==terrainMesh){
+    if(!world?.performance?.criticalPending&&(clock>=nextShore || oldLand!==land || oldN!==land.length || worldStamp!==terrainMesh)){
       nextShore=clock+2;
       const signature=shorelineKey(land);
       const topologyChanged=signature!==oldTopology||oldLand!==land;
       const geometryChanged=worldStamp!==terrainMesh;
+      const prepared=geometryChanged&&world.weatherGuide?.key===signature&&world.weatherGuide.seed===visualSeed?world.weatherGuide:null;
       if(topologyChanged){
         oldTopology=signature;
         coast.tex.dispose();coast.islandTex.dispose();coast.heightTex.dispose();
-        coast=distanceField(T,land,world,visualSeed);shoreBuilds++;heightBuilds++;
+        if(prepared?.coast){const g=prepared.coast;coast={tex:textureFromData(T,g.shore),islandTex:textureFromData(T,g.island),heightTex:textureFromData(T,prepared.height),box:new T.Vector4(...g.box),shoreSegments:g.shoreSegments,contourSegments:g.contourSegments};}
+        else coast=distanceField(T,land,world,visualSeed);shoreBuilds++;heightBuilds++;
         waterU.shore.value=coast.tex;waterU.island.value=coast.islandTex;waterU.bedHeight.value=coast.heightTex;waterU.tileBox.value=coast.box;
         sensorU.groundTex.value=coast.heightTex;sensorU.islandTex.value=coast.islandTex;sensorU.groundBox.value=coast.box;
         spray.geometry.dispose();spray.geometry=makeSpray(land);
@@ -652,10 +677,10 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
         // Soil colour, wear and plants often replace the world mesh
         // without moving any coastal tile/pile. Keep the expensive
         // waterline field; only refresh the height/impact guide.
-        coast.heightTex.dispose();coast.heightTex=heightField(T,land,world,coast.box);heightBuilds++;
+        coast.heightTex.dispose();coast.heightTex=prepared?textureFromData(T,prepared.height):heightField(T,land,world,coast.box);heightBuilds++;
         sensorU.groundTex.value=coast.heightTex;waterU.bedHeight.value=coast.heightTex;
       }
-      if(topologyChanged||geometryChanged){impacts.geometry.dispose();impacts.geometry=makeImpacts(land);}
+      if(topologyChanged||geometryChanged){impacts.geometry.dispose();impacts.geometry=prepared?impactGeometry(T,prepared.impacts):makeImpacts(land);}
       oldN=land.length;oldLand=land;worldStamp=terrainMesh;
     }
     // Actual debris records (not a generic visual scatter) anchor their
@@ -683,7 +708,7 @@ export function createAtmosphere({THREE:T,scene,renderer,camera,sim,world}) {
     const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
     rt.setSize(w,h);sprayU.screenH.value=h;impactU.screenH.value=h;sensorU.px.value.set(1/w,1/h);sensorU.aspect.value=width/Math.max(1,height);
   }
-  return {update,resize,get diagnostics(){return {storm:stormAmt,rain:rainAmt,fogDensity:fog.density,depth:!!rt.depthTexture?.isDepthTexture,impacts:impacts.geometry.attributes.position.count,seed:u.seed.value,hasHeightField:!!coast.heightTex,shoreSegments:coast.shoreSegments,contourSegments:coast.contourSegments,shoreBuilds,heightBuilds,localFog:!!coast.islandTex,overview:u.overview.value,wakes:waterU.wakes.value.filter(v=>v.w>0).length};},render(){
+  return {update,resize,get guide(){return {height:textureData(coast.heightTex),shore:textureData(coast.tex),island:textureData(coast.islandTex),positions:impacts.geometry.attributes.position.array,sampleIds:impacts.geometry.attributes.sampleId.array,box:coast.box.toArray()};},get diagnostics(){return {storm:stormAmt,rain:rainAmt,fogDensity:fog.density,depth:!!rt.depthTexture?.isDepthTexture,impacts:impacts.geometry.attributes.position.count,seed:u.seed.value,hasHeightField:!!coast.heightTex,shoreSegments:coast.shoreSegments,contourSegments:coast.contourSegments,shoreBuilds,heightBuilds,localFog:!!coast.islandTex,overview:u.overview.value,wakes:waterU.wakes.value.filter(v=>v.w>0).length};},render(){
     renderer.setRenderTarget(rt);renderer.render(scene,camera);sensorU.inverseProjection.value.copy(camera.projectionMatrixInverse);sensorU.viewToWorld.value.copy(camera.matrixWorld);renderer.setRenderTarget(null);renderer.render(post,ortho);
   },dispose(){scene.remove(group);if(scene.fog===fog)scene.fog=oldFog;if(scene.background===fog.color)scene.background=oldBackground;
     for(const obj of [sky,water,rain,spray,impacts,pane]){obj.geometry.dispose();obj.material.dispose();}coast.tex.dispose();coast.islandTex.dispose();coast.heightTex.dispose();rt.dispose();}};

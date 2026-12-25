@@ -1583,3 +1583,65 @@ physical hauls, controls/auto zoom, shelters, 30-minute deterministic
 colony evolution, route/versioning and v0 smoke. The two new worker suites
 also passed, including three consecutive stale artifacts triggering the
 bounded catch-up. V0 remains byte-identical to a24e54e.
+
+### V1 performance follow-up: coherent critical swaps and staged GL upload
+
+Owner reported remaining stutter on the phone after performance1. The
+previous benchmark's passive window missed the worst critical paths.
+Tested the actual animation loop at a seed-19 construction event, a
+separately labelled synthetic three-discard catch-up, ordinary worker
+swaps and 65 seconds of natural evolution through real island growth.
+The baseline is performance1 (5798ba8). Critical topology and catch-up
+now use the worker too, with simulation time held at the event until the
+same-epoch geometry and exact support publish together. Rendering,
+camera and atmospheric motion remain live. Initial / explicit reset,
+unsupported workers and worker failures retain the synchronous path.
+No wall-time debt accrues during the critical barrier. Rain impact
+positions/IDs and the exact coast/height raster are prepared in the
+worker; the old coast remains coherent with the previous yard until swap.
+
+Staged GPU uploads reference the actual incoming geometry's own
+BufferAttributes in tiny offscreen render passes while the previous
+yard remains visible. Each warm frame submits one or a few attributes,
+bounded by bytes and CPU submission time; the largest individual
+attribute can exceed the nominal budget. The old and new buffers can
+temporarily coexist, so staging is capped at 112 MiB of incoming
+attributes, and skipped when the reported device memory is below 4 GB.
+Cancellation uses the normal owner geometry disposal, including
+partially warmed buffers. No geometry, texture or art quality changes.
+
+Measured with Chrome on the Mac, viewport 390x844, DPR 2 (renderer 1.5),
+4x CDP CPU throttling. This approximates CPU limitations only, not the
+actual Android GPU, thermal state or phone display. Reproduce with
+`node tests/v1-trigger-pacing.cjs BASELINE_URL CANDIDATE_URL`.
+Peak GL buffer upload counts measured from actual bufferData /
+bufferSubData calls, not GPU execution time.
+
+| Trace | Worst frame before | Worst frame after | Largest upload/frame before | Largest upload/frame after |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary worker swaps (25s) | 300.0 ms | 233.4 ms | 88.68 MB | 11.22 MB |
+| Actual new land (25s) | 5766.5 ms | 150.1 ms | 84.06 MB | 9.71 MB |
+| Synthetic 3-discard churn (25s) | 5516.5 ms | 183.3 ms | 83.75 MB | 10.11 MB |
+| Natural evolution age 180, 65s wall time | 5683.1 ms | 183.4 ms | 84.06 MB | 9.71 MB |
+
+Natural run: 40→42 lots on both, baseline five ordinary worker swaps
+and three long synchronous critical hitches (age 230.33 at end);
+candidate nine worker swaps including four critical barriers (age 237.05
+at end), no forced churn. Frame gaps >50ms fell 10→9, and there were no
+multi-second rendering stalls. Barrier intentionally holds the
+simulation for ~1.8–2 seconds, while camera, atmosphere and frames
+continue; actual hardware worker duration may differ. Construction test
+compares old geometry/coast through the barrier, zero sim ticks, and
+exact weather bytes on install. Low-memory mode skips staged uploads
+but preserves the critical barrier. This is a major reduction in
+worst pauses, not evidence of perfectly smooth physical-phone playback.
+Remaining hundred-millisecond gaps at some swaps and the 2M-triangle
+mobile workload need additional investigation.
+
+All 38 previous local regression gates and all three worker-specific
+suites passed: exact yard/ground/height/impact data; actual construction
+barrier with normal and simulated low memory; worker failure, stale and
+reset handling, including cancellation after GPU staging had started.
+Frozen worker-installed mobile image is byte-identical to performance1;
+desktop differs in 95/960,000 pixels (mean absolute channel difference
+0.00083/255). V0 remains byte-identical to a24e54e.

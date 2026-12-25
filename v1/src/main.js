@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=performance1";
-import {createAtmosphere} from "./weather.js?v=performance1";
+import {createWorld} from "./world.js?v=performance2";
+import {createAtmosphere} from "./weather.js?v=performance2";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -247,8 +247,14 @@ function animate(ms){
   if(document.hidden)return;
   // Actual sim is independent of renderer cadence. Each movement and
   // hazard advances bounded steps; never accumulate background time.
-  accum=Math.min(.10,accum+dt);
-  while(accum>=.025){sim.update(.025);accum-=.025;}
+  // Critical terrain changes publish with their exact support before any
+  // further simulation movement. The camera, weather and renderer keep
+  // running at display cadence; no wall-time debt after the worker swap.
+  if(world.performance.criticalPending)accum=0;
+  else{
+    accum=Math.min(.10,accum+dt);
+    while(accum>=.025){sim.update(.025);accum-=.025;if(world.needsTopologyRefresh()){accum=0;break;}}
+  }
   const S=sim.state;
   world.update(dt,S.age,true);viewCamera(dt);atmosphere.update(dt,S.age);atmosphere.render();
   if(ms-lastUI>100){refreshUI();lastUI=ms;}
@@ -279,7 +285,7 @@ try{
   camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.035,230);
   viewport.append(renderer.domElement);
   installControls(renderer.domElement);
-  world=createWorld({scene,THREE,sim});
+  world=createWorld({scene,THREE,sim,renderer});
   atmosphere=createAtmosphere({THREE,scene,renderer,camera,sim,world});
   resize();
   addEventListener("resize",resize);
