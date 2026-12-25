@@ -949,6 +949,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
  // installed. Cosmetic wear and partial heap removal need no barrier.
  const topologySignature=S=>[S.art?.seed??0,...S.land.map(c=>[c.x,c.y,c.t,!!c.site,!!c.pile,c.born!==undefined,!!(c.integrity<=0),!!(c.health<=0),!!sim.isWalkable(c)].join(','))].join(';');
  const visualSignature=S=>S.land.map(c=>[Math.floor((c.weeds||0)*5),Math.floor((c.contamination||0)*4),Math.floor((c.integrity??1)*5),Math.floor((c.fire||0)*5),!!c.fireCollapsedAt,Math.floor((c.health??1)*5),c.pile?[c.pile,...(c.pile.more||[])].map(q=>Math.floor((q.fuel??1)*4)).join(':'):'',Math.floor((c.powerLine||0)*5),Math.floor((c.pipeLine||0)*5),...(c.trail||[]).map(v=>Math.floor(v*7))].join(',')).join(';');
+ let replayWorker=null,replayBusy=false,replayDeadline=0,nextForecast=-1,forecastDisabled=false,forecastStarted=0,forecastHits=0,forecastReady=0,forecastMissed=0;
  let yardWorker=null,workerDisabled=false,epoch=0,pending=null,readyArtifact=null,weatherGuide=null,overviewData=null,stagedYard=null,warm=null,warmFrames=0,warmBytes=0,workerMs=0,installMs=0,workerSwaps=0,workerDiscarded=0,discardStreak=0,criticalSwaps=0,barrierMs=0,reusedMeshes=0,changedMeshes=0;let materialCache=new Map();
  const yardName='Yard / steel, soil and basalt';
  const chunkMap=()=>new Map((fixed?.children??[]).filter(m=>m.userData.chunkId).map(m=>[m.userData.chunkId,m]));
@@ -1059,36 +1060,102 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   warmFrames++;warmBytes+=submitted;
   return q.index>=q.attributes.length;
  }
+ // Forecast is optional. A rejected replay never writes live simulation
+ // state; cancel the speculative buffers and fall back to the normal barrier.
+ function cancelReplay(){replayBusy=false;if(replayWorker){replayWorker.terminate();replayWorker=null;}}
  function cancelYard(){
-  if(pending)workerDiscarded++;
+  cancelReplay();
+  if(pending?.predicted)forecastMissed++;
+  if(pending?.future){visualRecheck=-1;recheck=-1;}
+  else if(pending)workerDiscarded++;
   ++epoch;pending=null;readyArtifact=null;
   if(stagedYard){disposeGeo(stagedYard.g);stagedYard=null;}
   if(yardWorker){yardWorker.terminate();yardWorker=null;}
  }
  function disableWorker(){cancelYard();workerDisabled=true;visualRecheck=-1;recheck=-1;}
  function rebuild(S){const artifact=compileYard(S,sim,cache,coarse);if(coarse)artifact.chunks=materialChunks(artifact.batches);installYard(S,artifact);discardStreak=0;}
- function requestYard(S,sk,vk,tk,critical=false){
+ const yardConfig=()=>({coarse:matchMedia('(pointer: coarse)').matches,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches});
+ // Exact comparison, not the intentionally coarse cosmetic signature.
+ // Compare the entire colony snapshot except the two camera angles
+ // updated every display frame by auto-follow. All other state, including
+ // landscape, resources, weather, wildlife and robot movement must agree.
+ // No future simulation state is committed.
+ function sameValue(a,b){
+  if(Object.is(a,b))return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  const ka=Object.keys(a),kb=Object.keys(b);
+  return ka.length===kb.length&&ka.every((k,i)=>k===kb[i]&&sameValue(a[k],b[k]));
+ }
+ const exactYardState=(a,b)=>{
+  const {v1Yaw:ay,v1Pitch:ap,...actual}=a,{v1Yaw:by,v1Pitch:bp,...predicted}=b;
+  return sameValue(actual,predicted);
+ };
+ const tileKey=c=>c.x+','+c.y;
+ const powered=S=>S.land.filter(c=>sim.operational?.(c)??true).map(tileKey);
+ const lampKeys=S=>S.land.filter(c=>sim.buildingFixtureOn?.(c)).map(tileKey);
+ function requestYard(S,sk,vk,tk,critical=false,future=null){
   if(workerDisabled||typeof Worker==='undefined')return false;
   // One pending snapshot; topology and catch-up builds use a simulation
   // barrier while the renderer and camera continue to animate.
   if(pending)return true;
+  cancelReplay();
   try{
    if(!yardWorker){
-    yardWorker=new Worker(new URL('./yard-worker.js?v=performance4',import.meta.url),{type:'module'});
-    yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
-    yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);disableWorker();};
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance5',import.meta.url),{type:'module'});
+    yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);if(pending.future){forecastDisabled=true;cancelYard();return;}disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
+    yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);if(pending?.future){forecastDisabled=true;cancelYard();}else disableWorker();};
    }
-   const key=c=>c.x+','+c.y,snapshot=structuredClone(S),op=S.land.filter(c=>sim.operational?.(c)??true).map(key),lamps=S.land.filter(c=>sim.buildingFixtureOn?.(c)).map(key);
-   pending={epoch:++epoch,snapshot,sk,vk,tk,critical,state:S,start:performance.now()};
-   yardWorker.postMessage({epoch,state:snapshot,coarse:matchMedia('(pointer: coarse)').matches,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,fullCoast:critical,operational:op,fixtures:lamps,previous:[...chunkMap()].map(([id,m])=>[id,m.userData.chunkHash]).filter(([,hash])=>hash)});
+   const snapshot=future?.state??structuredClone(S),op=future?.operational??powered(S),lamps=future?.fixtures??lampKeys(S),config=yardConfig();
+   pending={epoch:++epoch,snapshot,sk,vk,tk,critical,state:S,start:performance.now(),future:!!future,predicted:!!future,originTk:topologyKey,op,lamps,config};
+   yardWorker.postMessage({epoch,state:snapshot,...config,fullCoast:critical||!!future,operational:op,fixtures:lamps,previous:[...chunkMap()].map(([id,m])=>[id,m.userData.chunkHash]).filter(([,hash])=>hash)});
    return true;
-  }catch(e){console.warn('Yard worker setup:',e);disableWorker();return false;}
+  }catch(e){console.warn('Yard worker setup:',e);if(future){forecastDisabled=true;cancelYard();}else disableWorker();return false;}
+ }
+ function forecastAllowed(S,interactive){
+  return interactive&&S.v1Auto&&!S.ended&&!workerDisabled&&!forecastDisabled&&typeof Worker!=='undefined'&&
+   (typeof navigator==='undefined'||((navigator.hardwareConcurrency??4)>=4&&(navigator.deviceMemory??4)>=4));
+ }
+ function maybeForecast(S,interactive){
+  if(!forecastAllowed(S,interactive)||pending||replayBusy||S.age<nextForecast)return;
+  nextForecast=S.age+1.7;
+  try{
+   const worker=replayWorker??new Worker(new URL('./forecast-worker.js?v=performance5',import.meta.url));replayWorker=worker;replayBusy=true;replayDeadline=performance.now()+3000;
+   const original=S,tk=topologySignature(S);
+   worker.onmessage=({data})=>{
+    if(replayWorker!==worker||!replayBusy)return;replayBusy=false;
+    if(data.error){console.warn('Yard forecast unavailable:',data.error);forecastDisabled=true;cancelReplay();return;}
+    // A fresh image-derived building design is deliberately not simulated
+    // in the worker. Missing/unsupported forecasts are routine, not errors.
+    if(!data.state||pending||sim.state!==original||!forecastAllowed(original,true)||topologySignature(original)!==tk||data.state.age<=original.age)return;
+    const t=topologySignature(data.state);
+    if(t===tk)return;
+    forecastStarted++;
+    requestYard(original,signature(data.state),visualSignature(data.state),t,false,data);
+   };
+   worker.onerror=e=>{if(replayWorker===worker){e.preventDefault();console.warn('Yard forecast unavailable:',e.message);forecastDisabled=true;cancelReplay();}};
+   worker.postMessage({state:S,steps:160});
+  }catch{forecastDisabled=true;cancelReplay();}
  }
  function update(dt,time,interactive=false){
   clock=Number.isFinite(time)?time:clock+(dt||0);const S=sim.state;if(!S?.land?.length)return;
 
   const tk=topologySignature(S),newWorld=S!==worldState;
   const critical=tk!==topologyKey;
+  if(newWorld){nextForecast=-1;cancelReplay();}
+  if(replayBusy&&performance.now()>replayDeadline){forecastDisabled=true;cancelReplay();}
+  if(!forecastAllowed(S,interactive))cancelReplay();
+  if(pending?.future){
+   const q=pending;
+   if(newWorld||!forecastAllowed(S,interactive)||q.originTk!==topologyKey||!sameValue(q.config,yardConfig())||S.age>q.snapshot.age||(!critical&&S.age>=q.snapshot.age)){
+    cancelYard();
+   }else if(critical){
+    if(q.tk===tk&&S.age===q.snapshot.age&&exactYardState(q.snapshot,S)&&sameValue(q.op,powered(S))&&sameValue(q.lamps,lampKeys(S))){
+     // Real event already occurred in the live simulation: only now
+     // promote its artifact. If still compiling, hold at the real event.
+     q.future=false;q.critical=true;q.start=performance.now();q.preparedAtEvent=!!stagedYard?.warmed;
+    }else cancelYard();
+   }
+  }
   if(newWorld||critical||recheck<=clock){
    if(newWorld){for(const g of actors.values())moving.remove(g);for(const g of cargo.values())moving.remove(g);for(const o of carried.values())moving.remove(o.g);for(const o of assembly.values())moving.remove(o.g);actors.clear();cargo.clear();carried.clear();assembly.clear();for(const [k,g] of cacheMesh){if(k.startsWith('bot:')){disposeGeo(g);cacheMesh.delete(k);}}}
    const sk=signature(S),vk=visualSignature(S),structure=sk!==staticKey;
@@ -1109,9 +1176,19 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(pending&&!interactive){
    const sk=signature(S),vk=visualSignature(S);cancelYard();
    if(vk!==visualKey||staticKey!==sk||topologyKey!==tk){rebuild(S);staticKey=sk;visualKey=vk;topologyKey=tk;visualRecheck=clock+7.5;}
+  }else if(pending?.future){
+   // Prepare only changed buffers, with the actual old yard still visible.
+   // No future topology, support, weather, or fixture is installed here.
+   if(readyArtifact){
+    try{
+     if(!pending.warmStarted){pending.warmStarted=true;beginStage(readyArtifact.artifact);}
+     if(stagedYard&&!stagedYard.warmed)stagedYard.warmed=warmStep();
+    }catch{forecastDisabled=true;cancelYard();}
+   }
+   if(pending&&performance.now()-pending.start>30000)cancelYard();
   }else if(readyArtifact&&pending){
    const sk=signature(S),installed=chunkMap();
-   if(pending.state!==S||pending.tk!==tk||pending.sk!==sk||readyArtifact.artifact.chunks?.some(c=>c.reuse&&installed.get(c.id)?.userData.chunkHash!==c.hash)){
+   if(pending.state!==S||pending.tk!==tk||pending.sk!==sk||pending.predicted&&(!exactYardState(pending.snapshot,S)||!sameValue(pending.config,yardConfig())||!sameValue(pending.op,powered(S))||!sameValue(pending.lamps,lampKeys(S)))||readyArtifact.artifact.chunks?.some(c=>c.reuse&&installed.get(c.id)?.userData.chunkHash!==c.hash)){
     const wasCritical=pending.critical;cancelYard();recheck=-1;
     // Frequent changes cannot indefinitely starve the published yard.
     // Hold simulation for one worker compile rather than freeze the UI.
@@ -1132,11 +1209,13 @@ export function createWorld({scene,THREE,sim,renderer=null}){
      const prepared=stagedYard?.g??null;stagedYard=null;
      workerMs=readyArtifact.compileMs;installYard(S,readyArtifact.artifact,prepared);visualKey=pending.vk;staticKey=pending.sk;topologyKey=tk;
      if(pending.critical){criticalSwaps++;barrierMs=performance.now()-pending.start;}
+     if(pending.predicted){forecastHits++;if(pending.preparedAtEvent)forecastReady++;}
      pending=null;readyArtifact=null;workerSwaps++;discardStreak=0;
      yardWorker?.terminate();yardWorker=null;
     }
    }
   }else if(pending&&performance.now()-pending.start>30000){disableWorker();}
+  maybeForecast(S,interactive);
   const b0=sim.player,px=(b0?.x||0)*T,pz=(b0?.y||0)*T;
   const daylight=clamp(((.5+.5*Math.sin((S.age||0)/240*TAU))-.13)/.74),day=daylight*daylight*(3-2*daylight),storm=clamp(S.weather?.severity||0);
   ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(1.23+day*.86)*(1-.21*storm);sun.color.copy(nightTint).lerp(dayTint,day);
@@ -1297,5 +1376,5 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   sparkGeo.setDrawRange(0,sparkCount*3);for(const a of Object.values(sparkGeo.attributes))a.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,materialMesh,get spatialCulling(){return {enabled:coarse,chunks:fixed?.children.length??0};},get weatherGuide(){return weatherGuide;},get overviewEnvelope(){return overviewData;},needsTopologyRefresh(){return topologySignature(sim.state)!==topologyKey;},get performance(){return {pending:!!pending,criticalPending:!!pending?.critical,workerDisabled,workerMs,installMs,workerSwaps,workerDiscarded,criticalSwaps,barrierMs,uploadPending:!!stagedYard,warmFrames,warmBytes,reusedMeshes,changedMeshes};},get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){cancelYard();for(const m of materialCache.values())if(m.userData.aggregate)m.geometry.dispose();materialCache.clear();if(warm){warm.geometry.deleteAttribute('position');warm.geometry.dispose();warm.material.dispose();warm.target.dispose();warm=null;}scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,materialMesh,get spatialCulling(){return {enabled:coarse,chunks:fixed?.children.length??0};},get weatherGuide(){return weatherGuide;},get overviewEnvelope(){return overviewData;},needsTopologyRefresh(){return topologySignature(sim.state)!==topologyKey;},get performance(){return {pending:!!pending&&!pending.future,forecastStarted,forecastHits,forecastReady,forecastMissed,forecastDisabled,forecasting:replayBusy||!!pending?.future,criticalPending:!!pending?.critical,workerDisabled,workerMs,installMs,workerSwaps,workerDiscarded,criticalSwaps,barrierMs,uploadPending:!!stagedYard,warmFrames,warmBytes,reusedMeshes,changedMeshes};},get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){cancelYard();for(const m of materialCache.values())if(m.userData.aggregate)m.geometry.dispose();materialCache.clear();if(warm){warm.geometry.deleteAttribute('position');warm.geometry.dispose();warm.material.dispose();warm.target.dispose();warm=null;}scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
 }

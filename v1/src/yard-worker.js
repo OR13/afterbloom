@@ -1,6 +1,6 @@
 // Static art is pure computation, isolated from WebGL and simulation writes.
 import * as THREE from '../vendor/three/three.module.min.js';
-import {compileYard,materialChunks,hashChunkBuffers} from './world.js?v=performance4';
+import {compileYard,materialChunks,hashChunkBuffers} from './world.js?v=performance5';
 import {setTerrainCoarse,packTerrainSupport,unpackTerrainSupport} from './terrain.js?v=performance4';
 
 import {prepareWeatherGuide} from './weather.js?v=performance4';

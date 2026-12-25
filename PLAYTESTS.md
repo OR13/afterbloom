@@ -1790,3 +1790,78 @@ All 46 prior regression gates and the new sampler check passed. Actual
 worker-installed fixed-camera storm screenshots at mobile 390 and desktop
 1200 matched the respective previous live-version captures byte-for-byte.
 V0 remains byte-identical to a24e54e.
+
+### V1 performance 5: prepare exact autonomous topology changes ahead of time
+
+Performance4 holds simulation at each real topology change until coherent
+geometry, terrain support and weather are installed. The renderer keeps
+running, but moving robots still wait for the ~1.5–1.7s compiler/upload.
+The new optional forecast is preparation only, never a second authoritative
+simulation: during AUTO, when no ordinary yard job is pending, an isolated
+classic worker replays up to 160 exact .025s simulation ticks from a cloned
+colony. It uses the same simulation and design code, including the existing
+physical-lamp selector for wildlife (moved from the bridge without changing
+its implementation). The worker refuses to invent a design when a new
+building requires the actual image decoder. No forecast writes the live
+state or save. It releases the clone and caches after each bounded attempt;
+only one replay or yard compilation is active. Unsupported/erroring replay
+disables the optional feature, not ordinary worker compilation.
+
+When a future topology event is found, the existing yard worker compiles
+its immutable snapshot and stages changed GL attributes while the actual
+colony keeps moving. Preparation is limited to devices reporting at least
+four logical CPUs and, where reported, 4GB memory; the usual staging memory
+limit still applies. Promotion requires the live topology event, original
+installed topology, exact event age, complete recursive state equality
+except the two render-frame camera angles, exact powered/fixture keys and
+unchanged media configuration. Reused GPU meshes must still match their
+byte hashes; validation is repeated at installation. A missed prediction,
+manual mode, reset, changed configuration or failed look-ahead discards
+rather than publishes the guessed artifact. Unready exact predictions
+still hold at the real event; unsupported/unmatched events use the normal
+barrier. The geometry, sampler and visual quality are unchanged.
+
+New browser regression: 375 bounded replay windows across seeds 19, 777,
+25 and 73 at fresh, 600s and 1800s ages. All 25 predicted events matched the
+actual complete simulation state, tick, powered set and fixture set; eight
+other real events deliberately stopped at unavailable image-derived
+designs. The actual seed-19 first extension prepared and committed in the
+same rendered update (0ms observed event-to-support gap, 2.7ms measured
+commit barrier), with exact canonical position, normal, colour, UV,
+terrain/coastal support, overview data, building and fixture metadata,
+and height/impact/coast weather guide bytes versus a fresh full compile.
+A tiny cosmetic-state divergence (+0.00001 weeds) was deliberately
+introduced before the event: it rejected the prediction and installed a
+normal coherent worker artifact instead. Manual toggle and reset cancelled
+future work, and a forced replay exception disabled only forecasting.
+All five paths reported no page or GL errors.
+
+Three-minute actual mature-colony playback, seed 19 at age1800, mobile
+390×844 DPR2 (renderer cap 1.5), Chrome Mac CDP 4× CPU throttle; not an
+Android handset benchmark. The same four actual topology events occurred
+at ages 1929.050, 1936.950, 1936.975 and 1944.275. Performance4 event-to-
+coherent-support wait: 1720.8, 1705.9, 1520.4 and 1706.0ms. Final
+performance5: 13.1, 9.5, 1533.1 and 10.7ms (three fully prepared
+predictions, zero discarded predictions). Total observed topology hold
+6653.1→1566.4ms (76.5% lower). The one remaining adjacent transition,
+only 0.025 simulated seconds after the preceding one, correctly used
+the ordinary barrier. End age increased 1973.325→1978.400, same four
+bots and 48 plots. p95/p99 remain 16.7–16.8ms; gaps >50ms 4→3.
+Maximum frame gap varied 66.7→99.9ms, including one 96.1ms render
+submission at the last swap; an earlier prototype run had 66.6ms max.
+Do not conflate eliminated topology time with perfectly smooth GPU
+pacing. Sampled JS heap max 953→565MB, minimum 141→141MB, not total
+GPU/device memory. No page/GL errors. Future work should target the
+remaining back-to-back topology hold and that rare render hitch.
+
+A bounded Kimi K3.1 Pro Cloud / OpenCode ACP read-only review identified
+the need to distinguish replay faults from normal skips and guard the
+prediction's exact age/origin; the final candidate disables only faulty
+forecasting, validates these conditions and revalidates before commit.
+
+All 48 local regression suites passed (38 existing gameplay/visual suites,
+nine prior worker/sampler/view suites and the new forecast suite). Twelve
+complete colony snapshot digests at 600/1200/1800s across four seeds
+matched Performance4 exactly. Four canonical geometry/support/fixture
+snapshots and both actual fixed-camera worker-installed storm renders
+(390 and 1200px viewport) also matched byte-for-byte. V0 is unchanged.

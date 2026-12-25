@@ -1,18 +1,6 @@
 // Version 1 uses the actual colony simulation and its separate save key.
 // Only the selected robot's idle movement is handled by manual controls.
-const rand = i => { const n=Math.sin(i*345.37)*45657.87;return n-Math.floor(n); };
 const waterLevel=14;
-let fixtureWorld,fixtureAge=-1,fixtureList=new Set();
-function buildingFixtureOn(c) {
-  if(fixtureWorld!==S||fixtureAge!==S.age){
-    fixtureWorld=S;fixtureAge=S.age;
-    const equipped=S.land.filter(k=>k.t>=0&&!k.site&&!k.pile);
-    const rank=k=>rand((S.art?.seed??S.seed)%41977+k.x*1187+k.y*4139+k.t*337);
-    equipped.sort((a,b)=>rank(a)-rank(b)||a.x-b.x||a.y-b.y);
-    fixtureList=new Set(equipped.slice(0,Math.max(1,Math.floor(equipped.length/5))));
-  }
-  return fixtureList.has(c);
-}
 const manual={x:0,z:0,yaw:0.78,pitch:0.14,firstPerson:true,pending:null};
 const actualPlayer=()=>{
   if(!S)return null;
