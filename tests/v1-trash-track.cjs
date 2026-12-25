@@ -9,10 +9,10 @@ for(const [seed,width] of [[19,1200],[25,390],[777,1200]]){
  const r=await p.evaluate(async({seed,capture})=>{
   const a=afterbloomV1,s=a.sim;a.reset(seed);a.step(.025);const b=s.player,S=s.state,dirs=[[1,0],[0,1],[-1,0],[0,-1]];
   const T=await import(new URL('vendor/three/three.module.min.js',location.href)),ray=new T.Raycaster();
-  const mesh=()=>a.world.root.children.find(g=>g.name.startsWith('Yard /')).children.find(g=>g.name.endsWith(' landfill'));
-  const coverage=(c,n)=>{const g=mesh();g.updateMatrixWorld(true);let found=0,total=0;
+  const mesh=()=>a.world.root.children.find(g=>g.name.startsWith('Yard /')).children.filter(g=>g.name.endsWith(' landfill'));
+  const coverage=(c,n)=>{const g=mesh();for(const m of g)m.updateMatrixWorld(true);let found=0,total=0;
    const dx=n.x-c.x,dy=n.y-c.y;for(let f=.21;f<=.80;f+=.045)for(const off of [-.18,0,.18]){
-    ray.set(new T.Vector3((c.x+dx*f)*4-dy*off,30,(c.y+dy*f)*4+dx*off),new T.Vector3(0,-1,0));if(ray.intersectObject(g,false).length)found++;total++;
+    ray.set(new T.Vector3((c.x+dx*f)*4-dy*off,30,(c.y+dy*f)*4+dx*off),new T.Vector3(0,-1,0));if(ray.intersectObjects(g,false).length)found++;total++;
    }return found/total};
   let sample=null;for(const c of S.land.filter(q=>s.isWalkable(q)&&!q.road))for(let i=0;i<2;i++){const [dx,dy]=dirs[i],n=s.deck(c.x+dx,c.y+dy);if(!n||n.road||!s.isWalkable(n)||c.trail?.[i]||n.trail?.[(i+2)%4])continue;
     const score=coverage(c,n);if(!sample||score>sample.before)sample={c,n,i,before:score};}

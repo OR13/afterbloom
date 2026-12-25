@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=performance2";
-import {createAtmosphere} from "./weather.js?v=performance2";
+import {createWorld} from "./world.js?v=performance3";
+import {createAtmosphere} from "./weather.js?v=performance3";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,10 +41,18 @@ function fitOverview(heading,land){
   if(overviewFit&&overviewFit.heading===heading&&overviewFit.aspect===aspect)return overviewFit;
   const sn=Math.sin(heading),cs=Math.cos(heading),rise=.75,back=Math.sqrt(1-rise*rise);
   const basisR=new THREE.Vector3(cs,0,-sn),basisU=new THREE.Vector3(-sn*rise,back,-cs*rise),basisB=new THREE.Vector3(sn*back,rise,cs*back);
-  const geometry=(overviewYard?.children||[]).filter(g=>/ (soil|rock|metal|landfill)$/.test(g.name)&&g.geometry).map(g=>g.geometry.attributes.position.array);
+  // Exact support is enclosed by fine world-space boxes emitted alongside
+  // the yard. Their corners bound every linear camera projection. Unlike
+  // a full scan of all static mesh triangles, fitting is cheap on each
+  // atomic update and cannot crop real land.
+  const envelope=world.overviewEnvelope;
   const visit=fn=>{
-    if(!geometry.length){for(const x of [bounds.min.x,bounds.max.x])for(const y of [Math.max(-1.5,bounds.min.y),bounds.max.y])for(const z of [bounds.min.z,bounds.max.z])fn(x,y,z);return;}
-    for(const a of geometry)for(let i=0;i<a.length;i+=3)if(a[i+1]>=-1.5)fn(a[i],a[i+1],a[i+2]);
+    if(!envelope?.length){for(const x of [bounds.min.x,bounds.max.x])for(const y of [Math.max(-1.5,bounds.min.y),bounds.max.y])for(const z of [bounds.min.z,bounds.max.z])fn(x,y,z);return;}
+    for(let i=0;i<envelope.length;i+=6){
+     const x0=envelope[i],y0=envelope[i+1],z0=envelope[i+2],x1=envelope[i+3],y1=envelope[i+4],z1=envelope[i+5];
+     fn(x0,y0,z0);fn(x0,y0,z1);fn(x0,y1,z0);fn(x0,y1,z1);
+     fn(x1,y0,z0);fn(x1,y0,z1);fn(x1,y1,z0);fn(x1,y1,z1);
+    }
   };
   let r0=Infinity,r1=-Infinity,u0=Infinity,u1=-Infinity,b0=Infinity,b1=-Infinity;
   visit((x,y,z)=>{const r=cs*x-sn*z,u=-sn*rise*x+back*y-cs*rise*z,b=sn*back*x+rise*y+cs*back*z;r0=Math.min(r0,r);r1=Math.max(r1,r);u0=Math.min(u0,u);u1=Math.max(u1,u);b0=Math.min(b0,b);b1=Math.max(b1,b);});

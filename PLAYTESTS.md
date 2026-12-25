@@ -1645,3 +1645,88 @@ reset handling, including cancellation after GPU staging had started.
 Frozen worker-installed mobile image is byte-identical to performance1;
 desktop differs in 95/960,000 pixels (mean absolute channel difference
 0.00083/255). V0 remains byte-identical to a24e54e.
+
+### V1 smoother rendering: exact local chunks, reuse, and bounded overview fit
+
+The remaining recurring frame hitch was traced rather than guessed.
+A Chrome CDP trace of a real swap showed a ~193 ms animation task:
+world installation took ~15 ms, while ~173 ms elapsed before the
+render call began. The overview camera was traversing millions of
+terrain/refuse vertices twice on each regenerated yard. The worker now
+emits a compact, conservative support envelope: fine 0.75m spatial boxes
+with min/max coordinates of the exact above-water vertices. The camera
+fits their corners rather than rescanning the full static mesh. In 24
+seed/age/heading/aspect conditions, no real vertex lay outside the
+camera fit; depth ratio relative to the old exact fit was 0.99958–1.01126.
+The actual meshes and terrain heights do not change.
+
+Mobile renderer uses local non-indexed spatial chunks instead of a
+whole-island material bucket: camera and light frusta cull irrelevant
+triangles; exact vertex positions, normals, colours, UVs and materials
+preserved. A worker hashes each chunk's exact bytes; unchanged chunks
+retain their existing Mesh and GPU buffers. Only changed vertex
+buffers are transferred/staged. Initial hashes seed asynchronously,
+and changed buffers are staged in small groups. Reused meshes move
+only after validated commit; cancellation disposes changed staged meshes
+only. Actual source-index metadata allows regression tools to reconstruct
+the original canonical material arrays without allocating them during
+normal play. Desktop retains the previous global batches. The scalar
+triangle compiler removes temporary allocations with identical results.
+
+Actual 390x844 Chrome Mac viewport, DPR2, 4x CDP CPU throttle (not
+physical phone). Compare performance2 readings with latest candidate
+including the camera envelope. The natural run starts at simulation age
+180 and encompasses real construction. Synthetic churn is separately
+labelled, not a claim about its frequency during normal play.
+
+| Trace | Performance2 max gap | New max gap | New count >50ms |
+| --- | ---: | ---: | ---: |
+| Clean aged colony (25s) | 233.4 ms | 33.3 ms | 0 |
+| Actual construction (25s) | 150.1 ms | 16.8 ms | 0 |
+| Forced three stale snapshots (25s) | 183.3 ms | 66.7 ms | 2 |
+| 65s natural growth | 183.4 ms | 83.3 ms | 2 |
+
+Both clean and construction were smooth in this host test; the remaining
+two isolated hitches in the longer natural run preceded yard commits; the
+trace does not establish their precise cause. Actual fresh construction reused
+100/133 resident chunks, uploaded 15.5MB, four warm frames, kept the
+old yard/weather coherent and camera/render alive while the exact
+simulation event awaited its worker result. Normal and low-memory barrier
+wall times were 1.69s and 1.62s in the focused topology gate; robot
+simulation intentionally pauses there, distinct from frame pacing. Low-memory staging fallback
+retains the same critical barrier. Two successive normal worker snapshots
+reused 61/131 mesh identities, uploaded 56.46MB, and matched exact
+canonical vertex digests, sampled terrain/coastal support and weather
+against synchronous replay. No change to simulation, physics or art.
+
+A subsequent focused trace at natural age 220 captured two swaps: the
+world-to-render interval was now only 7.5 ms and 4.4 ms respectively,
+rather than ~173 ms; no frame gaps over 50 ms in that targeted trace.
+Production geometry digest comparison against performance2 passed four
+independently reset seed/age states, actual visible chunk vertices
+reconstructed in canonical order (including normalized attributes, exact
+support and building/fixture metadata). Camera envelope depth change is
+at most ~1.13% in the measured views and no crop.
+
+Actual Mac Chrome GPU timer queries (not CPU emulation or a phone GPU)
+showed reduced vertex workload on the mobile viewport:
+- Seed 19 near: 2.048M → 1.312M reported triangles (36% lower),
+  GPU median 4.12 → 3.47 ms and p95 5.58 → 4.44 ms.
+- Seed 25 evolved near: 2.258M → 1.754M triangles (22% lower),
+  GPU median 4.30 → 3.39 ms and p95 6.09 → 5.15 ms.
+- Wide overview: 10–19% fewer triangles in these two cases, with
+  GPU median 5.06 → 4.96 and 5.19 → 5.00 ms.
+CPU submission rises modestly due more draw calls (p95 +0.8–1.6ms
+on the host); actual fourfold CPU-throttled frame p95 stays near 16.7ms.
+These are measured host results, not guaranteed device frame rate.
+The longer 65s trace now has only two >50ms gaps vs ten before
+performance2 and nine after it; no multisecond freezes.
+
+All 38 prior gates plus eight focused worker/async/topology/chunk reuse,
+camera envelope and material-view checks passed. A separate controlled
+held-input trial on an already walkable cell during actual construction
+measured 1.71s barrier and 1.74s input-to-motion; movement resumed 27.8ms
+after commit and remained on valid ground. The renderer does not freeze,
+but user-visible robot motion can still pause at this safety barrier.
+Reducing that latency without violating terrain/physical support coherence
+is a distinct next target.

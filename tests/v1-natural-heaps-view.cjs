@@ -9,9 +9,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const row=await p.evaluate(async seed=>{
    const a=afterbloomV1;a.reset(seed);a.step(.025);
    const s=a.sim.state,cells=new Map(s.land.map(c=>[c.x+','+c.y,c])),art=s.art?.seed??0,
-    {drawHeap,sampleTerrainHeight}=await import(new URL('src/terrain.js?v=performance2',location.href)),heaps=s.land.filter(c=>c.pile);
+    {drawHeap,sampleTerrainHeight}=await import(new URL('src/terrain.js?v=performance3',location.href)),heaps=s.land.filter(c=>c.pile);
    const key=pts=>pts.flat().map(x=>Math.fround(x)).join(',');
-   const meshKeys=()=>{const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /')),m=yard.children.find(q=>q.name.endsWith(' landfill')),v=m.geometry.attributes.position,keys=new Set();
+   const meshKeys=()=>{const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /')),m=a.world.materialMesh('landfill'),v=m.geometry.attributes.position,keys=new Set();
     for(let i=0;i<v.count;i+=3){keys.add(key([0,1,2].map(j=>[v.getX(i+j),v.getY(i+j),v.getZ(i+j)])));}return keys;};
    const before=JSON.stringify(s),mesh=meshKeys();let found=0,expected=0,contacts=0,maxGap=-Infinity,maxExtent=0;
    const profile=c=>{const out=[];

@@ -9,7 +9,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await p.goto(process.argv[2]||'http://127.0.0.1:8145/v1/');await p.waitForFunction(()=>afterbloomV1?.ready);
   const r=await p.evaluate(seed=>{
    const a=afterbloomV1,S=a.sim; a.reset(seed);a.step(.025);
-   const g=a.world.root.children.find(x=>x.name.startsWith('Yard /'));const m=g.children.find(x=>x.name.endsWith(' landfill'));
+   const g=a.world.root.children.find(x=>x.name.startsWith('Yard /'));const m=a.world.materialMesh('landfill');
    const pos=m.geometry.attributes.position;let area=0,offshore=0,nominal=0,open=0,triangles=0; const cells=new Map(S.state.land.map(c=>[c.x+','+c.y,c]));
    for(let i=0;i<pos.count;i+=3){
     const x=pos.getX(i),z=pos.getZ(i),u=pos.getX(i+1),v=pos.getZ(i+1),w=pos.getX(i+2),d=pos.getZ(i+2),y=(pos.getY(i)+pos.getY(i+1)+pos.getY(i+2))/3;

@@ -9,7 +9,7 @@ for(const [seed,width] of [[19,1200],[25,390],[777,1200],[101,320]]){
  await p.goto(process.argv[2]||'http://127.0.0.1:8147/v1/');await p.waitForFunction(()=>afterbloomV1?.ready);
  const r=await p.evaluate(async seed=>{
   const a=afterbloomV1,T=await import(new URL('vendor/three/three.module.min.js',location.href));a.reset(seed);const s=a.sim.state;s.age=60;s.weather.severity=.08;s.weather.phase='calm';s.weather.until=1000;a.step(0);
-  const fixed=a.world.root.children.find(g=>g.name.startsWith('Yard /')),m=fixed.children.find(g=>g.name.endsWith(' wet')),pos=m.geometry.attributes.position,uv=m.geometry.attributes.uv;
+  const fixed=a.world.root.children.find(g=>g.name.startsWith('Yard /')),m=a.world.materialMesh('wet'),pos=m.geometry.attributes.position,uv=m.geometry.attributes.uv;
   const ray=new T.Raycaster(),samples=[];let area=0,shallow=0,deep=0,maxDepth=0;
   for(let i=0;i<pos.count;i+=3){
    const x=pos.getX(i),z=pos.getZ(i),u=pos.getX(i+1),v=pos.getZ(i+1),w=pos.getX(i+2),d=pos.getZ(i+2),ar=Math.abs((u-x)*(d-z)-(w-x)*(v-z))*.5;
@@ -17,7 +17,7 @@ for(const [seed,width] of [[19,1200],[25,390],[777,1200],[101,320]]){
    area+=ar;maxDepth=Math.max(maxDepth,...depths);if(avg<.020)shallow+=ar;if(avg>.04){deep+=ar;if(i%21===0)samples.push({x:(x+u+w)/3,z:(z+v+d)/3,y:pos.getY(i)});}
   }
   a.scene.updateMatrixWorld(true);let visible=0,focus=null;const all=fixed.children.filter(x=>x.isMesh);
-  for(const q of samples.slice(0,28)){ray.set(new T.Vector3(q.x,q.y+10,q.z),new T.Vector3(0,-1,0));const h=ray.intersectObjects(all,false)[0];if(h?.object===m){visible++;focus??=q;}}
+  for(const q of samples.slice(0,28)){ray.set(new T.Vector3(q.x,q.y+10,q.z),new T.Vector3(0,-1,0));const h=ray.intersectObjects(all,false)[0];if(h?.object?.name.endsWith(' wet')){visible++;focus??=q;}}
   if(!focus)throw Error('no visible physical pool');
   const gl=a.renderer.getContext();
   function capture(age,storm){s.age=age;s.weather.phase=storm>.5?'storm':'calm';s.weather.severity=storm;s.weather.until=1000;a.step(0);a.camera.position.set(focus.x+.35,focus.y+3.5,focus.z+.6);a.camera.lookAt(focus.x,focus.y,focus.z);a.atmosphere.render();

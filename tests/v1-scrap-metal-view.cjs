@@ -6,7 +6,7 @@ for(const [tag,url] of [['candidate',process.argv[2]||'http://127.0.0.1:8154/v1/
  const a=afterbloomV1;a.reset(seed);a.sim.state.age=60;a.step(.025);const s=a.sim.state,before=JSON.stringify(s);
  const heap=s.land.filter(c=>c.pile).sort((q,r)=>Math.hypot(q.x,q.y)-Math.hypot(r.x,r.y))[0];
  const x=heap.x*4,z=heap.y*4,y=a.world.surfaceHeight(x,z);
- const yard=a.world.root.children.find(o=>o.name.startsWith('Yard /')),m=yard.children.find(o=>o.name.endsWith(' scrapmetal'));
+ const yard=a.world.root.children.find(o=>o.name.startsWith('Yard /')),m=a.world.materialMesh('scrapmetal');
  let invalid=0,degenerate=0,tones=new Set(),triangles=0,mat=null;
  if(m){const {position,normal,color,uv}=m.geometry.attributes;triangles=position.count/3;for(let i=0;i<position.count;i+=3){
  const A=[position.getX(i+1)-position.getX(i),position.getY(i+1)-position.getY(i),position.getZ(i+1)-position.getZ(i)],B=[position.getX(i+2)-position.getX(i),position.getY(i+2)-position.getY(i),position.getZ(i+2)-position.getZ(i)],N=[A[1]*B[2]-A[2]*B[1],A[2]*B[0]-A[0]*B[2],A[0]*B[1]-A[1]*B[0]];

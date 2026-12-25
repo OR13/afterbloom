@@ -1,4 +1,4 @@
-import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance2';
+import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance3';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -76,16 +76,21 @@ function makeBatches(THREE,materials,colorCache){
  const chan=(v)=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
  function color(s){if(Array.isArray(s))return s;if(colorCache.has(s))return colorCache.get(s);let a=String(s||'#707573').replace('#','');if(a.length===3)a=a.split('').map(x=>x+x).join('');const alpha=a.length===8?parseInt(a.slice(6),16)/255:1;let rgb=[0,2,4].map((k)=>{const v=parseInt(a.slice(k,k+2),16)/255;return chan(Number.isFinite(v)?mix(.32,v,alpha):.38);});colorCache.set(s,rgb);return rgb;}
  function tri(k,p,q,r,col,at=null,surface=null){
-   const n=unit(cross(sub(q,p),sub(r,p)));if(!Number.isFinite(n[0])||Math.hypot(...n)<.5)return;
+   // Same operation order as unit(cross(sub(q,p),sub(r,p))), without
+   // allocating three intermediary vectors and spread copies per triangle.
+   const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
+   const cx=uy*vz-uz*vy,cy=uz*vx-ux*vz,cz=ux*vy-uy*vx,scale=1/(Math.hypot(cx,cy,cz)||1);
+   const nx=cx*scale,ny=cy*scale,nz=cz*scale;if(!Number.isFinite(nx)||Math.hypot(nx,ny,nz)<.5)return;
    let b=buckets.get(k);if(!b)buckets.set(k,b={p:[],n:[],c:[],uv:[]});const C=color(col);
-   let axis=Math.abs(n[1])>.57?1:Math.abs(n[0])>Math.abs(n[2])?0:2;
-   const sf=k==='soil'?.31:k==='rock'?.43:k==='landfill'?.77:.85;
-   let i=0;for(const a of [p,q,r]){
-     b.p.push(...a);
-     b.n.push(...(surface?.normals?.[i]??n));
-     b.c.push(...(surface?.tones?color(surface.tones[i]):C));
-     b.uv.push(...(at?at[i]:axis===1?[a[0]*sf,a[2]*sf]:axis===0?[a[2]*sf,a[1]*sf]:[a[0]*sf,a[1]*sf]));
-     i++;
+   const axis=Math.abs(ny)>.57?1:Math.abs(nx)>Math.abs(nz)?0:2,sf=k==='soil'?.31:k==='rock'?.43:k==='landfill'?.77:.85;
+   for(let i=0;i<3;i++){
+     const a=i===0?p:i===1?q:r,n=surface?.normals?.[i],c=surface?.tones?color(surface.tones[i]):C;
+     b.p.push(a[0],a[1],a[2]);if(n)b.n.push(n[0],n[1],n[2]);else b.n.push(nx,ny,nz);
+     b.c.push(c[0],c[1],c[2]);
+     if(at)b.uv.push(at[i][0],at[i][1]);
+     else if(axis===1)b.uv.push(a[0]*sf,a[2]*sf);
+     else if(axis===0)b.uv.push(a[2]*sf,a[1]*sf);
+     else b.uv.push(a[0]*sf,a[1]*sf);
    }
  }
  const poly=(k,pts,c)=>{for(let i=1;i<pts.length-1;i++)tri(k,pts[0],pts[i],pts[i+1],c);};
@@ -105,7 +110,7 @@ function meshBatches(THREE,materials,name,batches){
   for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.BufferAttribute(b[key],stride));
   if(b.box)geo.boundingBox=new THREE.Box3(new THREE.Vector3(...b.box[0]),new THREE.Vector3(...b.box[1]));
   if(b.sphere)geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(...b.sphere[0]),b.sphere[1]);else geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;
-  mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='fabric'||k==='scrapmetal'||k==='soil'||k==='landfill';mesh.receiveShadow=true;group.add(mesh);
+  mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='fabric'||k==='scrapmetal'||k==='soil'||k==='landfill';mesh.receiveShadow=true;if(b.id){mesh.userData.chunkId=b.id;mesh.userData.chunkHash=b.hash??null;mesh.userData.source=b.source??null;mesh.userData.kind=k;mesh.name=name+' '+b.id+' '+k;}group.add(mesh);
  }
  return group;
 }
@@ -624,8 +629,75 @@ function smallMachines(THREE,mats,cache,kind,seed=0){
  }
  return mesh;
 }
+// Spatially index existing triangles, without duplicating their vertex
+// attributes or changing the authoritative terrain. Conservative bin
+// bounds let camera and both shadow frusta skip distant triangles on mobile.
+export function yardRanges(p,binSize=10){
+ const total=p.length/3;if(total<=18000)return [];
+ const bins=new Map();
+ for(let j=0;j<p.length;j+=9){
+  const x=(p[j]+p[j+3]+p[j+6])/3,z=(p[j+2]+p[j+5]+p[j+8])/3,key=Math.floor(x/binSize)+','+Math.floor(z/binSize);
+  let q=bins.get(key);if(!q){q={indices:[],lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};bins.set(key,q);}
+  const first=j/3;q.indices.push(first,first+1,first+2);
+  for(let k=j;k<j+9;k++) {const n=k%3;q.lo[n]=Math.min(q.lo[n],p[k]);q.hi[n]=Math.max(q.hi[n],p[k]);}
+ }
+ const out=[];
+ for(const [key,q] of bins){
+  const center=q.lo.map((v,i)=>(v+q.hi[i])/2);let r2=0;
+  for(const index of q.indices){const j=index*3,x=p[j]-center[0],y=p[j+1]-center[1],z=p[j+2]-center[2];r2=Math.max(r2,x*x+y*y+z*z);}
+  out.push({key,indices:new Uint32Array(q.indices),box:[q.lo,q.hi],sphere:[center,Math.sqrt(r2)+.0001]});
+ }return out;
+}
+// Local non-indexed chunks own their actual vertex buffers. The source
+// indices retain canonical order for exact regression/read-only inspection;
+// they are never sent to GL or used as a different collision surface.
+export function materialChunks(batches){
+ const out=[];
+ for(const b of batches){
+  const ranges=b.ranges??[];
+  if(!ranges.length){out.push({...b,id:b.k+':all',source:null,ranges:undefined});continue;}
+  for(const r of ranges){
+   const c={k:b.k,id:b.k+':'+r.key,source:r.indices,box:r.box,sphere:r.sphere};
+   for(const [key,stride] of [['p',3],['n',3],['c',3],['uv',2]]){
+    const a=b[key],src=new Uint32Array(a.buffer,a.byteOffset,a.length),dst=new Uint32Array(r.indices.length*stride);let j=0;
+    for(const v of r.indices)for(let k=0;k<stride;k++)dst[j++]=src[v*stride+k];
+    c[key]=new Float32Array(dst.buffer);
+   }
+   out.push(c);
+  }
+ }return out;
+}
+// Exact content identity for a complete local GPU chunk. The worker and
+// the initial main-thread yard use the same algorithm; hashes are computed
+// asynchronously and only used to reuse identical vertex buffers.
+export async function hashChunkBuffers(chunk){
+ if(!globalThis.crypto?.subtle)return null;
+ const views=[chunk.p,chunk.n,chunk.c,chunk.uv].map(a=>new Uint8Array(a.buffer,a.byteOffset,a.byteLength));
+ const bytes=new Uint8Array(views.reduce((n,v)=>n+v.length,0));let off=0;for(const v of views){bytes.set(v,off);off+=v.length;}
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ return chunk.p.length+':'+Array.from(new Uint8Array(digest)).map(n=>n.toString(16).padStart(2,'0')).join('');
+}
+// Tight spatial boxes enclosing the exact above-water overview support.
+// Every source vertex is enclosed; using box corners makes the camera
+// projection conservative at arbitrary heading/aspect without rescanning
+// millions of vertices on the animation thread after each yard swap.
+export function overviewEnvelope(batches,binSize=.75){
+ const bins=new Map();
+ for(const b of batches){
+  if(!['soil','rock','metal','landfill'].includes(b.k))continue;
+  const p=b.p;
+  for(let i=0;i<p.length;i+=3){
+   const x=p[i],y=p[i+1],z=p[i+2];if(y< -1.5)continue;
+   const key=Math.floor(x/binSize)+','+Math.floor(z/binSize);
+   let q=bins.get(key);
+   if(!q){q=[x,y,z,x,y,z];bins.set(key,q);}
+   else{q[0]=Math.min(q[0],x);q[1]=Math.min(q[1],y);q[2]=Math.min(q[2],z);q[3]=Math.max(q[3],x);q[4]=Math.max(q[4],y);q[5]=Math.max(q[5],z);}
+  }
+ }
+ const data=new Float32Array(bins.size*6);let i=0;for(const q of bins.values()){data.set(q,i);i+=6;}return data;
+}
 // The deterministic static geometry compiler has no renderer dependency.
-export function compileYard(S,sim,cache=new Map()){
+export function compileYard(S,sim,cache=new Map(),spatial=true){
   const B=makeBatches(null,null,cache),cells=new Map(S.land.map(c=>[c.x+','+c.y,c])),seed=S.art?.seed??0,masts=[],seating=createLandfillSeating(cells,seed);
   const fixtures=[],stacks=[],rotors=[],buildingMeta=[];
   for(const c of S.land){
@@ -640,7 +712,8 @@ export function compileYard(S,sim,cache=new Map()){
    let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if((tile?.t>=0&&tile!==b.c&&tile!==near.c)||mix(a[1],e[1],f)-.38*4*f*(1-f)<sampleTerrainHeight(xx,zz,cells,seed)+1.25){clear=false;break;}}
    if(!clear)continue;
    B.cord('detail',a,e,.38,.021,'#303936');ends.set(near,(ends.get(near)||0)+1);}
-  return {batches:B.finishData(),cells,seed,fixtures,stacks,rotors,buildingMeta};
+  const batches=B.finishData();for(const b of batches)b.ranges=spatial?yardRanges(b.p):[];
+  return {batches,cells,seed,fixtures,stacks,rotors,buildingMeta,overview:overviewEnvelope(batches)};
 }
 export function createWorld({scene,THREE,sim,renderer=null}){
  const root=new THREE.Group(),moving=new THREE.Group();root.name='Afterbloom / live salvage colony';root.add(moving);scene.add(root);
@@ -866,18 +939,68 @@ export function createWorld({scene,THREE,sim,renderer=null}){
  // installed. Cosmetic wear and partial heap removal need no barrier.
  const topologySignature=S=>[S.art?.seed??0,...S.land.map(c=>[c.x,c.y,c.t,!!c.site,!!c.pile,c.born!==undefined,!!(c.integrity<=0),!!(c.health<=0),!!sim.isWalkable(c)].join(','))].join(';');
  const visualSignature=S=>S.land.map(c=>[Math.floor((c.weeds||0)*5),Math.floor((c.contamination||0)*4),Math.floor((c.integrity??1)*5),Math.floor((c.fire||0)*5),!!c.fireCollapsedAt,Math.floor((c.health??1)*5),c.pile?[c.pile,...(c.pile.more||[])].map(q=>Math.floor((q.fuel??1)*4)).join(':'):'',Math.floor((c.powerLine||0)*5),Math.floor((c.pipeLine||0)*5),...(c.trail||[]).map(v=>Math.floor(v*7))].join(',')).join(';');
- let yardWorker=null,workerDisabled=false,epoch=0,pending=null,readyArtifact=null,weatherGuide=null,stagedYard=null,warm=null,warmFrames=0,warmBytes=0,workerMs=0,installMs=0,workerSwaps=0,workerDiscarded=0,discardStreak=0,criticalSwaps=0,barrierMs=0;
+ let yardWorker=null,workerDisabled=false,epoch=0,pending=null,readyArtifact=null,weatherGuide=null,overviewData=null,stagedYard=null,warm=null,warmFrames=0,warmBytes=0,workerMs=0,installMs=0,workerSwaps=0,workerDiscarded=0,discardStreak=0,criticalSwaps=0,barrierMs=0,reusedMeshes=0,changedMeshes=0;let materialCache=new Map();
+ const yardName='Yard / steel, soil and basalt';
+ const chunkMap=()=>new Map((fixed?.children??[]).filter(m=>m.userData.chunkId).map(m=>[m.userData.chunkId,m]));
+ async function seedChunkHashes(yard){
+  // Sign the already-published initial/reset scene in small asynchronous
+  // pieces; cancellation/reset cannot let an old hash label a new mesh.
+  for(const m of yard.children){
+   if(fixed!==yard||m.parent!==yard)return;
+   if(!m.userData.chunkId||m.userData.chunkHash)continue;
+   const a=m.geometry.attributes;
+   try{
+    const hash=await hashChunkBuffers({p:a.position.array,n:a.normal.array,c:a.color.array,uv:a.uv.array});
+    if(fixed===yard&&m.parent===yard)m.userData.chunkHash=hash;
+   }catch{return;}
+  }
+ }
  function installYard(S,artifact,preparedMesh=null){
-  const start=performance.now();
-  const newFixed=preparedMesh??meshBatches(THREE,mats,'Yard / steel, soil and basalt',artifact.batches);
+  const start=performance.now(),entries=artifact.chunks??artifact.batches;
+  const changed=entries.filter(e=>!e.reuse);
+  const newFixed=preparedMesh??meshBatches(THREE,mats,yardName,changed);
+  if(artifact.chunks){
+   const existing=chunkMap(),newMeshes=new Map(newFixed.children.map(m=>[m.userData.chunkId,m]));
+   // Only the final, validated commit may move reused meshes out of the old
+   // yard. Staging/cancellation owns changed meshes exclusively.
+   const ordered=entries.map(e=>{
+    const m=e.reuse?existing.get(e.id):newMeshes.get(e.id);
+    if(!m||e.reuse&&m.userData.chunkHash!==e.hash)throw Error('yard chunk identity mismatch '+e.id);
+    m.userData.source=e.source??null;m.userData.chunkHash=e.hash??null;return m;
+   });
+   for(const m of ordered)newFixed.add(m);
+   reusedMeshes=entries.length-changed.length;changedMeshes=changed.length;
+  }else{reusedMeshes=0;changedMeshes=entries.length;}
   const cells=artifact.cells??new Map(pending.snapshot.land.map(c=>[c.x+','+c.y,c]));
   const live=new Map(S.land.map(c=>[c.x+','+c.y,c]));
   fixtures=artifact.fixtures.map(f=>({...f,c:live.get(f.c.x+','+f.c.y)??f.c}));
   stacks=artifact.stacks;rotors=artifact.rotors;buildingMeta=artifact.buildingMeta;
-  terrainSupport=artifact.support?unpackTerrainSupport(artifact.support,cells):null;weatherGuide=artifact.guide??null;
-  terrainCells=cells;terrainSeed=artifact.seed;fitSun(S.land,buildingMeta,newFixed);root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
+  terrainSupport=artifact.support?unpackTerrainSupport(artifact.support,cells):null;weatherGuide=artifact.guide??null;overviewData=artifact.overview??null;
+  terrainCells=cells;terrainSeed=artifact.seed;fitSun(S.land,buildingMeta,newFixed);
+  root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
+  for(const m of materialCache.values())if(m.userData.aggregate)m.geometry.dispose();materialCache.clear();
   for(const g of rotorMeshes)moving.remove(g);rotorMeshes=rotors.map(loc=>{const g=prefab('rotor');g.position.set(...loc);moving.add(g);return g;});
   installMs=performance.now()-start;
+  if(artifact.chunks&&!artifact.support)void seedChunkHashes(newFixed);
+ }
+ // Read-only canonical reconstruction of actual visible chunks, used only
+ // by regression tools. The rendering path never allocates this aggregate.
+ function materialMesh(kind){
+  if(materialCache.has(kind))return materialCache.get(kind);
+  const meshes=(fixed?.children??[]).filter(m=>m.name.endsWith(' '+kind));
+  if(!meshes.length)return null;
+  if(meshes.length===1&&!meshes[0].userData.source)return meshes[0];
+  const count=meshes.reduce((n,m)=>n+m.geometry.attributes.position.count,0),geo=new THREE.BufferGeometry();
+  for(const [name,stride] of [['position',3],['normal',3],['color',3],['uv',2]]){
+   const bits=new Uint32Array(count*stride);
+   for(const m of meshes){
+    const a=m.geometry.attributes[name].array,src=new Uint32Array(a.buffer,a.byteOffset,a.length),order=m.userData.source;
+    if(order){let j=0;for(const v of order)for(let k=0;k<stride;k++)bits[v*stride+k]=src[j++];}else bits.set(src);
+   }
+   geo.setAttribute(name,new THREE.BufferAttribute(new Float32Array(bits.buffer),stride));
+  }
+  const mesh=new THREE.Mesh(geo,meshes[0].material);mesh.name=yardName+' '+kind;mesh.castShadow=meshes[0].castShadow;mesh.receiveShadow=meshes[0].receiveShadow;mesh.userData.aggregate=true;
+  materialCache.set(kind,mesh);return mesh;
  }
  // The real renderer caches GL buffers by BufferAttribute identity. A
  // tiny offscreen draw warms the exact attribute with the staged geometry
@@ -894,12 +1017,12 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   warm={target,scene,camera,geometry,material,proxy};return warm;
  }
  function beginStage(artifact){
-  // Guard peak concurrent GPU storage. Very low-memory devices or
-  // oversized colonies still get the worker/guide improvement.
-  const bytes=artifact.batches.reduce((n,b)=>n+b.p.byteLength+b.n.byteLength+b.c.byteLength+b.uv.byteLength,0);
+  const entries=(artifact.chunks??artifact.batches).filter(e=>!e.reuse);
+  const bytes=entries.reduce((n,b)=>n+b.p.byteLength+b.n.byteLength+b.c.byteLength+b.uv.byteLength,0);
   if(bytes>112*1024*1024||!initWarm())return null;
-  const g=meshBatches(THREE,mats,'Yard / steel, soil and basalt',artifact.batches);
-  const attributes=g.children.flatMap(m=>Object.values(m.geometry.attributes).map(attr=>({geo:m.geometry,attr})));
+  const g=meshBatches(THREE,mats,yardName,entries);
+  const attributes=artifact.chunks?g.children.map(m=>({geo:m.geometry,chunk:true,bytes:Object.values(m.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0)})):
+   g.children.flatMap(m=>Object.values(m.geometry.attributes).map(attr=>({geo:m.geometry,attr,bytes:attr.array.byteLength})));
   stagedYard={g,attributes,index:0,bytes:0};return stagedYard;
  }
  function warmStep(){
@@ -917,10 +1040,10 @@ export function createWorld({scene,THREE,sim,renderer=null}){
     // or later replacement disposes every buffer through normal Three APIs.
     // The staged mesh isn't in the visible scene yet.
     try{
-     geo.attributes={position:attr};geo.setDrawRange(0,3);
+     if(!task.chunk)geo.attributes={position:attr};geo.setDrawRange(0,3);
      w.proxy.geometry=geo;renderer.render(w.scene,w.camera);
     }finally{geo.attributes=oldAttributes;geo.setDrawRange(range.start,range.count);w.proxy.geometry=w.geometry;}
-    submitted+=attr.array.byteLength;q.bytes+=attr.array.byteLength;
+    submitted+=task.bytes;q.bytes+=task.bytes;
    }while(q.index<q.attributes.length&&submitted<4*1024*1024&&performance.now()-start<4);
   }finally{renderer.setRenderTarget(original);renderer.setViewport(viewport);renderer.setScissor(scissor);renderer.setScissorTest(scissorTest);}
   warmFrames++;warmBytes+=submitted;
@@ -933,7 +1056,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(yardWorker){yardWorker.terminate();yardWorker=null;}
  }
  function disableWorker(){cancelYard();workerDisabled=true;visualRecheck=-1;recheck=-1;}
- function rebuild(S){installYard(S,compileYard(S,sim,cache));discardStreak=0;}
+ function rebuild(S){const artifact=compileYard(S,sim,cache,coarse);if(coarse)artifact.chunks=materialChunks(artifact.batches);installYard(S,artifact);discardStreak=0;}
  function requestYard(S,sk,vk,tk,critical=false){
   if(workerDisabled||typeof Worker==='undefined')return false;
   // One pending snapshot; topology and catch-up builds use a simulation
@@ -941,18 +1064,19 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(pending)return true;
   try{
    if(!yardWorker){
-    yardWorker=new Worker(new URL('./yard-worker.js?v=performance2',import.meta.url),{type:'module'});
-    yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);disableWorker();return;}readyArtifact=data;};
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance3',import.meta.url),{type:'module'});
+    yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
     yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);disableWorker();};
    }
    const key=c=>c.x+','+c.y,snapshot=structuredClone(S),op=S.land.filter(c=>sim.operational?.(c)??true).map(key),lamps=S.land.filter(c=>sim.buildingFixtureOn?.(c)).map(key);
    pending={epoch:++epoch,snapshot,sk,vk,tk,critical,state:S,start:performance.now()};
-   yardWorker.postMessage({epoch,state:snapshot,coarse:matchMedia('(pointer: coarse)').matches,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,fullCoast:critical,operational:op,fixtures:lamps});
+   yardWorker.postMessage({epoch,state:snapshot,coarse:matchMedia('(pointer: coarse)').matches,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,fullCoast:critical,operational:op,fixtures:lamps,previous:[...chunkMap()].map(([id,m])=>[id,m.userData.chunkHash]).filter(([,hash])=>hash)});
    return true;
   }catch(e){console.warn('Yard worker setup:',e);disableWorker();return false;}
  }
  function update(dt,time,interactive=false){
   clock=Number.isFinite(time)?time:clock+(dt||0);const S=sim.state;if(!S?.land?.length)return;
+
   const tk=topologySignature(S),newWorld=S!==worldState;
   const critical=tk!==topologyKey;
   if(newWorld||critical||recheck<=clock){
@@ -976,8 +1100,8 @@ export function createWorld({scene,THREE,sim,renderer=null}){
    const sk=signature(S),vk=visualSignature(S);cancelYard();
    if(vk!==visualKey||staticKey!==sk||topologyKey!==tk){rebuild(S);staticKey=sk;visualKey=vk;topologyKey=tk;visualRecheck=clock+7.5;}
   }else if(readyArtifact&&pending){
-   const sk=signature(S);
-   if(pending.state!==S||pending.tk!==tk||pending.sk!==sk){
+   const sk=signature(S),installed=chunkMap();
+   if(pending.state!==S||pending.tk!==tk||pending.sk!==sk||readyArtifact.artifact.chunks?.some(c=>c.reuse&&installed.get(c.id)?.userData.chunkHash!==c.hash)){
     const wasCritical=pending.critical;cancelYard();recheck=-1;
     // Frequent changes cannot indefinitely starve the published yard.
     // Hold simulation for one worker compile rather than freeze the UI.
@@ -992,7 +1116,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
     let complete=true;
     if(!pending.warmStarted){pending.warmStarted=true;beginStage(readyArtifact.artifact);}
     if(stagedYard){
-     try{complete=warmStep();}catch(error){console.warn('Yard upload staging unavailable:',error);complete=true;}
+     try{if(stagedYard.warmed)complete=true;else{stagedYard.warmed=warmStep();complete=false;}}catch(error){console.warn('Yard upload staging unavailable:',error);complete=true;}
     }
     if(complete){
      const prepared=stagedYard?.g??null;stagedYard=null;
@@ -1163,5 +1287,5 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   sparkGeo.setDrawRange(0,sparkCount*3);for(const a of Object.values(sparkGeo.attributes))a.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,get weatherGuide(){return weatherGuide;},needsTopologyRefresh(){return topologySignature(sim.state)!==topologyKey;},get performance(){return {pending:!!pending,criticalPending:!!pending?.critical,workerDisabled,workerMs,installMs,workerSwaps,workerDiscarded,criticalSwaps,barrierMs,uploadPending:!!stagedYard,warmFrames,warmBytes};},get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){cancelYard();if(warm){warm.geometry.deleteAttribute('position');warm.geometry.dispose();warm.material.dispose();warm.target.dispose();warm=null;}scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,materialMesh,get spatialCulling(){return {enabled:coarse,chunks:fixed?.children.length??0};},get weatherGuide(){return weatherGuide;},get overviewEnvelope(){return overviewData;},needsTopologyRefresh(){return topologySignature(sim.state)!==topologyKey;},get performance(){return {pending:!!pending,criticalPending:!!pending?.critical,workerDisabled,workerMs,installMs,workerSwaps,workerDiscarded,criticalSwaps,barrierMs,uploadPending:!!stagedYard,warmFrames,warmBytes,reusedMeshes,changedMeshes};},get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){cancelYard();for(const m of materialCache.values())if(m.userData.aggregate)m.geometry.dispose();materialCache.clear();if(warm){warm.geometry.deleteAttribute('position');warm.geometry.dispose();warm.material.dispose();warm.target.dispose();warm=null;}scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
 }

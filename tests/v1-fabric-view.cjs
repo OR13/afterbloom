@@ -9,7 +9,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const row=await p.evaluate(seed=>{
    const a=afterbloomV1;a.reset(seed);a.step(.025);const s=a.sim.state,before=JSON.stringify(s);
    a.world.update(0,s.age);a.atmosphere.update(0,s.age);a.atmosphere.render();
-   const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /')),mesh=yard.children.find(m=>m.name.endsWith(' fabric'));
+   const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /')),mesh=a.world.materialMesh('fabric');
    if(!mesh)throw Error('no actual fabric mesh');
    const m=mesh.material,{position,normal,color,uv}=mesh.geometry.attributes,tones=new Set();let invalid=0,degenerate=0;
    for(let i=0;i<position.count;i+=3){

@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const row=await p.evaluate(async seed=>{
    const a=afterbloomV1;a.reset(seed);a.step(.025);
    const s=a.sim.state,cells=new Map(s.land.map(c=>[c.x+','+c.y,c])),art=s.art?.seed??0,
-    {terrainTile,createLandfillSeating}=await import(new URL('src/terrain.js?v=performance2',location.href)),
+    {terrainTile,createLandfillSeating}=await import(new URL('src/terrain.js?v=performance3',location.href)),
     seat=createLandfillSeating(cells,art),before=JSON.stringify(s),count={};
    const noOp={tri(){},poly(){},rod(){}};
    for(const c of s.land)terrainTile(noOp,c,cells,art,{state:s,seating:seat,trash(){},weeds(){}});
@@ -18,7 +18,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    const contacts=seat.flush(B),maxGap=Math.max(...contacts.map(q=>q.minGap)),buried=contacts.filter(q=>q.maxGap<-.035).length;
    for(const q of contacts)count[q.type]=(count[q.type]||0)+1;
    const yard=a.world.root.children.find(g=>g.name.startsWith('Yard /'));let found=0,wanted=0;
-   for(const [kind,keys] of expected){wanted+=keys.size;const mesh=yard.children.find(q=>q.name.endsWith(' '+kind)),v=mesh.geometry.attributes.position;
+   for(const [kind,keys] of expected){wanted+=keys.size;const mesh=a.world.materialMesh(kind),v=mesh.geometry.attributes.position;
     for(let i=0;i<v.count;i+=3){const k=key([0,1,2].map(j=>[v.getX(i+j),v.getY(i+j),v.getZ(i+j)]));if(keys.delete(k))found++;}
    }
    return {seed,contacts:contacts.length,maxGap,buried,count,found,wanted,unchanged:JSON.stringify(s)===before,gl:a.renderer.getContext().getError()};
