@@ -2,7 +2,7 @@
 // On demand, the actual CPU decoder/rasterizer can run in a worker with
 // OffscreenCanvas. No new GPU context; exact live-state comparison still
 // rejects any device-dependent raster difference or stale prediction.
-importScripts('./model.js?v=performance6','./decoder.js?v=performance6','./architecture.js?v=performance6','./design.js?v=performance6','./sim.js?v=performance6');
+importScripts('./model.js?v=performance7','./decoder.js?v=performance7','./architecture.js?v=performance7','./design.js?v=performance7','./sim.js?v=performance7');
 const designUnavailable={},actualRender=renderDesign;
 let decoderUnavailable=false;
 renderDesign=(...args)=>{if(!cpu)throw designUnavailable;return actualRender(...args);};
@@ -27,9 +27,19 @@ function replay(data){
  S=structuredClone(data.state);invalidateRoutes();prints=new WeakMap();fixtureWorld=undefined;fixtureAge=-1;fixtureList.clear();
  if(!S.v1Auto||S.ended)return {skip:'inactive'};
  const initial=topology(S);
- for(let i=1;i<=Math.min(160,data.steps??160);i++){
+ for(let i=1;i<=Math.min(240,data.steps??240);i++){
   update(.025);
-  if(topology(S)!==initial)return {state:S,ticks:i,operational:S.land.filter(operational).map(forecastKey),fixtures:fixtureKeys()};
+  if(topology(S)!==initial){
+   const first={state:structuredClone(S),ticks:i,operational:S.land.filter(operational).map(forecastKey),fixtures:fixtureKeys()};
+   if(data.follow){
+    const next=topology(S);
+    for(let k=1;k<=2&&!S.ended;k++){
+     update(.025);
+     if(topology(S)!==next){first.follow={state:S,ticks:i+k,operational:S.land.filter(operational).map(forecastKey),fixtures:fixtureKeys()};break;}
+    }
+   }
+   return first;
+  }
   if(S.ended)break;
  }
  return {skip:'no event'};
@@ -39,7 +49,7 @@ self.onmessage=async({data})=>{
  try{
   let result;
   try{result=replay(data);}
-  catch(e){if(e!==designUnavailable)throw e;if(!await prepareCPU())throw e;result=replay(data);}
+  catch(e){if(e!==designUnavailable)throw e;if(!await prepareCPU()){if(!data.follow)throw e;result=replay({...data,follow:false});}else result=replay(data);}
   self.postMessage({...result,elapsed:performance.now()-start});
  }catch(e){self.postMessage(e===designUnavailable?{skip:'design unavailable',elapsed:performance.now()-start}:{error:String(e?.stack??e)});}
  finally{S=undefined;invalidateRoutes();prints=new WeakMap();tiles.clear();fixtureWorld=undefined;fixtureAge=-1;fixtureList.clear();}

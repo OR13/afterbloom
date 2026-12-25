@@ -1949,3 +1949,67 @@ and unsupported-decoder fallback integrations; 12 complete real
 simulation checkpoint digests, four canonical geometry/support/fixture
 snapshots and two fixed-camera worker-installed PNGs are byte-identical
 to Performance5. V0 is unchanged.
+
+### Performance 7 — two exact consecutive construction events
+
+In coarse-pointer AUTO mode with at least eight GiB reported device
+memory (and the existing four-core capability gate), the speculative
+worker may look ahead 240 25ms ticks, rather than 160. If a second
+topology transition occurs within the next two ticks, it returns each
+exact intermediate state separately. On browsers without a memory
+report, the existing capability checks still apply; the paired stage
+is optional. First and second compiles are sequential; the second
+starts only after the first has finished and its changed buffers are
+warmed. It may reuse exact chunk hashes from the first artifact. The
+combined newly staged vertex attributes are capped at 112 MiB (this
+is not a bound on compiler heap, resident GPU buffers, metadata or
+total device memory). No future yard or simulated state is installed.
+The first real event must fully validate and commit before the warmed
+second artifact can become pending; the second separately repeats all
+snapshot, configuration, operation, fixture and installed hash checks.
+If late, invalid, too large, reset, manually operated, or unsupported
+the existing critical path remains. If worker canvas initialization
+fails, a valid first event does not need to be discarded just because
+the optional second event needs a new design.
+
+Exact replay of seed19 at 357.2 and 1931.4 seconds reproduced both
+real snapshots, topology, operation and fixture sets in each pair
+(228/229 and 222/223 ticks respectively). Initial targeted 10s
+Mac Chrome actual AUTO windows, 390x844 DPR2 cap1.5 CDP4x throttle,
+show the back-to-back movement support holds at 362.925 and 1936.975
+fall from 1524.2 and 1571.5ms to 10.6 and 13.7ms, with no art change.
+These exploratory runs preceded the final lower-memory gate and
+optional-follow fallback corrections.
+
+Final paired 90s continuous natural AUTO playback (seed19 age285,
+same throttled viewport, same eight real topology events):
+Performance6 1523.4ms total movement wait, Performance7 96.5ms
+(93.7% lower); event 362.925 1434.2 -> 8.6ms.
+p95/p99 16.8/16.8 -> 16.7/16.8ms, maximum 66.7 -> 66.8ms, and
+three gaps >50ms in each run. End simulation age 373.475 -> 374.925.
+Peak sampled JS heap 634 -> 876MB including synthetic startup;
+post-warm after age292 peak 634 -> 403MB. These sampled heaps
+vary with GC and do not measure total device/GPU memory. The
+remaining brief frame gaps are not yet resolved; no claim of physical
+handset smoothness is made. Kimi K3.1 Pro Cloud through read-only
+OpenCode ACP reviewed the bounded pair (shared included allowance
+delta 0.07313), suggesting tighter tokens and timeout accounting.
+Independent exact parity tests are the correctness authority.
+
+The paired integration separately pauses at each real event and compares
+all canonical attributes, land/coastal support, overview envelope,
+fixtures, building metadata and five weather guide arrays with a
+fresh real-state compile. Both intermediate events passed for each
+pair, with zero support mismatches and both forecasts already warmed.
+An injected pre-second-event state divergence rejects the second
+forecast and recompiles the actual state; a simulated 4GiB device
+uses the original single-forecast path. Both variants independently
+match the real geometry/support/weather at both events (no stale
+installation). The pre-second rejected/limited critical waits were
+1404.2/1391.8ms; these fallback cases are not solved by the pair fast
+path. No page or GL errors.
+
+All 49 local regression suites passed (the previous 48 and the
+paired-forecast integration), plus the 12 simulation checkpoint
+digests, canonical mesh/support snapshot parity and two exact
+fixed-camera PNG comparisons. V0 is unchanged.

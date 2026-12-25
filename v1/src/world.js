@@ -949,6 +949,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
  // installed. Cosmetic wear and partial heap removal need no barrier.
  const topologySignature=S=>[S.art?.seed??0,...S.land.map(c=>[c.x,c.y,c.t,!!c.site,!!c.pile,c.born!==undefined,!!(c.integrity<=0),!!(c.health<=0),!!sim.isWalkable(c)].join(','))].join(';');
  const visualSignature=S=>S.land.map(c=>[Math.floor((c.weeds||0)*5),Math.floor((c.contamination||0)*4),Math.floor((c.integrity??1)*5),Math.floor((c.fire||0)*5),!!c.fireCollapsedAt,Math.floor((c.health??1)*5),c.pile?[c.pile,...(c.pile.more||[])].map(q=>Math.floor((q.fuel??1)*4)).join(':'):'',Math.floor((c.powerLine||0)*5),Math.floor((c.pipeLine||0)*5),...(c.trail||[]).map(v=>Math.floor(v*7))].join(',')).join(';');
+ let follow=null,followWorker=null;
  let replayWorker=null,replayBusy=false,replayDeadline=0,nextForecast=-1,forecastDisabled=false,forecastStarted=0,forecastHits=0,forecastReady=0,forecastMissed=0;
  let yardWorker=null,workerDisabled=false,epoch=0,pending=null,readyArtifact=null,weatherGuide=null,overviewData=null,stagedYard=null,warm=null,warmFrames=0,warmBytes=0,workerMs=0,installMs=0,workerSwaps=0,workerDiscarded=0,discardStreak=0,criticalSwaps=0,barrierMs=0,reusedMeshes=0,changedMeshes=0;let materialCache=new Map();
  const yardName='Yard / steel, soil and basalt';
@@ -1027,17 +1028,17 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   const material=new THREE.MeshBasicMaterial({depthTest:false,depthWrite:false}),proxy=new THREE.Mesh(geometry,material);proxy.frustumCulled=false;scene.add(proxy);
   warm={target,scene,camera,geometry,material,proxy};return warm;
  }
- function beginStage(artifact){
+ function beginStage(artifact,limit=112*1024*1024){
   const entries=(artifact.chunks??artifact.batches).filter(e=>!e.reuse);
   const bytes=entries.reduce((n,b)=>n+b.p.byteLength+b.n.byteLength+b.c.byteLength+b.uv.byteLength,0);
-  if(bytes>112*1024*1024||!initWarm())return null;
+  if(bytes>limit||!initWarm())return null;
   const g=meshBatches(THREE,mats,yardName,entries);
   const attributes=artifact.chunks?g.children.map(m=>({geo:m.geometry,chunk:true,bytes:Object.values(m.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0)})):
    g.children.flatMap(m=>Object.values(m.geometry.attributes).map(attr=>({geo:m.geometry,attr,bytes:attr.array.byteLength})));
-  stagedYard={g,attributes,index:0,bytes:0};return stagedYard;
+  return {g,attributes,index:0,bytes:0,totalBytes:bytes};
  }
- function warmStep(){
-  const q=stagedYard,w=warm;if(!q||!w)return true;
+ function warmStep(q=stagedYard){
+  const w=warm;if(!q||!w)return true;
   // WebGLGeometries.update uploads all current attributes; each proxy
   // only references one buffer, with the staged real geometry as owner.
   const original=renderer.getRenderTarget(),viewport=renderer.getViewport(new THREE.Vector4()),scissor=renderer.getScissor(new THREE.Vector4()),scissorTest=renderer.getScissorTest(),start=performance.now();let submitted=0;
@@ -1063,8 +1064,9 @@ export function createWorld({scene,THREE,sim,renderer=null}){
  // Forecast is optional. A rejected replay never writes live simulation
  // state; cancel the speculative buffers and fall back to the normal barrier.
  function cancelReplay(){replayBusy=false;if(replayWorker){replayWorker.terminate();replayWorker=null;}}
+ function cancelFollow(){if(followWorker){followWorker.terminate();followWorker=null;}if(follow?.stage)disposeGeo(follow.stage.g);follow=null;}
  function cancelYard(){
-  cancelReplay();
+  cancelFollow();cancelReplay();
   if(pending?.predicted)forecastMissed++;
   if(pending?.future){visualRecheck=-1;recheck=-1;}
   else if(pending)workerDiscarded++;
@@ -1101,7 +1103,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   cancelReplay();
   try{
    if(!yardWorker){
-    yardWorker=new Worker(new URL('./yard-worker.js?v=performance6',import.meta.url),{type:'module'});
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance7',import.meta.url),{type:'module'});
     yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);if(pending.future){forecastDisabled=true;cancelYard();return;}disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
     yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);if(pending?.future){forecastDisabled=true;cancelYard();}else disableWorker();};
    }
@@ -1111,6 +1113,25 @@ export function createWorld({scene,THREE,sim,renderer=null}){
    return true;
   }catch(e){console.warn('Yard worker setup:',e);if(future){forecastDisabled=true;cancelYard();}else disableWorker();return false;}
  }
+ // A pair is speculative until each real transition independently passes
+ // the same complete state and resident chunk checks. Only one compiler
+ // runs at a time; the second may reuse chunks from the first artifact.
+ function beginFollow(){
+  if(!follow||follow.started||!readyArtifact||!stagedYard?.warmed||!pending?.future)return;
+  if(!readyArtifact.artifact.chunks){cancelFollow();return;}
+  const q=follow; q.started=true;
+  try{
+   const worker=new Worker(new URL('./yard-worker.js?v=performance7',import.meta.url),{type:'module'});followWorker=worker;
+   worker.onmessage=({data})=>{
+    if(follow!==q||data.epoch!==q.epoch||followWorker!==worker)return;
+    worker.terminate();followWorker=null;
+    if(data.error){cancelFollow();return;}
+    q.artifact=data;
+   };
+   worker.onerror=e=>{e.preventDefault();if(follow===q)cancelFollow();};
+   worker.postMessage({epoch:q.epoch,state:q.state,...pending.config,fullCoast:true,operational:q.operational,fixtures:q.fixtures,previous:readyArtifact.artifact.chunks.map(c=>[c.id,c.hash]).filter(([,hash])=>hash)});
+  }catch{cancelFollow();}
+ }
  function forecastAllowed(S,interactive){
   return interactive&&S.v1Auto&&!S.ended&&!workerDisabled&&!forecastDisabled&&typeof Worker!=='undefined'&&
    (typeof navigator==='undefined'||((navigator.hardwareConcurrency??4)>=4&&(navigator.deviceMemory??4)>=4));
@@ -1119,8 +1140,8 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(!forecastAllowed(S,interactive)||pending||replayBusy||S.age<nextForecast)return;
   nextForecast=S.age+1.7;
   try{
-   const worker=replayWorker??new Worker(new URL('./forecast-worker.js?v=performance6',import.meta.url));replayWorker=worker;replayBusy=true;replayDeadline=performance.now()+3000;
-   const original=S,tk=topologySignature(S);
+   const worker=replayWorker??new Worker(new URL('./forecast-worker.js?v=performance7',import.meta.url));replayWorker=worker;replayBusy=true;replayDeadline=performance.now()+3000;
+   const original=S,tk=topologySignature(S),pair=coarse&&(navigator.deviceMemory??8)>=8;
    worker.onmessage=({data})=>{
     if(replayWorker!==worker||!replayBusy)return;replayBusy=false;
     if(data.error){console.warn('Yard forecast unavailable:',data.error);forecastDisabled=true;cancelReplay();return;}
@@ -1131,9 +1152,12 @@ export function createWorld({scene,THREE,sim,renderer=null}){
     if(t===tk)return;
     forecastStarted++;
     requestYard(original,signature(data.state),visualSignature(data.state),t,false,data);
+    if(pending?.future&&data.follow&&data.follow.state.age>data.state.age&&pair){
+     follow={...data.follow,epoch:pending.epoch,config:pending.config,originTk:t,created:performance.now()};
+    }
    };
    worker.onerror=e=>{if(replayWorker===worker){e.preventDefault();console.warn('Yard forecast unavailable:',e.message);forecastDisabled=true;cancelReplay();}};
-   worker.postMessage({state:S,steps:160});
+   worker.postMessage({state:S,steps:pair?240:160,follow:pair});
   }catch{forecastDisabled=true;cancelReplay();}
  }
  function update(dt,time,interactive=false){
@@ -1181,8 +1205,18 @@ export function createWorld({scene,THREE,sim,renderer=null}){
    // No future topology, support, weather, or fixture is installed here.
    if(readyArtifact){
     try{
-     if(!pending.warmStarted){pending.warmStarted=true;beginStage(readyArtifact.artifact);}
+     if(!pending.warmStarted){pending.warmStarted=true;stagedYard=beginStage(readyArtifact.artifact);}
      if(stagedYard&&!stagedYard.warmed)stagedYard.warmed=warmStep();
+     else if(stagedYard?.warmed&&follow){
+      beginFollow();
+      // Bound staged new vertex attributes; compiler heaps, CPU
+      // metadata and resident GPU buffers are separate costs.
+      if(follow?.artifact&&!follow.stage){
+       follow.stage=beginStage(follow.artifact.artifact,112*1024*1024-stagedYard.totalBytes);
+       if(!follow.stage)cancelFollow();
+      }
+      if(follow?.stage&&!follow.stage.warmed)follow.stage.warmed=warmStep(follow.stage);
+     }
     }catch{forecastDisabled=true;cancelYard();}
    }
    if(pending&&performance.now()-pending.start>30000)cancelYard();
@@ -1201,7 +1235,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
     // Stage the incoming GL buffers over ordinary rendered frames. The
     // state/epoch check above is repeated before every chunk and commit.
     let complete=true;
-    if(!pending.warmStarted){pending.warmStarted=true;beginStage(readyArtifact.artifact);}
+    if(!pending.warmStarted){pending.warmStarted=true;stagedYard=beginStage(readyArtifact.artifact);}
     if(stagedYard){
      try{if(stagedYard.warmed)complete=true;else{stagedYard.warmed=warmStep();complete=false;}}catch(error){console.warn('Yard upload staging unavailable:',error);complete=true;}
     }
@@ -1210,8 +1244,13 @@ export function createWorld({scene,THREE,sim,renderer=null}){
      workerMs=readyArtifact.compileMs;installYard(S,readyArtifact.artifact,prepared);visualKey=pending.vk;staticKey=pending.sk;topologyKey=tk;
      if(pending.critical){criticalSwaps++;barrierMs=performance.now()-pending.start;}
      if(pending.predicted){forecastHits++;if(pending.preparedAtEvent)forecastReady++;}
-     pending=null;readyArtifact=null;workerSwaps++;discardStreak=0;
+     const committed=pending;pending=null;readyArtifact=null;workerSwaps++;discardStreak=0;
      yardWorker?.terminate();yardWorker=null;
+     if(committed.predicted&&follow?.stage?.warmed&&follow.originTk===tk&&follow.state.age>S.age&&sameValue(follow.config,yardConfig())){
+      const q=follow;follow=null;
+      pending={epoch:q.epoch,snapshot:q.state,sk:signature(q.state),vk:visualSignature(q.state),tk:topologySignature(q.state),critical:false,state:S,start:q.created,future:true,predicted:true,originTk:tk,op:q.operational,lamps:q.fixtures,config:q.config,warmStarted:true};
+      readyArtifact=q.artifact;stagedYard=q.stage;forecastStarted++;
+     }else cancelFollow();
     }
    }
   }else if(pending&&performance.now()-pending.start>30000){disableWorker();}
