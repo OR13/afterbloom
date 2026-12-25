@@ -1,4 +1,4 @@
-import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=cladding1';
+import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=discard1';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';

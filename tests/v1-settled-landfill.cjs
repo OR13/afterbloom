@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const row=await p.evaluate(async seed=>{
    const a=afterbloomV1;a.reset(seed);a.step(.025);
    const s=a.sim.state,cells=new Map(s.land.map(c=>[c.x+','+c.y,c])),art=s.art?.seed??0,
-    {terrainTile,createLandfillSeating}=await import(new URL('src/terrain.js?v=cladding1',location.href)),
+    {terrainTile,createLandfillSeating}=await import(new URL('src/terrain.js?v=discard1',location.href)),
     seat=createLandfillSeating(cells,art),before=JSON.stringify(s),count={};
    const noOp={tri(){},poly(){},rod(){}};
    for(const c of s.land)terrainTile(noOp,c,cells,art,{state:s,seating:seat,trash(){},weeds(){}});
@@ -23,7 +23,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    }
    return {seed,contacts:contacts.length,maxGap,buried,count,found,wanted,unchanged:JSON.stringify(s)===before,gl:a.renderer.getContext().getError()};
   },seed);console.log(row);
-  assert.ok(row.contacts>100&&row.maxGap<=1e-8&&row.buried===0&&row.count[1]>0&&row.count[2]>0);
+  assert.ok(row.contacts>100&&row.maxGap<=1e-8&&row.buried===0&&row.count[1]>0&&row.count[2]>0&&row.count[16]>0&&row.count[17]>0);
   assert.ok(row.found===row.wanted&&row.unchanged&&row.gl===0);assert.deepEqual(errors,[]);await p.close();
  }
  console.log('PASS actual rendered terrain has all cross-cell settled rigid meshes; same state and stock');

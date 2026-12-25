@@ -941,6 +941,81 @@ export function scrapObject(B,x,y,z,r,size=1,type=0,burn=0,tilt=0,yaw=null,surfa
   rod(coil.at(-1),[.29,.028,.30],.025,'#2e3430',4,'detail');rod([.29,.028,.30],[.32,.028,.34],.047,'#786753',5);
  }else if(type===14){ // waterlogged wide collapsed rubbish sack
   bag(true);
+ }else if(type===16){ // Decorative discarded volute on a bent skid; no recoverable load.
+  // Axis is upright on the heap, so the open inlet reads from chase view.
+  // This stays inside the type-0 case envelope even at its original tilt.
+  // The caller's RNG draws remain identical to the replaced CRT.
+  const n=12,center=[-.015,0,-.025],A=burn>.45?'#49463f':oxide,C=burn>.45?'#493d33':'#777a70',rim='#8f8170',rust='#805639';
+  const ring=(r,h,spiral=0)=>Array.from({length:n},(_,i)=>{
+   const t=i*TAU/n,f=1+spiral*i/(n-1);
+   return [center[0]+Math.cos(t)*r*f,h,center[2]+Math.sin(t)*r*f];
+  });
+  // The cast spiral grows toward the tangential neck. The eye is not
+  // a black decal: a finite wall, stepped flange and recessed bottom.
+  const L=ring(.172,.040,.13),S=ring(.192,.084,.12),U=ring(.180,.148,.10),
+   F=ring(.156,.183),I=ring(.114,.183),J=ring(.100,.104),K=ring(.090,.069);
+  const quad=(a,b,c,d,col)=>B.poly('scrapmetal',[a,b,c,d].map(P),col);
+  for(let i=0;i<n;i++){const j=(i+1)%n;
+   quad(L[i],S[i],S[j],L[j],i%4===0?oxide:A);
+   quad(S[i],U[i],U[j],S[j],i%3===0?C:A);
+   quad(U[i],F[i],F[j],U[j],C);
+   quad(F[i],I[i],I[j],F[j],i%3===0?rust:rim);
+   quad(I[i],J[i],J[j],I[j],dark);
+   quad(J[i],K[i],K[j],J[j],black);
+   B.tri('scrapmetal',P(K[j]),P(K[i]),P([center[0],.069,center[2]]),'#332f2a');
+   B.tri('scrapmetal',P(L[i]),P(L[j]),P([center[0],.040,center[2]]),A);
+   if(i%2===0){const t=i*TAU/n,X=center[0]+Math.cos(t)*.137,Z=center[2]+Math.sin(t)*.137;
+    rod([X,.184,Z],[X,.197,Z],.013,i%4===0?rust:trim,6,'scrapmetal');}
+  }
+  // Fractured impeller still has a small shaft and two bent remnants.
+  rod([center[0],.071,center[2]],[center[0],.118,center[2]],.028,oxide,8,'scrapmetal');
+  for(const t of [1.2,4.4]){const u=Math.cos(t),v=Math.sin(t);
+   B.poly('scrapmetal',[[center[0]+u*.025,.089,center[2]+v*.025],[center[0]+u*.083,.091,center[2]+v*.083],
+    [center[0]+u*.077-v*.018,.133,center[2]+v*.077+u*.018],[center[0]+u*.031,.110,center[2]+v*.031]].map(P),rust);}
+  // Cut-off tangential discharge: dark open end recessed inside collar.
+  const tubeRing=(u,r)=>Array.from({length:10},(_,i)=>{const t=TAU*i/10;return [u,.108+Math.cos(t)*r,-.125+Math.sin(t)*r];});
+  const a0=tubeRing(.114,.058),a1=tubeRing(.219,.058),a2=tubeRing(.219,.069),a3=tubeRing(.251,.069),
+    a4=tubeRing(.251,.044),a5=tubeRing(.193,.044);
+  for(let i=0;i<10;i++){const j=(i+1)%10;
+   for(const [from,to,col] of [[a0,a1,A],[a1,a2,rust],[a2,a3,C],[a3,a4,rim],[a4,a5,dark]])quad(from[i],from[j],to[j],to[i],col);
+   B.tri('scrapmetal',P(a5[i]),P(a5[j]),P([.193,.108,-.125]),black);
+   B.tri('scrapmetal',P(a0[j]),P(a0[i]),P([.114,.108,-.125]),A);
+  }
+  // Thin battered feet, close to the old CRT's contact plane and lower
+  // case. Tiny rust marks follow mounting hardware rather than random dots.
+  for(const v of [-.17,.10]){box(-.25,.013,v,.49,.025,.042,oxide,'scrapmetal');
+   box(-.22,.037,v+.003,.10,.030,.038,rust,'scrapmetal');}
+  for(const u of [-.205,.15])box(u,.018,-.18,.042,.027,.33,A,'scrapmetal');
+ }else if(type===17){ // Abandoned electric motor; no attached wiring or active facility.
+  // Old vent-cassette envelope, with a real broken shaft, flanged
+  // motor body, individual cooling ribs, and bent mounting feet.
+  const body=oxide,cap=burn>.45?'#51443a':'#6c7168',rust='#805d40';
+  rod([-.195,.146,0],[.18,.146,0],.118,body,12,'scrapmetal');
+  rod([-.224,.146,0],[-.195,.146,0],.126,cap,12,'scrapmetal');
+  rod([.18,.146,0],[.220,.146,0],.127,cap,12,'scrapmetal');
+  for(let i=0;i<10;i++){
+   const a=TAU*i/10,Y=.146+Math.cos(a)*.119,Z=Math.sin(a)*.119;
+   const q=[-.172,Y,Z],v=[.161,Y,Z];
+   rod(q,v,.013,i%3===0?rust:cap,4,'scrapmetal');
+  }
+  // Broken end shield and exposed shaft/coupling.
+  rod([.220,.146,0],[.236,.146,0],.068,dark,9,'scrapmetal');
+  rod([.235,.146,0],[.279,.149,-.006],.034,rust,8,'scrapmetal');
+  rod([-.225,.146,0],[-.244,.146,0],.084,dark,10,'scrapmetal');
+  for(let i=0;i<8;i++){
+   const a=TAU*i/8,Y=.146+Math.cos(a)*.097,Z=Math.sin(a)*.097;
+   rod([-.244,Y,Z],[-.250,Y,Z],.011,rust,5,'scrapmetal');
+  }
+  // Empty terminal case, missing cover and short snapped wires.
+  box(-.06,.243,-.063,.145,.039,.126,cap,'scrapmetal');
+  box(-.055,.282,-.062,.135,.012,.019,rust,'scrapmetal');
+  box(-.055,.282,.042,.135,.012,.019,cap,'scrapmetal');
+  box(-.055,.282,-.042,.017,.012,.085,cap,'scrapmetal');
+  box(.062,.282,-.042,.017,.012,.085,cap,'scrapmetal');
+  rod([-.022,.282,-.006],[.014,.304,.036],.008,rubber,4,'detail');
+  rod([.040,.282,.006],[.057,.295,.042],.008,rust,4,'detail');
+  for(const v of [-.15,.105]){box(-.23,.014,v,.46,.035,.045,cap,'scrapmetal');
+   for(const u of [-.16,.10])box(u,.049,v+.005,.062,.036,.035,rust,'scrapmetal');}
  }else { // snapped tubular frame, flanges & loose cabling
   for(let j=0;j<3;j++){const z=-.23+j*.21;rod([-.37,.10,z],[.29,.13,z+.04],.047,oxide,7);rod([.29,.13,z+.04],[.315,.13,z+.04],.061,trim,8);}
   rod([-.28,.08,-.26],[-.23,.18,.23],.035,trim,5);rod([.14,.06,-.23],[.21,.115,.27],.027,dark,5);
@@ -1181,7 +1256,11 @@ function drawBuildingBanks(B,c,cells,seed,shelters,support){
     [1.10,1.58,.52,.96,8,.09],[1.48,1.53,.48,1.05,4,.48]
   ];
   for(const [along,normal,h,sz,type,tilt] of group){const p=P(along,normal,h);if(!safe(p))continue;
-    scrapObject(B,...p,rr,sz*(.86+rr()*.17),type,.26+rr()*.12,tilt*(rr()<.5?-1:1),face+(rr()-.5)*.50);
+    // Vary the existing repair banks with disused pump and motor castings
+    // in the same checked footprints, leaving the other scrap undisturbed.
+    const repair=[0,1,7,13].includes(c.t),variant=H(c.x*4+side,c.y*4+j,seed+51901);
+    const kind=repair&&type===0&&(j===0||variant<.36)?16:repair&&type===6&&variant>.38?17:type;
+    scrapObject(B,...p,rr,sz*(.86+rr()*.17),kind,.26+rr()*.12,tilt*(rr()<.5?-1:1),face+(rr()-.5)*.50);
   }
   // Layered lower aprons at the foot of the junk bank, with snapped wire,
   // crushed canisters and flattened sheets across the actual terrain.
@@ -1673,7 +1752,9 @@ export function terrainTile(B,c,cells,seed,{trash,weeds,state,seating}={}){
      // or recoverable inventory.
      seating.defer((B,surface)=>{
       const y=surface(u,v)-.084;
-      return settleHeapScrap(B,u,y,v,R,sz,type,burn,tilt,surface,angle,true);
+      const variant=H(Math.round(u*71),Math.round(v*71),seed+51929);
+      const kind=type===0&&variant<.44?16:type===6&&variant<.59?17:type;
+      return settleHeapScrap(B,u,y,v,R,sz,kind,burn,tilt,surface,angle,true);
      });
     }else scrapObject(B,u,y-(big?.084:.023),v,R,sz,type,burn,tilt,angle,heightAt);
   }

@@ -1480,3 +1480,52 @@ simulation changes; v0 byte-identical.
 Matched day/storm/night AUTO views at 1200/390/320 had no page/GL
 errors and retained the existing island silhouette, fog and coastline;
 the patch is intended for visible robot-level inspection.
+
+### Discarded machinery / discard1 (2026-12-24)
+
+A Kimi K3.1 Pro Cloud actual-image and source review via the existing
+Ollama/OpenCode ACP plan session identified repeated case silhouettes.
+A first bank-only pump replacement was mostly hidden at normal view.
+The final candidate introduces recessed, flanged volute castings and
+abandoned finned electric motors (with broken shafts, terminal boxes
+and feet) in some existing occupied-corner scrap banks and in selected
+settled decorative large landfill pieces. The volute shape is informed by
+[KSB's pump lexicon](https://www.ksb.com/en-global/centrifugal-pump-lexicon/article/volute-casing-pump-1117514);
+this is not a functioning utility or new salvage item. No extra
+placement RNG calls, no additional inventory or collision objects,
+no changes to routes, shelters, terrain, weather or simulation.
+The old CRT and cassette shapes remain elsewhere.
+
+216 deterministic seating fixtures across six seeds, two heat states,
+three tilts and three yaw angles passed; input RNG tail matches replaced
+objects. Finite nondegenerate triangles, positive closed outward casing
+and discharge shells, old local envelopes with 1.5 cm tolerance, and
+positive exposed extent on sloping support were checked. Maximum observed
+local Y 0.3133 and sampled radial extent 0.3226 at unit scale.
+Actual four-seed rendered contact parity: 274/302/382/329 settled rigid
+props, including 17/16/18/26 pumps and 10/25/29/13 motors respectively;
+36,807 / 39,698 / 50,203 / 44,544 expected triangles matched. No fully
+buried rigid props or positive minimum contact gaps, unchanged state
+and stock in test. Actual orbit captures at 1200/390/320 in calm, storm
+and night had no page or WebGL errors. Additional 4.8m normal near
+captures used no asset-only staging or post-processing edits.
+
+Two blind order-swapped image comparisons (actual seed 777 daylight
+desktop and mobile, seed 19 storm desktop, fixed camera and seed) both
+preferred the candidate (B then A). The reviewer cited the open bolted
+flanges, cooling ribs, dark end housings and feet among existing weeds
+and rubble while preserving visible access; no serious candidate
+defects. A foundation-only swap was too subtle; the mix of two
+procedural discarded machinery forms is better at real play scale.
+Included Ollama allowance read 262.06704 before and 261.99996 after;
+shared allowance delta $0.06708, not exclusive project metering.
+
+All 37 existing gates passed, plus the new discarded-machinery test:
+pure terrain/geometry/rock/coast/landfill/wetland/scrap, real sea and
+weather, 18 roles, seven physical haul routes including mobile, shelter
+identity and entry/exit, worn tracks, work/play, AUTO zoom, context,
+30-minute evolution, root versioning and v0 smoke. v0 byte-identical.
+Host Chrome performance on matched 1200/390/320 viewports: 181 callbacks
+per 3 seconds and p95 16.7–16.8 ms for both builds. Three seed rebuilds
+per viewport: 1.42–1.78 s prior, 1.43–1.79 s candidate. Physical handset
+performance remains untested.
