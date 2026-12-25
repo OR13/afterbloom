@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=discard1";
-import {createAtmosphere} from "./weather.js?v=discard1";
+import {createWorld} from "./world.js?v=performance1";
+import {createAtmosphere} from "./weather.js?v=performance1";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -250,7 +250,7 @@ function animate(ms){
   accum=Math.min(.10,accum+dt);
   while(accum>=.025){sim.update(.025);accum-=.025;}
   const S=sim.state;
-  world.update(dt,S.age);viewCamera(dt);atmosphere.update(dt,S.age);atmosphere.render();
+  world.update(dt,S.age,true);viewCamera(dt);atmosphere.update(dt,S.age);atmosphere.render();
   if(ms-lastUI>100){refreshUI();lastUI=ms;}
   if(S.age-lastSave>3){sim.save();lastSave=S.age;}
 }

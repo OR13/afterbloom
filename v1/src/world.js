@@ -1,4 +1,4 @@
-import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight} from './terrain.js?v=discard1';
+import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance1';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -94,8 +94,20 @@ function makeBatches(THREE,materials,colorCache){
   const base=[],cap=[];for(let i=0;i<segments;i++){const off=add(mul(n,Math.cos(TAU*i/segments)),mul(v,Math.sin(TAU*i/segments)));base.push(add(a,mul(off,r)));cap.push(add(b,mul(off,r2)));}for(let i=0;i<segments;i++){let j=(i+1)%segments;poly(k,[base[i],base[j],cap[j],cap[i]],c);}if(segments>3){poly(k,cap,c);poly(k,[...base].reverse(),c);}
  }
  function cord(k,a,b,depth,r,c){let p=a;for(let i=1;i<=9;i++){const u=i/9,q=a.map((v,j)=>mix(v,b[j],u));q[1]-=depth*4*u*(1-u);rod(k,p,q,r,c,3);p=q;}}
- function finish(name){const group=new THREE.Group();group.name=name;for(const [k,b] of buckets){const geo=new THREE.BufferGeometry();for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.Float32BufferAttribute(b[key],stride));geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='fabric'||k==='scrapmetal'||k==='soil'||k==='landfill';mesh.receiveShadow=true;group.add(mesh);}return group;}
- return {tri,poly,box,rod,cord,finish};
+ function finishData(){return [...buckets].map(([k,b])=>({k,p:new Float32Array(b.p),n:new Float32Array(b.n),c:new Float32Array(b.c),uv:new Float32Array(b.uv)}));}
+ function finish(name){return meshBatches(THREE,materials,name,finishData());}
+ return {tri,poly,box,rod,cord,finish,finishData};
+}
+function meshBatches(THREE,materials,name,batches){
+ const group=new THREE.Group();group.name=name;
+ for(const {k,...b} of batches){
+  const geo=new THREE.BufferGeometry();
+  for(const [attr,key,stride] of [['position','p',3],['normal','n',3],['color','c',3],['uv','uv',2]])geo.setAttribute(attr,new THREE.BufferAttribute(b[key],stride));
+  if(b.box)geo.boundingBox=new THREE.Box3(new THREE.Vector3(...b.box[0]),new THREE.Vector3(...b.box[1]));
+  if(b.sphere)geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(...b.sphere[0]),b.sphere[1]);else geo.computeBoundingSphere();const mesh=new THREE.Mesh(geo,materials[k]);mesh.name=name+' '+k;
+  mesh.castShadow=k==='metal'||k==='rock'||k==='detail'||k==='fabric'||k==='scrapmetal'||k==='soil'||k==='landfill';mesh.receiveShadow=true;group.add(mesh);
+ }
+ return group;
 }
 function signAtlas(THREE){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;const q=canvas.getContext('2d'),names=['SORTING WORKS','BOILER HOUSE','DERRICK','WINCH 04','SLAG WORKS','SIGNAL MILL','DORMITORY','CONTROL','SHREDDER','ACID BATH','GLASS WORKS','ALLOY WORKS','CIRCUIT PRESS','TIDE STATION','WIND WORKS','SOLAR FIELD','WAVE MOTOR','SUPPLY YARD'];
  names.forEach((v,i)=>{const x=(i%2)*256,y=(i>>1)*52;q.fillStyle='#243330';q.fillRect(x,y,256,50);q.fillStyle='#737667';q.fillRect(x+3,y+3,250,2);q.fillRect(x+3,y+45,250,2);q.fillStyle='#ada989';q.font='bold 23px monospace';q.fillText(v,x+10,y+28,204);q.fillStyle='#a9754d';q.font='bold 12px monospace';q.fillText('AB / COASTAL WORKS   '+String(i+1).padStart(2,'0'),x+11,y+41);for(let j=0;j<72;j++){q.fillStyle=j%4?'rgba(22,21,18,.35)':'rgba(143,79,42,.7)';q.fillRect(x+hash(j,i,80)*254,y+hash(j,i,4)*47,1+hash(j,i,18)*9,1);}for(const b of [x+5,x+249])for(const t of [y+6,y+42]){q.fillStyle='#33312c';q.fillRect(b,t,3,3);}});
@@ -612,6 +624,24 @@ function smallMachines(THREE,mats,cache,kind,seed=0){
  }
  return mesh;
 }
+// The deterministic static geometry compiler has no renderer dependency.
+export function compileYard(S,sim,cache=new Map()){
+  const B=makeBatches(null,null,cache),cells=new Map(S.land.map(c=>[c.x+','+c.y,c])),seed=S.art?.seed??0,masts=[],seating=createLandfillSeating(cells,seed);
+  const fixtures=[],stacks=[],rotors=[],buildingMeta=[];
+  for(const c of S.land){
+   terrainTile(B,c,cells,seed,{trash,weeds,state:S,seating});const level=foundationHeight(c,cells,seed),b=architecture(B,c,sim,seed,fixtures,stacks,rotors,level);
+   if(b){buildingMeta.push({x:c.x,y:c.y,t:c.t,stage:wearStage(c.health??1),level,top:b.h});if(b.anchor)masts.push(b);}
+  }
+  seating.flush(B);
+  // Each span terminates at a real building bracket. Limit span and degree to preserve routes and readable sky.
+  const ends=new Map();for(const b of masts.slice(1)){const near=masts.filter(e=>e!==b&&Math.hypot(e.x-b.x,e.z-b.z)<11&&Math.hypot(e.x-b.x,e.z-b.z)>3&&(ends.get(e)||0)<2&&masts.indexOf(e)<masts.indexOf(b)).sort((e,f)=>Math.hypot(e.x-b.x,e.z-b.z)-Math.hypot(f.x-b.x,f.z-b.z))[0];if(!near)continue;
+   const a=b.anchor,e=near.anchor;if(Math.min(a[1],e[1])<2.3)continue;
+   // A free span never passes through a third building or reaches the yard.
+   let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if((tile?.t>=0&&tile!==b.c&&tile!==near.c)||mix(a[1],e[1],f)-.38*4*f*(1-f)<sampleTerrainHeight(xx,zz,cells,seed)+1.25){clear=false;break;}}
+   if(!clear)continue;
+   B.cord('detail',a,e,.38,.021,'#303936');ends.set(near,(ends.get(near)||0)+1);}
+  return {batches:B.finishData(),cells,seed,fixtures,stacks,rotors,buildingMeta};
+}
 export function createWorld({scene,THREE,sim}){
  const root=new THREE.Group(),moving=new THREE.Group();root.name='Afterbloom / live salvage colony';root.add(moving);scene.add(root);
  // A real sky fill, a raking sun, and the unit's own forward inspection lamp.
@@ -700,12 +730,14 @@ export function createWorld({scene,THREE,sim}){
  mats.bulb=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,color:0xffe6b6,toneMapped:true});
  mats.optic=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,vertexColors:true,toneMapped:false});
  const chart=signAtlas(THREE);mats.sign=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,map:chart,roughness:.79,metalness:.18});
- let terrainCells=new Map(),terrainSeed=0;const surfaceHeight=(x,z)=>sampleCrawlerHeight(x,z,terrainCells,terrainSeed);
- let fixed=null,staticKey=null,visualKey=null,visualRecheck=-1,worldState=null,recheck=-1,clock=0,fixtures=[],stacks=[],rotors=[],rotorMeshes=[],buildingMeta=[];
+ let terrainCells=new Map(),terrainSeed=0,terrainSupport=null;
+ const surfaceHeight=(x,z)=>terrainSupport?terrainSupport.crawler(x,z):sampleCrawlerHeight(x,z,terrainCells,terrainSeed);
+ const terrainHeight=(x,z)=>terrainSupport?terrainSupport.terrain(x,z):sampleTerrainHeight(x,z,terrainCells,terrainSeed);
+ let fixed=null,staticKey=null,topologyKey=null,visualKey=null,visualRecheck=-1,worldState=null,recheck=-1,clock=0,fixtures=[],stacks=[],rotors=[],rotorMeshes=[],buildingMeta=[];
  const cacheMesh=new Map(),actors=new Map(),cargo=new Map(),carried=new Map(),assembly=new Map(),beacons=[];
  // Anatomical, articulated animals render persistent simulation IDs, independent
  // of resource production and using batched Three.js instancing.
- const ecology=createEcologyView({THREE,parent:moving,sim,surfaceHeight,groundHeight:(x,z)=>sampleTerrainHeight(x,z,terrainCells,terrainSeed)});
+ const ecology=createEcologyView({THREE,parent:moving,sim,surfaceHeight,groundHeight:terrainHeight});
  function prefab(k,seed=0){const key=k+':'+seed;if(!cacheMesh.has(key))cacheMesh.set(key,smallMachines(THREE,mats,cache,k,seed));return cacheMesh.get(key).clone();}
  // A bounded slot pool. Physical fixtures keep their identity across player
  // motion, day/night, and static mesh refreshes. Failed lamps fade in place;
@@ -715,7 +747,7 @@ export function createWorld({scene,THREE,sim}){
    const l=new THREE.SpotLight(0xffc594,0,4.8,.82,.72,2);l.name='Practical maintenance lamp '+i;l.userData.practicalLamp=true;
    beacons.push(l);moving.add(l,l.target);
  }
- const fireView=createFireView({THREE,parent:moving,sim,surfaceHeight,terrainHeight:(x,z)=>sampleTerrainHeight(x,z,terrainCells,terrainSeed),getCargoPosition:d=>cargo.get(d.uid??d)?.position});
+ const fireView=createFireView({THREE,parent:moving,sim,surfaceHeight,terrainHeight,getCargoPosition:d=>cargo.get(d.uid??d)?.position});
  const maxHaze=95,particles=new Float32Array(maxHaze*3),psize=new Float32Array(maxHaze),tint=new Float32Array(maxHaze*3),aOpacity=new Float32Array(maxHaze);
  const pgeo=new THREE.BufferGeometry();for(const [k,b,n] of [['position',particles,3],['radius',psize,1],['shade',tint,3],['strength',aOpacity,1]])pgeo.setAttribute(k,new THREE.BufferAttribute(b,n).setUsage(THREE.DynamicDrawUsage));
  const smokeMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{tick:{value:0}},vertexShader:`attribute float radius;attribute float strength;attribute vec3 shade;varying vec3 vc;varying float a;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(radius*310./max(1.,-mv.z),1.,110.);vc=shade;a=strength;}`,
@@ -770,7 +802,7 @@ export function createWorld({scene,THREE,sim}){
  function groundAt(x,z){
    // Off-grid shelves are real collision surfaces for cargo/cables, but
    // not new robot-traversable tiles. Avoid treating outside-map 0 as land.
-   const cx=Math.round(x/T),cz=Math.round(z/T),shelf=sampleApronHeight(x,z,terrainCells,terrainSeed);
+   const cx=Math.round(x/T),cz=Math.round(z/T),shelf=terrainSupport?terrainSupport.apron(x,z):sampleApronHeight(x,z,terrainCells,terrainSeed);
    const nominal=terrainCells.has(cx+','+cz)?surfaceHeight(x,z):-Infinity;
    return Math.max(nominal,shelf??-Infinity);
  }
@@ -829,33 +861,83 @@ export function createWorld({scene,THREE,sim}){
  const disposeGeo=g=>g?.traverse(o=>{if(o.geometry)o.geometry.dispose();});
  const pileCount=c=>c.pile?1+(c.pile.more?.length||0):0;
  const signature=S=>[(S.art?.seed??0),...S.land.map(c=>[c.x,c.y,c.t,c.look?.seed??0,!!c.site,!!c.wrecked,!!c.salvaged,pileCount(c),c.pile?[c.pile,...(c.pile.more||[])].map(q=>q.uid??q.shape??0).join(':'):'',!!c.road,!!(c.integrity<=0),wearStage(c.health??1),!!(c.powerLine>.02),!!(c.pipeLine>.02)].join(',')),...(S.scrap||[]).map(q=>[q.uid,q.x,q.y,q.sourceId].join(',')),...(S.wildlifeShelters||[]).map(q=>q.id).sort(),...S.bots.filter(b=>(b.health??1)<=0).map(b=>[b.unitId,!!b.salvaged].join(','))].join(';');
+ // Geometry changes affecting accessible land, occupied foundations or
+ // actual walkability must be installed synchronously; cosmetic wear and
+ // removing one fragment from a still-occupied pile can compile off-thread.
+ const topologySignature=S=>[S.art?.seed??0,...S.land.map(c=>[c.x,c.y,c.t,!!c.site,!!c.pile,c.born!==undefined,!!(c.integrity<=0),!!(c.health<=0),!!sim.isWalkable(c)].join(','))].join(';');
  const visualSignature=S=>S.land.map(c=>[Math.floor((c.weeds||0)*5),Math.floor((c.contamination||0)*4),Math.floor((c.integrity??1)*5),Math.floor((c.fire||0)*5),!!c.fireCollapsedAt,Math.floor((c.health??1)*5),c.pile?[c.pile,...(c.pile.more||[])].map(q=>Math.floor((q.fuel??1)*4)).join(':'):'',Math.floor((c.powerLine||0)*5),Math.floor((c.pipeLine||0)*5),...(c.trail||[]).map(v=>Math.floor(v*7))].join(',')).join(';');
- function rebuild(S){
-  const B=makeBatches(THREE,mats,cache),cells=new Map(S.land.map(c=>[c.x+','+c.y,c])),seed=S.art?.seed??0,masts=[],seating=createLandfillSeating(cells,seed);
-  fixtures=[];stacks=[];rotors=[];buildingMeta=[];
-  for(const c of S.land){
-   terrainTile(B,c,cells,seed,{trash,weeds,state:S,seating});const level=foundationHeight(c,cells,seed),b=architecture(B,c,sim,seed,fixtures,stacks,rotors,level);
-   if(b){buildingMeta.push({x:c.x,y:c.y,t:c.t,stage:wearStage(c.health??1),level,top:b.h});if(b.anchor)masts.push(b);}
-  }
-  seating.flush(B);
-  // Each span terminates at a real building bracket. Limit span and degree to preserve routes and readable sky.
-  const ends=new Map();for(const b of masts.slice(1)){const near=masts.filter(e=>e!==b&&Math.hypot(e.x-b.x,e.z-b.z)<11&&Math.hypot(e.x-b.x,e.z-b.z)>3&&(ends.get(e)||0)<2&&masts.indexOf(e)<masts.indexOf(b)).sort((e,f)=>Math.hypot(e.x-b.x,e.z-b.z)-Math.hypot(f.x-b.x,f.z-b.z))[0];if(!near)continue;
-   const a=b.anchor,e=near.anchor;if(Math.min(a[1],e[1])<2.3)continue;
-   // A free span never passes through a third building or reaches the yard.
-   let clear=true;for(let i=1;i<12;i++){const f=i/12,xx=mix(a[0],e[0],f),zz=mix(a[2],e[2],f),tile=cells.get(Math.round(xx/T)+','+Math.round(zz/T));if((tile?.t>=0&&tile!==b.c&&tile!==near.c)||mix(a[1],e[1],f)-.38*4*f*(1-f)<sampleTerrainHeight(xx,zz,cells,seed)+1.25){clear=false;break;}}
-   if(!clear)continue;
-   B.cord('detail',a,e,.38,.021,'#303936');ends.set(near,(ends.get(near)||0)+1);}
-  const newFixed=B.finish('Yard / steel, soil and basalt');terrainCells=cells;terrainSeed=seed;fitSun(S.land,buildingMeta,newFixed);root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
+ let yardWorker=null,workerDisabled=false,epoch=0,pending=null,readyArtifact=null,workerMs=0,installMs=0,workerSwaps=0,workerDiscarded=0,discardStreak=0;
+ function installYard(S,artifact){
+  const start=performance.now();
+  const newFixed=meshBatches(THREE,mats,'Yard / steel, soil and basalt',artifact.batches);
+  const cells=artifact.cells??new Map(pending.snapshot.land.map(c=>[c.x+','+c.y,c]));
+  const live=new Map(S.land.map(c=>[c.x+','+c.y,c]));
+  fixtures=artifact.fixtures.map(f=>({...f,c:live.get(f.c.x+','+f.c.y)??f.c}));
+  stacks=artifact.stacks;rotors=artifact.rotors;buildingMeta=artifact.buildingMeta;
+  terrainSupport=artifact.support?unpackTerrainSupport(artifact.support,cells):null;
+  terrainCells=cells;terrainSeed=artifact.seed;fitSun(S.land,buildingMeta,newFixed);root.add(newFixed);if(fixed){root.remove(fixed);disposeGeo(fixed);}fixed=newFixed;
   for(const g of rotorMeshes)moving.remove(g);rotorMeshes=rotors.map(loc=>{const g=prefab('rotor');g.position.set(...loc);moving.add(g);return g;});
+  installMs=performance.now()-start;
  }
- function update(dt,time){
+ function cancelYard(){
+  if(pending)workerDiscarded++;
+  ++epoch;pending=null;readyArtifact=null;
+  if(yardWorker){yardWorker.terminate();yardWorker=null;}
+ }
+ function disableWorker(){cancelYard();workerDisabled=true;visualRecheck=-1;recheck=-1;}
+ function rebuild(S){installYard(S,compileYard(S,sim,cache));discardStreak=0;}
+ function requestYard(S,sk,vk,tk){
+  if(workerDisabled||typeof Worker==='undefined')return false;
+  // One pending snapshot. New land, occupancy changes and restart stay
+  // synchronous so walkability cannot outrun exact rendered support.
+  if(pending)return true;
+  try{
+   if(!yardWorker){
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance1',import.meta.url),{type:'module'});
+    yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);disableWorker();return;}readyArtifact=data;};
+    yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);disableWorker();};
+   }
+   const key=c=>c.x+','+c.y,snapshot=structuredClone(S),op=S.land.filter(c=>sim.operational?.(c)??true).map(key),lamps=S.land.filter(c=>sim.buildingFixtureOn?.(c)).map(key);
+   pending={epoch:++epoch,snapshot,sk,vk,tk,state:S,start:performance.now()};
+   yardWorker.postMessage({epoch,state:snapshot,coarse:matchMedia('(pointer: coarse)').matches,operational:op,fixtures:lamps});
+   return true;
+  }catch(e){console.warn('Yard worker setup:',e);disableWorker();return false;}
+ }
+ function update(dt,time,interactive=false){
   clock=Number.isFinite(time)?time:clock+(dt||0);const S=sim.state;if(!S?.land?.length)return;
   if(recheck<=clock||S!==worldState){
    if(S!==worldState){for(const g of actors.values())moving.remove(g);for(const g of cargo.values())moving.remove(g);for(const o of carried.values())moving.remove(o.g);for(const o of assembly.values())moving.remove(o.g);actors.clear();cargo.clear();carried.clear();assembly.clear();for(const [k,g] of cacheMesh){if(k.startsWith('bot:')){disposeGeo(g);cacheMesh.delete(k);}}}
-   const sk=signature(S),structure=sk!==staticKey||S!==worldState;
-   if(structure||visualRecheck<=clock){const vk=visualSignature(S);if(structure||vk!==visualKey){rebuild(S);staticKey=sk;visualKey=vk;}visualRecheck=clock+7.5;}
+   const sk=signature(S),tk=topologySignature(S),structure=sk!==staticKey,critical=tk!==topologyKey||S!==worldState;
+   if(critical){
+    cancelYard();rebuild(S);staticKey=sk;topologyKey=tk;visualKey=visualSignature(S);visualRecheck=clock+7.5;
+   }else if(structure||visualRecheck<=clock){
+    const vk=visualSignature(S);
+    if((structure||vk!==visualKey)&&(!interactive||!requestYard(S,sk,vk,tk))){cancelYard();rebuild(S);staticKey=sk;visualKey=vk;}
+    visualRecheck=clock+7.5;
+   }
    worldState=S;recheck=clock+.75;
   }
+  // Commit only in the normal update, never from a worker callback. The
+  // support maps, geometry, lighting and fixtures publish atomically.
+  if(pending&&!interactive){
+   const sk=signature(S),vk=visualSignature(S),tk=topologySignature(S);cancelYard();
+   if(vk!==visualKey||staticKey!==sk||topologyKey!==tk){rebuild(S);staticKey=sk;visualKey=vk;topologyKey=tk;visualRecheck=clock+7.5;}
+  }else if(readyArtifact&&pending){
+   const sk=signature(S),tk=topologySignature(S);
+   if(pending.state!==S||pending.tk!==tk||pending.sk!==sk){
+    // A newer change superseded this artifact. Never install stale support.
+    cancelYard();recheck=-1;
+    // Continuous noncritical churn must not indefinitely strand the old
+    // visible mesh. After three obsolete builds, synchronously catch up.
+    if(++discardStreak>=3){rebuild(S);staticKey=sk;topologyKey=tk;visualKey=visualSignature(S);visualRecheck=clock+7.5;}
+   }else{
+    workerMs=readyArtifact.compileMs;installYard(S,readyArtifact.artifact);visualKey=pending.vk;staticKey=pending.sk;topologyKey=tk;
+    pending=null;readyArtifact=null;workerSwaps++;discardStreak=0;
+    // Release the compiler's temporary mesh arrays and spatial caches on
+    // memory-constrained devices. Startup cost is outside animation frames.
+    yardWorker?.terminate();yardWorker=null;
+   }
+  }else if(pending&&performance.now()-pending.start>30000){disableWorker();}
   const b0=sim.player,px=(b0?.x||0)*T,pz=(b0?.y||0)*T;
   const daylight=clamp(((.5+.5*Math.sin((S.age||0)/240*TAU))-.13)/.74),day=daylight*daylight*(3-2*daylight),storm=clamp(S.weather?.severity||0);
   ambient.color.copy(skyNight).lerp(skyDay,day);ambient.intensity=(1.23+day*.86)*(1-.21*storm);sun.color.copy(nightTint).lerp(dayTint,day);
@@ -1016,5 +1098,5 @@ export function createWorld({scene,THREE,sim}){
   sparkGeo.setDrawRange(0,sparkCount*3);for(const a of Object.values(sparkGeo.attributes))a.needsUpdate=true;
  }
  update(0,0);
- return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
+ return {update,root,surfaceHeight,coastalSupport:groundAt,ecology,fireView,get performance(){return {pending:!!pending,workerDisabled,workerMs,installMs,workerSwaps,workerDiscarded};},get haulPhysics(){return hauls.map(h=>({...h}));},get weldingEffects(){return welding.map(w=>({...w}));},get lifecycle(){return {units:[...actors.values()].map(g=>({id:g.userData.unitId,stage:g.userData.stage,variant:g.userData.prefab,visible:g.visible})),carried:carried.size,assembly:[...assembly.values()].map(o=>o.phase),buildings:buildingMeta.map(b=>({...b}))};},get fixtures(){return fixtures;},dispose(){cancelYard();scene.remove(root);disposeGeo(fixed);ecology.dispose();fireView.dispose();for(const g of cacheMesh.values())disposeGeo(g);pgeo.dispose();ropeGeo.dispose();ropeMat.dispose();sparkGeo.dispose();sparkMat.dispose();hookGeo.dispose();eyeGeo.dispose();latchGeo.dispose();hookMat.dispose();latchMat.dispose();smokeMat.dispose();chart.dispose();for(const k of Object.values(details))for(const t of Object.values(k))t.dispose();for(const m of Object.values(mats))m.dispose();for(const l of [...beacons,torch,sun,ambient])l.dispose();}};
 }

@@ -1529,3 +1529,57 @@ Host Chrome performance on matched 1200/390/320 viewports: 181 callbacks
 per 3 seconds and p95 16.7–16.8 ms for both builds. Three seed rebuilds
 per viewport: 1.42–1.78 s prior, 1.43–1.79 s candidate. Physical handset
 performance remains untested.
+
+### V1 performance pass: static-yard compiler worker (2026-12-24)
+
+The reference is `discard1` (3fca65c). No aesthetic or simulation changes:
+the exact same compiler produces typed vertex buffers and terrain support;
+non-critical yard changes, including wear and removing individual fragments
+from a still-occupied heap, use a dedicated module worker. Rendered geometry
+and exact support install together, and obsolete results are discarded.
+Initial loading, restart, and actual topology/walkability changes remain
+synchronous for correctness; a worker failure falls back to the original
+synchronous path. This pass doesn't yet optimize GPU/shader work or those
+remaining critical structural rebuilds.
+
+Actual Chrome CDP profile, seed 19. Four 20-second real animation windows,
+after warm-up; mobile viewport 390x844, DPR 2 (renderer caps at 1.5), desktop
+1200x850. CPU throttling 4x is a host approximation, **not a phone benchmark**.
+At age 600 the evolved colony has 44 lots and 2 robots. No GL/page errors.
+
+| Condition | Worst frame gap before | Worst frame gap after | Worst world CPU before | Worst world CPU after |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh mobile viewport, host CPU | 1433.3 ms | 99.9 ms | 1373.1 ms | 6.7 ms |
+| Fresh mobile viewport, 4x CPU throttle | 5883.2 ms | 283.3 ms | 5617.7 ms | 15.2 ms |
+| Evolved mobile viewport, 4x CPU throttle | 5833.1 ms | 283.2 ms | 5596.5 ms | 14.3 ms |
+| Evolved desktop, host CPU | 1699.8 ms | 83.3 ms | 1632.2 ms | 5.0 ms |
+
+Frame p95 was already near 16.7 ms in both, so the maximum and long
+stalls are the useful measures here. This is not a higher GPU frame-rate
+claim. Worker compilation was ~1.47–1.70 seconds off the main thread;
+main-thread installation measured 0.4–1.9 ms, separate from weather updates
+and GL buffer upload. Remaining 83–283 ms gaps warrant further profiling
+(weather height-guide refresh and geometry upload). New regression
+`v1-yard-worker.cjs` compares all vertex-buffer hashes, fixture and building
+metadata and 10,176 exact crawler/coastal support samples for six cases
+(three seeds/ages on mobile and desktop). `v1-yard-async.cjs` tests atomic
+installation, stale results, reset and worker-load failure. Reproduce
+timing with `node tests/v1-frame-pacing.cjs BASELINE_URL CANDIDATE_URL`
+using separate local static servers and installed Playwright/Chrome.
+
+Frozen matched scene validation: worker-installed mobile render is byte
+identical to discard1 after the same seed-19 state update; desktop differed
+in 95 of 960,000 pixels (mean absolute channel difference 0.00083/255).
+All worker vertex attributes match the synchronous compiler byte-for-byte
+in six fixtures, as do all 61,056 paired terrain/coast support evaluations.
+The asynchronous harness verifies the previous yard remains visible until
+installation, a superseded noncritical snapshot is discarded, a newer
+snapshot installs, reset cancels pending work, and failed worker loading
+falls back safely. After three obsolete completions, a synchronous catch-up
+prevents continuous noncritical churn stranding the old yard.
+
+All 38 existing gates passed, including actual 18-role geometry, seven
+physical hauls, controls/auto zoom, shelters, 30-minute deterministic
+colony evolution, route/versioning and v0 smoke. The two new worker suites
+also passed, including three consecutive stale artifacts triggering the
+bounded catch-up. V0 remains byte-identical to a24e54e.

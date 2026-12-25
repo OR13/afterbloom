@@ -1,7 +1,9 @@
 // Metres, Y-up. Shared global lattice, so adjacent generated tiles cannot open
 // cracks during growth. Physical relief, foundations, and crawler support share
 // this exact surface, not independent visual and collision heightfields.
-const liteVisual=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
+let liteVisual=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
+// Dedicated geometry worker has no matchMedia; use the caller's existing art density.
+export function setTerrainCoarse(value){liteVisual=!!value;}
 const TILE=4, TAU=Math.PI*2, DIR=[[0,-1],[1,0],[0,1],[-1,0]];
 const mix=(a,b,t)=>a+(b-a)*t, clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 function H(x,z,s){let a=Math.imul(x|0,1597334677)^Math.imul(z|0,3812015801)^Math.imul(s|0,2798796415);a=Math.imul(a^(a>>>16),2246822507);return ((a^(a>>>13))>>>0)/4294967296;}
@@ -624,6 +626,52 @@ export function sampleCrawlerHeight(x,z,cells,seed){
    }
  }
  return h;
+}
+// Transfer exact double-precision support triangles along with their rendered
+// mesh. A tile/triangle bin never consults mutable simulation fields.
+function packSupportBins(bins){
+ const keys=[...bins.keys()],offsets=new Uint32Array(keys.length+1);
+ for(let i=0;i<keys.length;i++)offsets[i+1]=offsets[i]+bins.get(keys[i]).length*9;
+ const data=new Float64Array(offsets.at(-1));
+ for(let i=0;i<keys.length;i++){let pos=offsets[i];for(const tri of bins.get(keys[i]))for(const pt of tri)for(const v of pt)data[pos++]=v;}
+ return {keys,offsets,data};
+}
+export function packTerrainSupport(cells,seed){
+ const exact=hexMesh(cells,seed),apron=apronCache.get(cells),rocks=supportCache.get(cells);
+ return {hex:packSupportBins(exact.bins),apron:packSupportBins(apron?.seed===seed?apron.bins:new Map()),
+  rocks:rocks?.seed===seed?rocks.tiles:new Map()};
+}
+function packedHeightOf(bins,map,key,x,z){
+ const i=map.get(key);if(i===undefined)return null;
+ const a=bins.data;let h=null;
+ for(let k=bins.offsets[i];k<bins.offsets[i+1];k+=9){
+  const px=a[k],pz=a[k+2],vx=a[k+3]-px,vz=a[k+5]-pz,ux=a[k+6]-px,uz=a[k+8]-pz,den=vx*uz-vz*ux;
+  if(Math.abs(den)<1e-9)continue;
+  const X=x-px,Z=z-pz,v=(X*uz-Z*ux)/den,u=(vx*Z-vz*X)/den;
+  if(v>=-1e-7&&u>=-1e-7&&u+v<=1.0000001){const y=a[k+1]+v*(a[k+4]-a[k+1])+u*(a[k+7]-a[k+1]);h=h===null?y:Math.max(h,y);}
+ }
+ return h;
+}
+export function unpackTerrainSupport(artifact,cells){
+ const hexMap=new Map(artifact.hex.keys.map((k,i)=>[k,i])),apronMap=new Map(artifact.apron.keys.map((k,i)=>[k,i]));
+ const hex=(x,z)=>Number.isFinite(x+z)?packedHeightOf(artifact.hex,hexMap,hexKey(Math.floor(x/2),Math.floor(z/2)),x,z):null;
+ const terrain=(x,z)=>hex(x,z)??0;
+ const apron=(x,z)=>{
+  if(!Number.isFinite(x+z))return null;
+  const base=cells.has(hexKey(Math.round(x/TILE),Math.round(z/TILE)))?null:hex(x,z),rock=packedHeightOf(artifact.apron,apronMap,hexKey(Math.floor(x/APRON_BIN),Math.floor(z/APRON_BIN)),x,z);
+  return base===null?rock:rock===null?base:Math.max(base,rock);
+ };
+ const crawler=(x,z)=>{
+  let h=terrain(x,z);const cx=Math.round(x/TILE),cz=Math.round(z/TILE);
+  for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++)for(const rock of artifact.rocks.get(hexKey(i,j))||[]){
+   if(x<rock.xmin||x>rock.xmax||z<rock.zmin||z>rock.zmax)continue;
+   for(const [p,q,r] of rock.tris){const vx=q[0]-p[0],vz=q[2]-p[2],ux=r[0]-p[0],uz=r[2]-p[2],den=vx*uz-vz*ux;
+    if(Math.abs(den)<1e-9)continue;const X=x-p[0],Z=z-p[2],v=(X*uz-Z*ux)/den,u=(vx*Z-vz*X)/den;
+    if(v>=-1e-6&&u>=-1e-6&&u+v<=1.000001)h=Math.max(h,p[1]+v*(q[1]-p[1])+u*(r[1]-p[1]));
+   }
+  }return h;
+ };
+ return {terrain,apron,crawler};
 }
 // Real layered foliage rather than single floating triangles. Leaves have a
 // spine, bent tips, and folded width; shoots stay rooted while density and
