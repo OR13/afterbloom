@@ -2013,3 +2013,78 @@ All 49 local regression suites passed (the previous 48 and the
 paired-forecast integration), plus the 12 simulation checkpoint
 digests, canonical mesh/support snapshot parity and two exact
 fixed-camera PNG comparisons. V0 is unchanged.
+
+### Performance 8 — transferable rock support bins
+
+The remaining periodic frame gaps were not necessarily rendering spikes.
+A 90-second real AUTO playtest (seed 19 from age 285; Chrome on Mac,
+390×844 DPR2 cap1.5, CDP fourfold CPU throttle) traced the entire
+animation callback, long tasks, worker messages, saving and Chrome
+renderer timeline. All five >50ms frame gaps followed dedicated yard
+worker message tasks of approximately 59–66ms, including 8–14ms
+of major garbage collection within each message. The complete
+animation callback after each gap was only about 9–11ms. Saving
+took at most 1.6ms. The old rock support representation cloned
+hundreds of rocks and tens of thousands of triangles as nested arrays
+on the renderer thread, despite the vertex and other support buffers
+already being transferred.
+
+The support worker now encodes the same rock bounds and triangle
+coordinates in Float64 buffers with a tile-key lookup and Uint32
+bin offsets; each rock prefix gives its coordinate count. The rock
+order, facet order, exact doubles, bounding comparisons, interpolation,
+tolerances and maximum-height semantics are unchanged. The renderer
+samples the packed buffers directly, without reconstructing point
+objects or changing terrain, paths, robots, water or visible mesh.
+The worker transfers the two new buffers together with the existing
+support data. The bounded current generated snapshots use roughly
+1.71–2.56MB of rock buffer bytes; that is not a bound on total heap or
+GPU memory. A new test independently compares packed vs original
+unpacked authoritative crawler support at 1,108,788 samples across
+four seed/age states and both desktop and coarse rendering (including
+all rock vertices, triangle centroids and bound corners), of which
+1,029,540 were above the bare packed terrain. Zero mismatches.
+Kimi K3.1 Pro Cloud reviewed the bounds, exact ordering, transfer and
+cache keys through read-only OpenCode ACP (shared included allowance
+delta 0.03148); no concrete flaw was identified. Tests are authoritative.
+
+The same 90s instrumented paired playback observed 14 yard-worker
+message callbacks in each build: worst callback 64.9→2.7ms, average
+35.9→1.46ms. Chrome trace maximum main-thread HandlePostMessage
+66.4→3.05ms; five >50ms messages became zero. Main-thread major GC
+10→7 events, total 108.95→72.40ms, none of the candidate message tasks
+were long. rAF worst gap 66.7→33.4ms, >50ms 5→0, p95/p99 remained
+16.7–16.8ms. Long task observer 6→0. Full animation callbacks on
+new designs still reached 45.7ms (simulation alone reached 24.2ms);
+these and device-specific GPU effects remain distinct optimization targets.
+
+Separate untraced 90s real AUTO baseline/candidate, same viewport,
+start and eight actual topology events: max rAF gap 66.8→33.4ms;
+>50ms gaps 4→0; p95/p99 16.8/16.8→16.7/16.8ms.
+Movement wait 96→89ms, same end age374.925. Peak sampled heap
+893→896MB (including synthetic start); after age292 peak
+400→357MB. GC variability and actual GPU/process memory are not
+measured by sampled JS heap. No physical handset testing.
+
+Two additional independent untraced 45s paired playtests at the
+same mobile viewport and throttle:
+- Mature close-view AUTO, starting at age1931.4, same real events
+  1936.950 / 1936.975 / 1944.275: worst rAF gap 99.9→33.3ms,
+  >50ms 3→0, total movement waits 43.1→36.7ms.
+- Manual close first-person view from age600, alternating driving
+  inputs every 120 display callbacks: worst rAF gap 66.7→16.8ms,
+  >50ms 3→0, no topology event in either run.
+Both retained p95/p99 at 16.7–16.8ms, no page/GL errors. Together
+with the separate 90-second untraced run, this is three minutes
+of paired playback with no candidate frame gaps above 50ms.
+The physical Android handset is not measured; neither these
+finite sessions nor p99 demonstrate that all future frames are
+smooth. The worker protocol change should also benefit the ordinary
+critical barrier but does not eliminate the need for a full
+unpredicted compile.
+
+All 50 local regression suites passed (49 previous plus packed rock
+support); 12 exact simulation checkpoints, four canonical worker
+mesh/support/fixture snapshots and both fixed-camera rendered PNGs
+match Performance7. V0 is unchanged. Mature and manual post-warm
+sampled heap peaks were 666→606MB and 355→345MB respectively.

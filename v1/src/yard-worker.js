@@ -1,9 +1,9 @@
 // Static art is pure computation, isolated from WebGL and simulation writes.
 import * as THREE from '../vendor/three/three.module.min.js';
-import {compileYard,materialChunks,hashChunkBuffers} from './world.js?v=performance7';
-import {setTerrainCoarse,packTerrainSupport,unpackTerrainSupport} from './terrain.js?v=performance4';
+import {compileYard,materialChunks,hashChunkBuffers} from './world.js?v=performance8';
+import {setTerrainCoarse,packTerrainSupport,unpackTerrainSupport} from './terrain.js?v=performance8';
 
-import {prepareWeatherGuide} from './weather.js?v=performance4';
+import {prepareWeatherGuide} from './weather.js?v=performance8';
 
 self.onmessage=async ({data})=>{
  const {epoch,state,coarse,operational,fixtures,reduced=false,fullCoast=false,previous=[],canonical=false}=data;
@@ -21,7 +21,7 @@ self.onmessage=async ({data})=>{
    entry.sphere=[g.boundingSphere.center.toArray(),g.boundingSphere.radius];
 
   }
-  for(const bins of [support.hex,support.apron])transfers.push(bins.offsets.buffer,bins.data.buffer);
+  for(const bins of [support.hex,support.apron,support.rocks])transfers.push(bins.offsets.buffer,bins.data.buffer);
   const sampler=unpackTerrainSupport(support,a.cells);
   const pseudoWorld={
    surfaceHeight:sampler.crawler,

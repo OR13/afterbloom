@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=performance7";
-import {createAtmosphere} from "./weather.js?v=performance4";
+import {createWorld} from "./world.js?v=performance8";
+import {createAtmosphere} from "./weather.js?v=performance8";
 
 const sim=window.afterbloomSim;
 const $=id=>document.getElementById(id), viewport=$("viewport"), reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;

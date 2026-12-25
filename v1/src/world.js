@@ -1,4 +1,4 @@
-import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance4';
+import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance8';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -1103,7 +1103,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   cancelReplay();
   try{
    if(!yardWorker){
-    yardWorker=new Worker(new URL('./yard-worker.js?v=performance7',import.meta.url),{type:'module'});
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance8',import.meta.url),{type:'module'});
     yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);if(pending.future){forecastDisabled=true;cancelYard();return;}disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
     yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);if(pending?.future){forecastDisabled=true;cancelYard();}else disableWorker();};
    }
@@ -1121,7 +1121,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(!readyArtifact.artifact.chunks){cancelFollow();return;}
   const q=follow; q.started=true;
   try{
-   const worker=new Worker(new URL('./yard-worker.js?v=performance7',import.meta.url),{type:'module'});followWorker=worker;
+   const worker=new Worker(new URL('./yard-worker.js?v=performance8',import.meta.url),{type:'module'});followWorker=worker;
    worker.onmessage=({data})=>{
     if(follow!==q||data.epoch!==q.epoch||followWorker!==worker)return;
     worker.terminate();followWorker=null;

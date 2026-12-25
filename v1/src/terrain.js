@@ -667,10 +667,27 @@ function packSupportBins(bins){
  for(let i=0;i<keys.length;i++){let pos=offsets[i];for(const tri of bins.get(keys[i]))for(const pt of tri)for(const v of pt)data[pos++]=v;}
  return {keys,offsets,data};
 }
+// A second exact binary bin format for settled shoulder facets. Passing
+// the old nested rock/triangle/point JS object graph through postMessage
+// required deserializing thousands of arrays on the render thread. Store
+// bounds and point coordinates at their original Float64 precision, in
+// the original rock/triangle order. The bin's end offset and each rock's
+// coordinate count delimit the records; no object reconstruction.
+function packRockSupport(tiles){
+ const keys=[...tiles.keys()],offsets=new Uint32Array(keys.length+1);
+ for(let i=0;i<keys.length;i++)for(const rock of tiles.get(keys[i]))offsets[i+1]+=5+rock.tris.length*9;
+ for(let i=0;i<keys.length;i++)offsets[i+1]+=offsets[i];
+ const data=new Float64Array(offsets.at(-1));
+ for(let i=0;i<keys.length;i++){let pos=offsets[i];for(const rock of tiles.get(keys[i])){
+  data[pos++]=rock.xmin;data[pos++]=rock.xmax;data[pos++]=rock.zmin;data[pos++]=rock.zmax;data[pos++]=rock.tris.length*9;
+  for(const tri of rock.tris)for(const pt of tri)for(const v of pt)data[pos++]=v;
+ }}
+ return {keys,offsets,data};
+}
 export function packTerrainSupport(cells,seed){
  const exact=hexMesh(cells,seed),apron=apronCache.get(cells),rocks=supportCache.get(cells);
  return {hex:packSupportBins(exact.bins),apron:packSupportBins(apron?.seed===seed?apron.bins:new Map()),
-  rocks:rocks?.seed===seed?rocks.tiles:new Map()};
+  rocks:packRockSupport(rocks?.seed===seed?rocks.tiles:new Map())};
 }
 function packedHeightOf(bins,map,key,x,z){
  const i=map.get(key);if(i===undefined)return null;
@@ -684,7 +701,7 @@ function packedHeightOf(bins,map,key,x,z){
  return h;
 }
 export function unpackTerrainSupport(artifact,cells){
- const hexMap=new Map(artifact.hex.keys.map((k,i)=>[k,i])),apronMap=new Map(artifact.apron.keys.map((k,i)=>[k,i]));
+ const hexMap=new Map(artifact.hex.keys.map((k,i)=>[k,i])),apronMap=new Map(artifact.apron.keys.map((k,i)=>[k,i])),rockMap=new Map(artifact.rocks.keys.map((k,i)=>[k,i]));
  const hex=(x,z)=>Number.isFinite(x+z)?packedHeightOf(artifact.hex,hexMap,hexKey(Math.floor(x/2),Math.floor(z/2)),x,z):null;
  const terrain=(x,z)=>hex(x,z)??0;
  const apron=(x,z)=>{
@@ -694,11 +711,17 @@ export function unpackTerrainSupport(artifact,cells){
  };
  const crawler=(x,z)=>{
   let h=terrain(x,z);const cx=Math.round(x/TILE),cz=Math.round(z/TILE);
-  for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++)for(const rock of artifact.rocks.get(hexKey(i,j))||[]){
-   if(x<rock.xmin||x>rock.xmax||z<rock.zmin||z>rock.zmax)continue;
-   for(const [p,q,r] of rock.tris){const vx=q[0]-p[0],vz=q[2]-p[2],ux=r[0]-p[0],uz=r[2]-p[2],den=vx*uz-vz*ux;
-    if(Math.abs(den)<1e-9)continue;const X=x-p[0],Z=z-p[2],v=(X*uz-Z*ux)/den,u=(vx*Z-vz*X)/den;
-    if(v>=-1e-6&&u>=-1e-6&&u+v<=1.000001)h=Math.max(h,p[1]+v*(q[1]-p[1])+u*(r[1]-p[1]));
+  const rocks=artifact.rocks,a=rocks.data;
+  for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++){
+   const bin=rockMap.get(hexKey(i,j));if(bin===undefined)continue;
+   for(let k=rocks.offsets[bin];k<rocks.offsets[bin+1];){
+    const end=k+5+a[k+4],inside=!(x<a[k]||x>a[k+1]||z<a[k+2]||z>a[k+3]);k+=5;
+    if(!inside){k=end;continue;}
+    for(;k<end;k+=9){
+     const vx=a[k+3]-a[k],vz=a[k+5]-a[k+2],ux=a[k+6]-a[k],uz=a[k+8]-a[k+2],den=vx*uz-vz*ux;
+     if(Math.abs(den)<1e-9)continue;const X=x-a[k],Z=z-a[k+2],v=(X*uz-Z*ux)/den,u=(vx*Z-vz*X)/den;
+     if(v>=-1e-6&&u>=-1e-6&&v+u<=1.000001)h=Math.max(h,a[k+1]+v*(a[k+4]-a[k+1])+u*(a[k+7]-a[k+1]));
+    }
    }
   }return h;
  };

@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.addInitScript(()=>window.requestAnimationFrame=()=>0);
  await p.goto(process.argv[2]||'http://127.0.0.1:8184/v1/');await p.waitForFunction(()=>afterbloomV1?.ready);
  const results=await p.evaluate(async()=>{
-  const a=afterbloomV1,{sampleTerrainHeight,packTerrainSupport,unpackTerrainSupport}=await import('./src/terrain.js?v=performance4'),rows=[];
+  const a=afterbloomV1,{sampleTerrainHeight,packTerrainSupport,unpackTerrainSupport}=await import('./src/terrain.js?v=performance8'),rows=[];
   for(const [seed,age] of [[19,0],[777,0],[25,600],[19,1800]]){
    a.reset(seed);const s=a.sim,S=s.state;S.v1Auto=true;for(let i=0;i<age*40;i++)s.update(.025);
    const cells=new Map(S.land.map(c=>[c.x+','+c.y,c])),art=S.art?.seed??0,packed=packTerrainSupport(cells,art),original=unpackTerrainSupport(packed,cells);

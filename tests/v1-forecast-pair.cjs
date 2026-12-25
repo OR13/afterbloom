@@ -28,8 +28,8 @@ const url=process.argv[2]||'http://127.0.0.1:8184/v1/';
     const expected=structuredClone(s.state);
     // Capture actual installed mesh bytes and compare to an independent
     // full compile of the real event snapshot. No predicted state is used.
-    const {compileYard}=await import('./src/world.js?v=performance7');
-    const {packTerrainSupport,unpackTerrainSupport,setTerrainCoarse}=await import('./src/terrain.js?v=performance4');
+    const {compileYard}=await import('./src/world.js?v=performance8');
+    const {packTerrainSupport,unpackTerrainSupport,setTerrainCoarse}=await import('./src/terrain.js?v=performance8');
     setTerrainCoarse(true);
     const key=c=>c.x+','+c.y,lookup=new Map(expected.land.map(c=>[key(c),c])),ops=new Set(s.state.land.filter(s.operational).map(key)),lamps=new Set(s.state.land.filter(s.buildingFixtureOn).map(key));
     const fresh=compileYard(expected,{deck:(x,y)=>lookup.get(x+','+y),operational:c=>ops.has(key(c)),buildingFixtureOn:c=>lamps.has(key(c))},new Map(),true);
@@ -50,7 +50,7 @@ const url=process.argv[2]||'http://127.0.0.1:8184/v1/';
     observe.fixturesEqual=JSON.stringify(fresh.fixtures.map(f=>[key(f.c),f.pos,f.aim,f.color]))===JSON.stringify(a.world.fixtures.map(f=>[key(f.c),f.pos,f.aim,f.color]));
     observe.buildingsEqual=JSON.stringify(fresh.buildingMeta)===JSON.stringify(a.world.lifecycle.buildings);
     const THREE=await import('./vendor/three/three.module.min.js');
-    const {prepareWeatherGuide}=await import('./src/weather.js?v=performance4');
+    const {prepareWeatherGuide}=await import('./src/weather.js?v=performance8');
     const pseudo={surfaceHeight:support.crawler,coastalSupport:(x,z)=>Math.max(lookup.has(Math.round(x/4)+','+Math.round(z/4))?support.crawler(x,z):-Infinity,support.apron(x,z)??-Infinity),root:{children:[{name:'Yard / compiler',children:fresh.batches.map(b=>({name:'Yard / compiler '+b.k,geometry:{attributes:{position:{array:b.p}}}}))}]}};
     const freshGuide=prepareWeatherGuide(THREE,expected.land,expected.art?.seed??expected.seed??0,false,true,pseudo,true),actualGuide=a.world.weatherGuide;
     observe.guideEqual=true;
