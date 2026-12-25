@@ -1730,3 +1730,63 @@ after commit and remained on valid ground. The renderer does not freeze,
 but user-visible robot motion can still pause at this safety barrier.
 Reducing that latency without violating terrain/physical support coherence
 is a distinct next target.
+
+### V1 performance 4: shorter exact worker compilation and lower allocation pressure
+
+Instrumented the production static-yard worker in a separate profiling build.
+On the first real extension state (seed 19, age 212.75, mobile), 1,292 of
+1,527 ms was geometry compilation; packed support 8 ms, bounds 36 ms,
+coastal weather 64 ms, chunk compaction 78 ms, hashing 49 ms. A local V8
+CPU profile independently identified repeated height-of-triangle lookup,
+coordinate map keys, triangle accumulation and road-distance sampling as
+hot paths. This batch changes only these operations:
+
+* Immutable bounded coordinate-string reuse; cache the exact five road
+  segments and denominators rather than recomputing them per query.
+* Lazily subdivide each original 2 m terrain-support bin into 16 finer
+  bins. Keep the original triangle order, conservatively padded inclusion,
+  and unchanged packed support. Barycentric formula and precision unchanged.
+* Accumulate static and prefab material attributes directly in Float32
+  capacity buffers instead of growing JS number arrays, then trim exactly
+  to the original output dimensions.
+
+Four-state old/new actual canonical vertex attribute hashes, fixture and
+building metadata and sampled support matched. The new sampler regression
+checks 198,810 points (four fresh/mature states) at half-metre boundaries
+including ±1e-9 offsets, actual support vertices, edge midpoints and
+centroids, against the unchanged original packed support: zero mismatches.
+
+The instrumented worker's fresh/mature compile+pack+weather/hash times
+fell from 1.53–1.56s to 1.27–1.31s. Three repeated held-input trials on
+the actual first extension measured median coherent barrier 1.693→1.424s
+(16% less), input-to-motion 1.723→1.454s; motion resumed within 27–31ms of
+commit, exactly the same valid displacement. Identical 100/133 GPU
+chunks reused and 15.5MB changed bytes, four warm frames. No bypass of
+the synchronized geometry, support and weather epoch.
+
+Paired Chrome Mac 390×844 DPR2 (renderer cap 1.5), CDP 4× CPU throttle,
+not a physical handset. Both versions' p95/p99 stayed 16.7–16.8ms.
+25s clean maximum 33.4ms both (0 >50); real construction 66.7ms both
+(1→2 >50); separately forced churn 66.6→66.7ms (1→2 >50);
+natural 65s max 66.7ms both (1→4 >50). Rare shorter gaps vary between
+runs; do not claim all hitch counts improved. Actual latest construction
+barrier in the triggered trace 1.982→1.700s; natural last barrier
+1.917→1.666s.
+
+Three-minute mature natural playback (age1800; 4 bots, 47→48 plots,
+4 criticals, no page/GL errors). Previous same-host recorded baseline
+and new candidate: 23→24 yard swaps, p95 16.7ms and p99 16.8ms both,
+10,785→10,788 frame intervals, 3→2 over50ms, max100→66.7ms.
+Last critical barrier 1.951→1.700s. Sampled Chrome JS used heap peaks
+1.283GB→0.565GB, minima 139→137MB; sampled geometry count 204–294 →
+207–280, textures25–26 both. JS heap is not total GPU/device memory
+or peak external ArrayBuffer memory; this indicates reduced transient
+JS allocation pressure only. No visual quality or physics change.
+The critical simulation hold is still perceptible, so additional work
+will target that latency, rather than equate smooth rendering with
+instant simulation response.
+
+All 46 prior regression gates and the new sampler check passed. Actual
+worker-installed fixed-camera storm screenshots at mobile 390 and desktop
+1200 matched the respective previous live-version captures byte-for-byte.
+V0 remains byte-identical to a24e54e.

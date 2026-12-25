@@ -28,7 +28,14 @@ function stone(B,x,y,z,rx,ry,rz,r,tone,kind='rock',crawlerSupport=null){
 
 }
 const numAge=(age,when)=>Number.isFinite(age)?age-when:1000;
-const get=(cells,i,j)=>cells.get(i+','+j);
+// Coordinate strings are immutable and reused by the terrain samplers.
+const pointKeys=new Array(257);
+function pointKey(i,j){
+ if(i< -128||i>128||j< -128||j>128||!Number.isInteger(i)||!Number.isInteger(j))return i+','+j;
+ let row=pointKeys[j+128];if(!row)row=pointKeys[j+128]=new Array(257);
+ return row[i+128]??(row[i+128]=i+','+j);
+}
+const get=(cells,i,j)=>cells.get(pointKey(i,j));
 function roadData(c,cells,seed){
  const x=c.x*TILE,z=c.y*TILE,hub=[x+(H(c.x,c.y,seed+401)-.5)*.76,z+(H(c.y,c.x,seed+402)-.5)*.76],roads=[];
  for(let i=0;i<4;i++){
@@ -42,11 +49,17 @@ function roadData(c,cells,seed){
  }
  return roads;
 }
+const roadSegments=new WeakMap();
 function roadDistance(x,z,road){
- const {end,hub,control}=road,mid=control||[(hub[0]+end[0])*.5,(hub[1]+end[1])*.5];
- let best=Infinity,a=hub;
- for(let j=1;j<=5;j++){const t=j/5,f=1-t,b=[f*f*hub[0]+2*f*t*mid[0]+t*t*end[0],f*f*hub[1]+2*f*t*mid[1]+t*t*end[1]],dx=b[0]-a[0],dz=b[1]-a[1],g=clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1));
-  best=Math.min(best,Math.hypot(x-a[0]-g*dx,z-a[1]-g*dz));a=b;}
+ let segments=roadSegments.get(road);
+ if(!segments){
+  const {end,hub,control}=road,mid=control||[(hub[0]+end[0])*.5,(hub[1]+end[1])*.5];
+  segments=[];let a=hub;
+  for(let j=1;j<=5;j++){const t=j/5,f=1-t,b=[f*f*hub[0]+2*f*t*mid[0]+t*t*end[0],f*f*hub[1]+2*f*t*mid[1]+t*t*end[1]],dx=b[0]-a[0],dz=b[1]-a[1];segments.push(a[0],a[1],dx,dz,dx*dx+dz*dz||1);a=b;}
+  roadSegments.set(road,segments);
+ }
+ let best=Infinity;
+ for(let j=0;j<segments.length;j+=5){const a=segments[j],b=segments[j+1],dx=segments[j+2],dz=segments[j+3],g=clamp(((x-a)*dx+(z-b)*dz)/segments[j+4]);best=Math.min(best,Math.hypot(x-a-g*dx,z-b-g*dz));}
  return best;
 }
 function route(x,z,roads){
@@ -306,7 +319,7 @@ const HEX_R=1.04, HEX_N=3, HEX_X=HEX_R/(HEX_N*2), HEX_Z=HEX_R*Math.sqrt(3)/(HEX_
 const HEX_CORNER=[[2,0],[1,-1],[-1,-1],[-2,0],[-1,1],[1,1]];
 const HEX_DIR=[[1,-1],[0,-1],[-1,0],[-1,1],[0,1],[1,0]];
 const hexTopoCache=new WeakMap(),hexMeshCache=new WeakMap(),supportCache=new WeakMap();
-const hexKey=(q,r)=>q+','+r;
+const hexKey=pointKey;
 function hexXY(q,r){return [HEX_R*1.5*q,HEX_R*Math.sqrt(3)*(r+q*.5)];}
 function physicalXZ(i,j,seed){
  const x=i*HEX_X,z=j*HEX_Z;
@@ -496,7 +509,7 @@ function hexMesh(cells,seed){
     const key=hexKey(i,j);if(!bins.has(key))bins.set(key,[]);bins.get(key).push(t);
    }
  }
- found={seed,groups,bins};hexMeshCache.set(cells,found);return found;
+ found={seed,groups,bins,fine:new Map()};hexMeshCache.set(cells,found);return found;
 }
 function heightOf(tris,x,z){
  let h=null;for(const [p,q,r] of tris){
@@ -506,7 +519,25 @@ function heightOf(tris,x,z){
    if(v>=-1e-7&&u>=-1e-7&&u+v<=1.0000001){const y=p[1]+v*(q[1]-p[1])+u*(r[1]-p[1]);h=h===null?y:Math.max(h,y);}
  }return h;
 }
-function hexSample(x,z,cells,seed){if(!cells||!Number.isFinite(x+z))return null;const mesh=hexMesh(cells,seed);return heightOf(mesh.bins.get(hexKey(Math.floor(x/2),Math.floor(z/2)))||[],x,z);}
+// The exact original two-metre support bin remains authoritative (also
+// transferred to the renderer). Lazily split a queried parent bin into
+// 4x4 subcells, retaining its exact triangle order; expand the triangle
+// bounds beyond the barycentric acceptance tolerance at subcell edges.
+const noTriangles=[];
+function finerTriangles(mesh,x,z){
+ const ix=Math.floor(x/2),iz=Math.floor(z/2),key=hexKey(ix,iz),tris=mesh.bins.get(key);
+ if(!tris)return noTriangles;
+ let fine=mesh.fine.get(key);
+ if(!fine){
+  fine=Array.from({length:16},()=>[]);
+  for(const t of tris){const [a,b,c]=t,loX=Math.max(0,Math.floor((Math.min(a[0],b[0],c[0])-1e-5-ix*2)*2)),hiX=Math.min(3,Math.floor((Math.max(a[0],b[0],c[0])+1e-5-ix*2)*2)),loZ=Math.max(0,Math.floor((Math.min(a[2],b[2],c[2])-1e-5-iz*2)*2)),hiZ=Math.min(3,Math.floor((Math.max(a[2],b[2],c[2])+1e-5-iz*2)*2));
+   for(let j=loZ;j<=hiZ;j++)for(let i=loX;i<=hiX;i++)fine[j*4+i].push(t);
+  }
+  mesh.fine.set(key,fine);
+ }
+ return fine[(Math.floor(z*2)-iz*4)*4+Math.floor(x*2)-ix*4];
+}
+function hexSample(x,z,cells,seed){if(!cells||!Number.isFinite(x+z))return null;const mesh=hexMesh(cells,seed);return heightOf(finerTriangles(mesh,x,z),x,z);}
 export function terrainSurfaceTriangles(c,cells,seed){return hexMesh(cells,seed).groups.get(hexKey(c.x,c.y))?.upper||[];}
 /** Inspect actual physical hex cells (including their triangulated mesh and
  * six three-segment side chains). The API is independent of logical saves. */

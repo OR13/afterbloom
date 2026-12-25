@@ -1,4 +1,4 @@
-import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance3';
+import {terrainTile,createLandfillSeating,sampleTerrainHeight,sampleCrawlerHeight,foundationHeight,scrapObject,sampleApronHeight,unpackTerrainSupport} from './terrain.js?v=performance4';
 import {landfillTextures} from './landfill-material.js?v=1';
 import {createEcologyView} from './ecology-view.js?v=organic1';
 import {createFireView} from './fire-view.js?v=lifecycle4';
@@ -73,6 +73,13 @@ function refuseFabric(THREE){
 }
 function makeBatches(THREE,materials,colorCache){
  const buckets=new Map();
+ // Exact Float32 output, accumulated directly instead of growing four
+ // boxed/double JavaScript arrays per material and converting at finish.
+ function grow(b,need){
+  if(b.p.length>=need*3)return;
+  const capacity=Math.max(1024,b.p.length/3*2,need);
+  for(const [k,stride] of [['p',3],['n',3],['c',3],['uv',2]]){const a=new Float32Array(capacity*stride);a.set(b[k]);b[k]=a;}
+ }
  const chan=(v)=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
  function color(s){if(Array.isArray(s))return s;if(colorCache.has(s))return colorCache.get(s);let a=String(s||'#707573').replace('#','');if(a.length===3)a=a.split('').map(x=>x+x).join('');const alpha=a.length===8?parseInt(a.slice(6),16)/255:1;let rgb=[0,2,4].map((k)=>{const v=parseInt(a.slice(k,k+2),16)/255;return chan(Number.isFinite(v)?mix(.32,v,alpha):.38);});colorCache.set(s,rgb);return rgb;}
  function tri(k,p,q,r,col,at=null,surface=null){
@@ -81,17 +88,20 @@ function makeBatches(THREE,materials,colorCache){
    const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
    const cx=uy*vz-uz*vy,cy=uz*vx-ux*vz,cz=ux*vy-uy*vx,scale=1/(Math.hypot(cx,cy,cz)||1);
    const nx=cx*scale,ny=cy*scale,nz=cz*scale;if(!Number.isFinite(nx)||Math.hypot(nx,ny,nz)<.5)return;
-   let b=buckets.get(k);if(!b)buckets.set(k,b={p:[],n:[],c:[],uv:[]});const C=color(col);
+   let b=buckets.get(k);if(!b)buckets.set(k,b={p:new Float32Array(0),n:new Float32Array(0),c:new Float32Array(0),uv:new Float32Array(0),count:0});grow(b,b.count+3);const C=color(col);
    const axis=Math.abs(ny)>.57?1:Math.abs(nx)>Math.abs(nz)?0:2,sf=k==='soil'?.31:k==='rock'?.43:k==='landfill'?.77:.85;
    for(let i=0;i<3;i++){
      const a=i===0?p:i===1?q:r,n=surface?.normals?.[i],c=surface?.tones?color(surface.tones[i]):C;
-     b.p.push(a[0],a[1],a[2]);if(n)b.n.push(n[0],n[1],n[2]);else b.n.push(nx,ny,nz);
-     b.c.push(c[0],c[1],c[2]);
-     if(at)b.uv.push(at[i][0],at[i][1]);
-     else if(axis===1)b.uv.push(a[0]*sf,a[2]*sf);
-     else if(axis===0)b.uv.push(a[2]*sf,a[1]*sf);
-     else b.uv.push(a[0]*sf,a[1]*sf);
+     const idx=(b.count+i)*3,uv=(b.count+i)*2;
+     b.p[idx]=a[0];b.p[idx+1]=a[1];b.p[idx+2]=a[2];
+     b.n[idx]=n?n[0]:nx;b.n[idx+1]=n?n[1]:ny;b.n[idx+2]=n?n[2]:nz;
+     b.c[idx]=c[0];b.c[idx+1]=c[1];b.c[idx+2]=c[2];
+     if(at){b.uv[uv]=at[i][0];b.uv[uv+1]=at[i][1];}
+     else if(axis===1){b.uv[uv]=a[0]*sf;b.uv[uv+1]=a[2]*sf;}
+     else if(axis===0){b.uv[uv]=a[2]*sf;b.uv[uv+1]=a[1]*sf;}
+     else{b.uv[uv]=a[0]*sf;b.uv[uv+1]=a[1]*sf;}
    }
+  b.count+=3;
  }
  const poly=(k,pts,c)=>{for(let i=1;i<pts.length-1;i++)tri(k,pts[0],pts[i],pts[i+1],c);};
  function box(k,x,y,z,w,h,d,c){const X=x+w,Y=y+h,Z=z+d,a=[x,y,z],b=[X,y,z],e=[x,Y,z],f=[X,Y,z],g=[X,Y,Z],v=[X,y,Z],u=[x,y,Z],s=[x,Y,Z];for(const face of [[a,e,f,b],[u,v,g,s],[a,u,s,e],[b,f,g,v],[e,s,g,f],[a,b,v,u]])poly(k,face,c);}
@@ -99,7 +109,7 @@ function makeBatches(THREE,materials,colorCache){
   const base=[],cap=[];for(let i=0;i<segments;i++){const off=add(mul(n,Math.cos(TAU*i/segments)),mul(v,Math.sin(TAU*i/segments)));base.push(add(a,mul(off,r)));cap.push(add(b,mul(off,r2)));}for(let i=0;i<segments;i++){let j=(i+1)%segments;poly(k,[base[i],base[j],cap[j],cap[i]],c);}if(segments>3){poly(k,cap,c);poly(k,[...base].reverse(),c);}
  }
  function cord(k,a,b,depth,r,c){let p=a;for(let i=1;i<=9;i++){const u=i/9,q=a.map((v,j)=>mix(v,b[j],u));q[1]-=depth*4*u*(1-u);rod(k,p,q,r,c,3);p=q;}}
- function finishData(){return [...buckets].map(([k,b])=>({k,p:new Float32Array(b.p),n:new Float32Array(b.n),c:new Float32Array(b.c),uv:new Float32Array(b.uv)}));}
+ function finishData(){return [...buckets].map(([k,b])=>({k,p:b.p.slice(0,b.count*3),n:b.n.slice(0,b.count*3),c:b.c.slice(0,b.count*3),uv:b.uv.slice(0,b.count*2)}));}
  function finish(name){return meshBatches(THREE,materials,name,finishData());}
  return {tri,poly,box,rod,cord,finish,finishData};
 }
@@ -1064,7 +1074,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(pending)return true;
   try{
    if(!yardWorker){
-    yardWorker=new Worker(new URL('./yard-worker.js?v=performance3',import.meta.url),{type:'module'});
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance4',import.meta.url),{type:'module'});
     yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
     yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);disableWorker();};
    }

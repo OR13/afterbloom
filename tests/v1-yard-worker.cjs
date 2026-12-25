@@ -7,11 +7,11 @@ for(const width of [390,1200]){
  await p.addInitScript(()=>window.requestAnimationFrame=()=>0);
  await p.goto(process.argv[2]||'http://127.0.0.1:8179/v1/');await p.waitForFunction(()=>afterbloomV1?.ready);
  const rows=await p.evaluate(async()=>{
-  const a=afterbloomV1,{unpackTerrainSupport}=await import('./src/terrain.js?v=performance3'),{compileYard}=await import('./src/world.js?v=performance3'),out=[];
+  const a=afterbloomV1,{unpackTerrainSupport}=await import('./src/terrain.js?v=performance4'),{compileYard}=await import('./src/world.js?v=performance4'),out=[];
   const hex=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength)))).map(v=>v.toString(16).padStart(2,'0')).join('');
   for(const [seed,age] of [[19,0],[777,0],[25,600]]){
    a.reset(seed);const sim=a.sim,S=sim.state;S.v1Auto=true;for(let i=0;i<age*40;i++)sim.update(.025);a.step(0);
-   const key=c=>c.x+','+c.y,snapshot=structuredClone(S),operational=S.land.filter(c=>sim.operational?.(c)??true).map(key),fixtures=S.land.filter(c=>sim.buildingFixtureOn?.(c)).map(key),worker=new Worker('./src/yard-worker.js?v=performance3',{type:'module'});
+   const key=c=>c.x+','+c.y,snapshot=structuredClone(S),operational=S.land.filter(c=>sim.operational?.(c)??true).map(key),fixtures=S.land.filter(c=>sim.buildingFixtureOn?.(c)).map(key),worker=new Worker('./src/yard-worker.js?v=performance4',{type:'module'});
    const reply=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('worker timeout')),25000);worker.onmessage=({data})=>{clearTimeout(timer);resolve(data)};worker.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};worker.postMessage({epoch:7,state:snapshot,coarse:matchMedia('(pointer: coarse)').matches,operational,fixtures,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,fullCoast:true,canonical:true});});worker.terminate();
    if(reply.error)throw Error(reply.error);
    const art=reply.artifact,guide=a.atmosphere.guide,yard=a.world.root.children.find(o=>o.name.startsWith('Yard /')),actual=art.batches.map(m=>a.world.materialMesh(m.k));
