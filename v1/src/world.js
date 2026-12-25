@@ -1101,7 +1101,7 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   cancelReplay();
   try{
    if(!yardWorker){
-    yardWorker=new Worker(new URL('./yard-worker.js?v=performance5',import.meta.url),{type:'module'});
+    yardWorker=new Worker(new URL('./yard-worker.js?v=performance6',import.meta.url),{type:'module'});
     yardWorker.onmessage=({data})=>{if(!pending||data.epoch!==pending.epoch)return;if(data.error){console.warn('Yard worker:',data.error);if(pending.future){forecastDisabled=true;cancelYard();return;}disableWorker();return;}readyArtifact=data;yardWorker?.terminate();yardWorker=null;};
     yardWorker.onerror=e=>{e.preventDefault();console.warn('Yard worker unavailable:',e.message);if(pending?.future){forecastDisabled=true;cancelYard();}else disableWorker();};
    }
@@ -1119,13 +1119,13 @@ export function createWorld({scene,THREE,sim,renderer=null}){
   if(!forecastAllowed(S,interactive)||pending||replayBusy||S.age<nextForecast)return;
   nextForecast=S.age+1.7;
   try{
-   const worker=replayWorker??new Worker(new URL('./forecast-worker.js?v=performance5',import.meta.url));replayWorker=worker;replayBusy=true;replayDeadline=performance.now()+3000;
+   const worker=replayWorker??new Worker(new URL('./forecast-worker.js?v=performance6',import.meta.url));replayWorker=worker;replayBusy=true;replayDeadline=performance.now()+3000;
    const original=S,tk=topologySignature(S);
    worker.onmessage=({data})=>{
     if(replayWorker!==worker||!replayBusy)return;replayBusy=false;
     if(data.error){console.warn('Yard forecast unavailable:',data.error);forecastDisabled=true;cancelReplay();return;}
-    // A fresh image-derived building design is deliberately not simulated
-    // in the worker. Missing/unsupported forecasts are routine, not errors.
+    // Unavailable canvas decoding or a missing forecast is routine, not
+    // an error. The real state still has to match every predicted field.
     if(!data.state||pending||sim.state!==original||!forecastAllowed(original,true)||topologySignature(original)!==tk||data.state.age<=original.age)return;
     const t=topologySignature(data.state);
     if(t===tk)return;

@@ -3,7 +3,7 @@
 const artScale = 3;
 function oceanArchitecture(type, seed, theme, form, profile) {
   const rng = stream(seed ^ 0xb1d036ad);
-  const canvas = document.createElement("canvas");
+  const canvas = designCanvas();
   canvas.width = 64 * artScale;
   canvas.height = 80 * artScale;
   const q = canvas.getContext("2d", { willReadFrequently: true });
@@ -1995,7 +1995,7 @@ function oceanArchitecture(type, seed, theme, form, profile) {
   q.putImageData(raw, 0, 0);
   // Coarse alpha supports the established hit-testing and wear renderer;
   // actual art is drawn at triple density.
-  const hit = document.createElement("canvas");
+  const hit = designCanvas();
   hit.width = 64;
   hit.height = 80;
   const hc = hit.getContext("2d", { willReadFrequently: true });

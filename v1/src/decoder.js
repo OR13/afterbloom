@@ -1,10 +1,14 @@
 // A circular radial-basis network. Each of eight hidden units contributes
 // one learned signed RGBA weight per pixel for the requested structure.
-const atlas = new Image(),
+const atlas = typeof Image === "function" ? new Image() : null,
   tiles = new Map();
+// Same canvas drawing commands in the live page and optional CPU replay.
+function designCanvas() {
+  return typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+}
 let gpu, program, coeff, biome, cpu;
 function decoder() {
-  const c = document.createElement("canvas");
+  const c = designCanvas();
   c.width = 64;
   c.height = 80;
   try {
@@ -51,7 +55,7 @@ function decoder() {
     if (g.getError()) throw Error();
     gpu = g;
   } catch {
-    let a = document.createElement("canvas");
+    let a = designCanvas();
     a.width = 256;
     a.height = 5120;
     let p = a.getContext("2d");
@@ -62,7 +66,7 @@ function decoder() {
 function tile(t, s) {
   let id = t + ":" + s;
   if (tiles.has(id)) return tiles.get(id);
-  let c = document.createElement("canvas");
+  let c = designCanvas();
   c.width = 64;
   c.height = 80;
   let p = c.getContext("2d"),

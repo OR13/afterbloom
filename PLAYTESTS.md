@@ -1865,3 +1865,87 @@ complete colony snapshot digests at 600/1200/1800s across four seeds
 matched Performance4 exactly. Four canonical geometry/support/fixture
 snapshots and both actual fixed-camera worker-installed storm renders
 (390 and 1200px viewport) also matched byte-for-byte. V0 is unchanged.
+
+### Performance 6 — predict real new building designs
+
+Performance5 could predict only 25 of 33 actual topology events across
+375 bounded replay windows in five seed/age fixtures; the missing eight
+needed a new raster-derived design. The same architecture drawing
+commands now operate on OffscreenCanvas in the optional worker, using
+the real CPU decoder and the existing local encoded atlas on demand.
+No second WebGL context or guessed design is created. The live decoder,
+art, simulation and state-identity/geometry-identity checks are unchanged.
+The worker retains at most one 5 MiB decoded atlas and clears its tile
+cache after each request. Each request is bounded to 160 ticks, with at
+most one restart from the original snapshot after CPU initialization.
+Unsupported decoding skips the forecast; exact state mismatch or late
+preparation takes the ordinary critical path. Cancellation terminates
+the worker; requests are single-flight. All relevant script and worker
+dependency URLs use the same release cache token.
+
+Chrome on the Mac, 151 sampled type/seed/theme combinations (including
+the mature-colony type-14 construction seed): identical shape, ink and
+form in the worker CPU and actual browser renderer. Exact replay improved
+to 33/33 (no skips or mismatches) in the same windows. This is not proof
+of cross-browser raster equivalence; the real event's exact state must
+still match before any artifact is committed. A new actual building-site
+forecast integration independently compares all canonical mesh attribute
+bytes, terrain/coast sampling, weather guides, overview envelope,
+fixtures and building metadata to a fresh compile of the real state.
+With OffscreenCanvas deliberately unavailable, the actual event falls
+back without disabling other forecasts or producing stale support.
+
+Five controlled 10-second actual AUTO playback windows (seed19, start
+ages 95.5, 208.75, 296.5, 326.5, 348.5; Chrome Mac 390×844 DPR2,
+renderer cap 1.5, CDP 4× CPU throttle, not physical Android) captured
+the same five real topology ages:
+
+| Event age | Performance5 hold (ms) | Performance6 hold (ms) |
+|---:|---:|---:|
+| 99.075 | 1625.4 | 20.0 |
+| 212.700 | 20.7 | 20.2 |
+| 300.425 | 1711.7 | 19.3 |
+| 330.300 | 1673.4 | 18.4 |
+| 352.250 | 20.5 | 17.6 |
+
+Total event-to-coherent-support waiting: 5051.7→95.5ms, 98.1% lower.
+All five predicted vs two previously. Worst frame gap 83.4→83.3ms with
+two >50ms gaps each; p95/p99 remained 16.7–16.8ms. Peak sampled JS heap
+1.074→1.121 GB across these separate short windows (not total GPU/device
+memory); the optional CPU atlas is bounded. Commit at the real event,
+not anticipatory simulation writes, remains the only publication path.
+
+A separate test of deferred GL geometry disposal was rejected:
+100.1→116.7ms worst frame gap and nearly 48 MiB extra retired geometry.
+The original disposal remains. Instrumented baseline variation
+(max33.4ms, no shader compilation at the previously slow swap) did not
+establish a definitive driver/shader cause, so lighting was not changed.
+The mature consecutive events at 1936.950 and 1936.975 still require
+two separately validated topology installs; this change does not
+eliminate that back-to-back hold. The physical handset is untested.
+Bounded Kimi K3.1 Pro Cloud/OpenCode ACP read-only review supported
+single-flight cancellation and unified release cache keys; tests remain
+the correctness authority.
+
+
+Ninety-second continuous natural AUTO playback from seed19 age285 under
+the same throttled viewport: Performance5 seven topology events, wait
+4808.1ms; Performance6 eight events (one extra because the colony advanced
+further), wait 1527.2ms. At matching ages 300.425 and 330.300 the two
+previous 1658.5ms and 1646.8ms holds became 18.3 and 9.5ms. At 362.925,
+the immediate following event still took 1436.6ms versus 1454.6ms.
+End simulation age 370.150→373.475, identical 43 plots and two robots.
+p95/p99 16.7/16.8→16.8/16.8ms. Max gap 66.7→66.8ms, >50ms gaps 3→6;
+no claim of all hitches eliminated. Peak JS heap occurred at age286.025,
+before new-design forecasting, after the synthetic fast-forward
+(903→1104MB); after warm-up sampled maxima 387.7→397.1MB, minima
+135.4→137.7MB, peak renderer geometry counts 298→300. No page/GL errors.
+The much shorter natural movement holds and unchanged worst frame
+gap justify this incremental revision; prioritize actual frame pacing
+and back-to-back event preparation next, including lower-memory devices.
+
+All 48 local regression suites passed, including exact new-design
+and unsupported-decoder fallback integrations; 12 complete real
+simulation checkpoint digests, four canonical geometry/support/fixture
+snapshots and two fixed-camera worker-installed PNGs are byte-identical
+to Performance5. V0 is unchanged.

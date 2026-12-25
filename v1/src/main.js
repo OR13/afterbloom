@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import {createWorld} from "./world.js?v=performance5";
+import {createWorld} from "./world.js?v=performance6";
 import {createAtmosphere} from "./weather.js?v=performance4";
 
 const sim=window.afterbloomSim;

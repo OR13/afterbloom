@@ -15,7 +15,7 @@ const url=process.argv[2]||'http://127.0.0.1:8184/v1/';
    const S=sim.state,key=c=>c.x+','+c.y;
    const topology=s=>[s.art?.seed??0,...s.land.map(c=>[c.x,c.y,c.t,!!c.site,!!c.pile,c.born!==undefined,!!(c.integrity<=0),!!(c.health<=0),!!sim.isWalkable(c)].join(','))].join(';');
    const same=(a,b)=>{if(Object.is(a,b))return true;if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;const ka=Object.keys(a),kb=Object.keys(b);return ka.length===kb.length&&ka.every((k,i)=>k===kb[i]&&same(a[k],b[k]));};
-   const worker=new Worker('./src/forecast-worker.js?v=performance5');
+   const worker=new Worker('./src/forecast-worker.js?v=performance6');
    const result={seed,age,events:0,verified:0,skipped:0,wrong:[]};
    try{
     for(let i=0;i<75;i++){
@@ -37,33 +37,37 @@ const url=process.argv[2]||'http://127.0.0.1:8184/v1/';
    return result;
   },{seed,age});console.log('replay',JSON.stringify(row));assert.deepEqual(row.wrong,[]);verified+=row.verified;events+=row.events;skipped+=row.skipped;
  }
- assert.ok(verified>=20&&events>verified&&skipped>0);await p.close();
- for(const mode of ['normal','diverge','manual','reset','error']){
+ assert.ok(verified>=20&&events===verified+skipped);await p.close();
+ for(const mode of ['normal','design','no-offscreen','diverge','manual','reset','error']){
   const page=await newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  if(mode==='no-offscreen')await page.route('**/forecast-worker.js?*',async route=>{const response=await route.fetch();await route.fulfill({response,body:'self.OffscreenCanvas=undefined;\n'+await response.text()});});
   if(mode==='error')await page.route('**/forecast-worker.js?*',route=>route.fulfill({contentType:'application/javascript',body:"self.onmessage=()=>self.postMessage({error:'regression fixture'});"}));
   await page.goto(url);await page.waitForFunction(()=>afterbloomV1?.ready);
   const result=await page.evaluate(async mode=>{
    const a=afterbloomV1,s=a.sim;a.pause();a.reset(19);s.state.v1Auto=true;
-   const n=s.state.land.length;let i=0;
-   while(s.state.land.length===n&&i<72000){s.update(.025);i++;}
-   if(s.state.land.length===n)throw Error('no extension');
+   const n=s.state.land.length,designMode=mode==='design'||mode==='no-offscreen';let i=0;
+   const targetReached=()=>designMode?s.state.land.some(c=>c.t>=0&&c.born===s.state.age):s.state.land.length>n;
+   while(!targetReached()&&i<72000){s.update(.025);i++;}
+   if(!targetReached())throw Error('no construction event');
    const target=i;a.reset(19);s.state.v1Auto=true;
    for(i=0;i<target-144;i++)s.update(.025);
    s.state.v1AutoZoom=.9;a.step(0);
+   const startLand=s.state.land.length,startSerial=s.state.art.serial;
+   const reached=()=>designMode?s.state.art.serial>startSerial&&s.state.land.some(c=>c.t>=0&&c.born>=previous):s.state.land.length>startLand;
    const oldYard=a.world.root.children.find(o=>o.name.startsWith('Yard /')),oldEpoch=s.state,previous=s.state.age;
    let event=null,mutated=false,premature=false,expected=null;
    const observe=await new Promise((resolve,reject)=>{
     const start=performance.now();
     function sample(){
      const w=a.world.performance,now=performance.now(),yard=a.world.root.children.find(o=>o.name.startsWith('Yard /'));
-     if(s.state===oldEpoch&&s.state.land.length===n&&w.forecastHits)premature=true;
-     if(!mutated&&w.forecastStarted&&mode!=='normal'&&mode!=='error'){
+     if(s.state===oldEpoch&&!reached()&&w.forecastHits)premature=true;
+     if(!mutated&&w.forecastStarted&&mode!=='normal'&&mode!=='design'&&mode!=='no-offscreen'&&mode!=='error'){
       mutated=true;
       if(mode==='diverge'){const c=s.state.land.find(c=>!c.site&&!c.pile);c.weeds+=.00001;}
       if(mode==='manual'){a.auto();s.state.v1Auto=false;}
       if(mode==='reset'){a.reset(777);s.state.v1Auto=false;}
      }
-     if(s.state===oldEpoch&&s.state.land.length>n){
+     if(s.state===oldEpoch&&reached()){
       if(event===null)event=now;
       if(!a.world.needsTopologyRefresh()){
        expected=structuredClone(s.state);
@@ -78,10 +82,10 @@ const url=process.argv[2]||'http://127.0.0.1:8184/v1/';
     }
     a.resume();requestAnimationFrame(sample);
    });
-   if(mode==='normal'){
+   if(mode==='normal'||mode==='design'){
     // Capture actual installed mesh bytes and compare to an independent
     // full compile of the real event snapshot. No predicted state is used.
-    const {compileYard}=await import('./src/world.js?v=performance5');
+    const {compileYard}=await import('./src/world.js?v=performance6');
     const {packTerrainSupport,unpackTerrainSupport,setTerrainCoarse}=await import('./src/terrain.js?v=performance4');
     setTerrainCoarse(true);
     const key=c=>c.x+','+c.y,lookup=new Map(expected.land.map(c=>[key(c),c])),ops=new Set(s.state.land.filter(s.operational).map(key)),lamps=new Set(s.state.land.filter(s.buildingFixtureOn).map(key));
@@ -112,7 +116,8 @@ const url=process.argv[2]||'http://127.0.0.1:8184/v1/';
    return observe;
   },mode);
   console.log('integration',JSON.stringify(result));assert.equal(result.gl,0);assert.equal(result.premature,false);assert.deepEqual(errors,[]);
-  if(mode==='normal'){assert.equal(result.stats.forecastHits,1);assert.equal(result.meshEqual,true);assert.equal(result.supportMismatches,0);assert.ok(result.overviewEqual&&result.fixturesEqual&&result.buildingsEqual&&result.guideEqual);}
+  if(mode==='normal'||mode==='design'){assert.equal(result.stats.forecastHits,1);assert.equal(result.meshEqual,true);assert.equal(result.supportMismatches,0);assert.ok(result.overviewEqual&&result.fixturesEqual&&result.buildingsEqual&&result.guideEqual);}
+  else if(mode==='no-offscreen'){assert.equal(result.stats.forecastHits,0);assert.equal(result.stats.forecastDisabled,false);assert.ok(result.stats.criticalSwaps);}
   else if(mode==='error'){assert.equal(result.stats.forecastDisabled,true);assert.equal(result.stats.forecastHits,0);assert.ok(result.stats.criticalSwaps);}
   else{assert.equal(result.mutated,true);assert.equal(result.stats.forecastHits,0);assert.ok(result.stats.forecastMissed>=1);if(mode==='diverge')assert.ok(result.stats.criticalSwaps&&result.land>40);else {assert.equal(result.stats.forecasting,false);if(mode==='manual')assert.equal(result.oldYard,true);if(mode==='reset'){assert.equal(result.seed,777);assert.equal(result.oldYard,false);}}}
   await page.close();
